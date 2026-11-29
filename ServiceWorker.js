@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.42+ ( v2.x SDK ⛓️)
+ * ⚙️ CORE: 🪖 PANZER v7.9.47+ ( v2.x SDK ⛓️)
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -70,8 +70,8 @@ const BASE_PATH = self.location.pathname.replace(/[^\/]+$/, "").replace(/\/+/g, 
 let globalAbortController = new AbortController();
 const CONFIG = {
     ROOT: BASE_PATH,
-        cacheName:      'PA_PANZER_ENGINE_v7.9.40',
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.40',
+        cacheName:      'PA_PANZER_ENGINE_v7.9.42',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.42',
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	MAX_PATH_LENGTH: 400,
     ALLOWED_SCHEMES: [
@@ -2627,7 +2627,7 @@ self.addEventListener('fetch', (event) => {
 		const contentsType = event.request.headers.get('Accept') || "";
         const isHTML = contentsType.includes('text/html') || finalPath.endsWith('.html') || finalPath === normalize(BASE_PATH);
 
-        // 🛡️ BLOCCO CONDIVISO: Elaborazione, validazione forense, cifratura e salvataggio nel bunker/magazzino
+        // v2.0 - 🛡️ BLOCCO CONDIVISO: Elaborazione, validazione forense, cifratura e salvataggio nel bunker/magazzino
         const processAndStore = async (responseToProcess, controllerSignal) => {
             //await waitTillIdle(50);
             if (event.request.method.toUpperCase() !== 'GET') {
@@ -2652,7 +2652,8 @@ self.addEventListener('fetch', (event) => {
                 if (check.valid) {
                     let finalBlob = check.blob;
                     const updatedHeaders = new Headers(responseToProcess.headers);
-                    updatedHeaders.set('X-PWA-Date', Date.now().toString());
+                    const pwaDate = Date.now().toString();
+                    updatedHeaders.set('X-PWA-Date', pwaDate);
                     if (lastMod) updatedHeaders.set('X-PWA-LastMod', lastMod);
 
 					console.info(`👮‍♂⚡️ SW: SALVA RISORSA da WEB In Background :\n🔄💾 [ ${targetCache} ]\n♻️ File: ${finalPath}`);
@@ -2660,6 +2661,20 @@ self.addEventListener('fetch', (event) => {
                     if (shouldBeEncrypted) {
                         finalBlob = await encryptBlob(finalBlob);
                         updatedHeaders.set('X-PWA-Encrypted', 'true');
+                    } else {
+                        // 🧬 Impronta vincolata a blob, percorso, MIME, data/Last-Modified e salt di sessione (se sbloccata)
+                        const integrityTag = await getHash(finalBlob, 'SHA-256', {
+                            mode: 'sign',
+                            context: {
+                                path: finalPath,
+                                type: contentType,
+                                date: pwaDate,
+                                lastMod: lastMod || ''
+                            }
+                        });
+                        if (integrityTag) {
+                            updatedHeaders.set('X-PWA-Hash', integrityTag);
+                        }
                     }
 
                     const targetCacheObj = shouldBeEncrypted ? mainCache : userCache;
@@ -2723,6 +2738,7 @@ self.addEventListener('fetch', (event) => {
                 console.error("💥💾 SW: Errore fatale nel flusso di salvataggio in fetch: ", createCleanError("ForensicValidationError", err && err.message ? String(err.message) : "Eccezione controllata nel modulo Fetch Vault"));
             }
         };
+        
 		const SWR_SAVE = async (event, C_Method) => {
 			const isOnline = await checkRealOnline('fetch');
 			if ( isOnline ) {
@@ -2781,7 +2797,7 @@ self.addEventListener('fetch', (event) => {
 			// 🗄️ CADE NELLA SEZIONE III: ( CACHE HIT LAYER )
 			//console.info(`👮‍♂🗄️ SW: Erogazione Risorsa da Cached ( 🚀 SWR ) :\n ${finalPath} ]`);
 		}
-		if ( cached ) {
+				if ( cached ) {
 			// 🗄️ SEZIONE III: FALLBACK LOCALE E COERENZA INTERNA ( CACHE HIT LAYER )
 			// Intercetta la risorsa memorizzata localmente nelle stive. Se l'asset appartiene al Bunker Core,
 			// devia il flusso verso il modulo di decrittazione asincrona nativa per ripristinare il plaintext.
@@ -2869,7 +2885,12 @@ self.addEventListener('fetch', (event) => {
                         return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
                     } else {
                         // 🗑️ Errore strutturale/corruzione accertata: la risorsa viene eliminata dalla cache.
-                        const deletedMain = await mainCache.delete(finalPath, { ignoreSearch: true });
+                        let deletedMain = false;
+                        try {
+                            deletedMain = await mainCache.delete(finalPath, { ignoreSearch: true });
+                        } catch (_) {
+                            deletedMain = false;
+                        }
                         if (deletedMain) {
                             console.log(`⚠️🧹 SW: Risorsa Corrotta nel ( 🛡️ Bunker )\n✅ eliminata correttamente: ${finalPath}`);
                             return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
@@ -2880,10 +2901,37 @@ self.addEventListener('fetch', (event) => {
             } else {
                 try {
                     const blob = await cached.clone().blob();
-                    const check = await isValidBlob(blob, cached.headers.get('Content-Type'), 0, false, globalAbortController?.signal);
-                    if (!check.valid) {
-                        await userCache.delete(finalPath, { ignoreSearch: true });
-                        return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
+                    const mimeType = cached.headers.get('Content-Type') || '';
+                    const storedHash = cached.headers.get('X-PWA-Hash');
+                    const isVaultUnlocked = Boolean(encryptionKey);
+
+                    if (isVaultUnlocked && storedHash) {
+                        const isHashValid = await getHash(blob, 'SHA-256', {
+                            mode: 'verify',
+                            expectedHash: storedHash,
+                            context: {
+                                path: finalPath,
+                                type: mimeType,
+                                date: cached.headers.get('X-PWA-Date') || '',
+                                lastMod: cached.headers.get('X-PWA-LastMod') || ''
+                            }
+                        });
+
+                        if (!isHashValid) {
+                            console.info(`🧬❌ SW: Impronta userCache non valida o manomessa per: ${finalPath}`);
+                            try {
+                                await userCache.delete(finalPath, { ignoreSearch: true });
+                            } catch (_) {}
+                            return new Response(null, { status: 404, statusText: "Resource Tampered & Deleted" });
+                        }
+                    } else {
+                        const check = await isValidBlob(blob, mimeType, 0, false, globalAbortController?.signal);
+                        if (!check.valid) {
+                            try {
+                                await userCache.delete(finalPath, { ignoreSearch: true });
+                            } catch (_) {}
+                            return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
+                        }
                     }
                 } catch (_) {}
                 console.info(`💾🛡️ SW: Risorsa estratta dal, ${targetCache}\nURL : ${finalPath}`);
@@ -2911,8 +2959,9 @@ self.addEventListener('fetch', (event) => {
                     let decrypted = null;
                     let exactBufferIMG = null;
                     try {
-                        const altCached = await mainCache.match(altPath, { ignoreSearch: true }) ||
-                                          await userCache.match(altPath, { ignoreSearch: true });
+                        const fromMain = await mainCache.match(altPath, { ignoreSearch: true });
+                        const fromUser = fromMain ? null : await userCache.match(altPath, { ignoreSearch: true });
+                        const altCached = fromMain || fromUser;
                         if (altCached) {
                             const contentTypeIMG = altCached.headers.get('Content-Type') || '';
                             if (contentTypeIMG.includes('image/')) {
@@ -2948,6 +2997,41 @@ self.addEventListener('fetch', (event) => {
                                         decrypted = null;
                                        	// 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
                                        	return injectSecurityHeaders(variantResponse);
+                                    }
+                                } else if (fromUser) {
+                                    const altBlob = await altCached.clone().blob();
+                                    const altStoredHash = altCached.headers.get('X-PWA-Hash');
+                                    const isVaultUnlocked = Boolean(encryptionKey);
+
+                                    if (isVaultUnlocked && altStoredHash) {
+                                        const isAltHashValid = await getHash(altBlob, 'SHA-256', {
+                                            mode: 'verify',
+                                            expectedHash: altStoredHash,
+                                            context: {
+                                                path: altPath,
+                                                type: contentTypeIMG,
+                                                date: altCached.headers.get('X-PWA-Date') || '',
+                                                lastMod: altCached.headers.get('X-PWA-LastMod') || ''
+                                            }
+                                        });
+
+                                        if (!isAltHashValid) {
+                                            console.info(`🧬❌ SW: Variante userCache non valida o manomessa: ${altPath}`);
+                                            try {
+                                                await userCache.delete(altPath, { ignoreSearch: true });
+                                            } catch (_) {}
+                                            altCached_Find = false;
+                                            continue;
+                                        }
+                                    } else {
+                                        const altCheck = await isValidBlob(altBlob, contentTypeIMG, 0, false, globalAbortController?.signal);
+                                        if (!altCheck.valid) {
+                                            try {
+                                                await userCache.delete(altPath, { ignoreSearch: true });
+                                            } catch (_) {}
+                                            altCached_Find = false;
+                                            continue;
+                                        }
                                     }
                                 }
 		                        // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
@@ -3951,36 +4035,132 @@ const decryptBuffer = async (buffer) => {
 };
 Object.freeze(decryptBuffer);
 
-/**
- * 🧬 INTEGRITÀ FORENSE: Calcolo dell'Impronta Digitale (Checksum).
- * Genera l'hash esadecimale univoco di un blocco dati binario tramite le librerie native Web Crypto API.
- * Garantisce la bonifica immediata della memoria RAM (Zero-Trust) sovrascrivendo il buffer plaintext transitorio tramite fill(0).
- * @param {Blob} blob - Il flusso binario grezzo sul quale calcolare l'impronta digitale di integrità.
- * @param {string} [algo='SHA-256'] - Algoritmo di hashing normato standard per il calcolo ('SHA-256' | 'SHA-384' | 'SHA-512').
- * @returns {Promise<string|null>} Stringa esadecimale rappresentante il checksum dell'asset, o null in caso di fallimento critico.
+/** v2.0
+ * 🧬 INTEGRITÀ FORENSE & IMPRONTA USER-CACHE: Calcolo e Verifica Checksum.
+ * Genera l'hash esadecimale di un Blob (compatibilità piena con chiamata classica a 1-2 argomenti)
+ * oppure calcola/verifica un'impronta vincolata a contesto (path, MIME, timestamp/Last-Modified)
+ * e al salt derivato dalla Master Key in RAM (`encryptionKey`) tramite cifratura deterministica
+ * di una costante di dominio con IV fisso dedicato.
+ * Garantisce la bonifica immediata dei buffer binari in RAM tramite `.fill(0)` e la protezione
+ * anti-timing in caso di errore.
+ * @param {Blob} blob - Flusso binario grezzo su cui calcolare o verificare l'impronta.
+ * @param {string} [algo='SHA-256'] - Algoritmo di digest Web Crypto ('SHA-256' | 'SHA-384' | 'SHA-512').
+ * @param {Object|null} [options=null] - Opzioni opzionali per modalità avanzata:
+ *   - `mode`: `'digest'` (default) | `'sign'` | `'verify'`
+ *   - `expectedHash`: stringa esadecimale attesa (obbligatoria quando `mode === 'verify'`)
+ *   - `context`: `{ path?: string, type?: string, date?: string, lastMod?: string }`
+ *   - `useVaultSalt`: boolean (default `true` quando presente `encryptionKey` in RAM)
+ * @returns {Promise<string|boolean|null>} Hash hex, `true`/`false` in modalità `'verify'`, oppure `null` in caso di errore.
  */
-const getHash = async (blob, algo = 'SHA-256') => {
+const getHash = async (blob, algo = 'SHA-256', options = null) => {
     let buffer = null;
     let hashBuffer = null;
+    let saltPlainBuf = null;
+    let saltCipherBuf = null;
+
+    const mode = options?.mode || 'digest';
+    const context = options?.context || null;
+    const expectedHash = typeof options?.expectedHash === 'string' ? options.expectedHash.toLowerCase() : '';
+    const useVaultSalt = options?.useVaultSalt !== false;
+
+    const wipeSensitiveBuffers = () => {
+        if (buffer instanceof ArrayBuffer) {
+            try { new Uint8Array(buffer).fill(0); } catch (_) {}
+            buffer = null;
+        }
+        if (saltPlainBuf instanceof ArrayBuffer) {
+            try { new Uint8Array(saltPlainBuf).fill(0); } catch (_) {}
+            saltPlainBuf = null;
+        }
+        if (saltCipherBuf instanceof ArrayBuffer) {
+            try { new Uint8Array(saltCipherBuf).fill(0); } catch (_) {}
+            saltCipherBuf = null;
+        }
+    };
+
     try {
+        if (!blob || !(blob instanceof Blob)) {
+            return mode === 'verify' ? false : null;
+        }
+
+        // 🧱 FASE 1: Digest binario del payload grezzo con bonifica immediata del buffer
         buffer = await blob.arrayBuffer();
         hashBuffer = await crypto.subtle.digest(algo, buffer);
-
-        new Uint8Array(buffer).fill(0);
+        try { new Uint8Array(buffer).fill(0); } catch (_) {}
         buffer = null;
 
-        const hashArray = new Uint8Array(hashBuffer);
-        const hashHex = Array.from(hashArray)
+        const payloadHex = Array.from(new Uint8Array(hashBuffer))
+            .map(b => b.toString(16).padStart(2, '0'))
+            .join('');
+        hashBuffer = null;
+
+        // ⚡ Modalità standard retrocompatibile (senza contesto né modalità firma/verifica)
+        if (!context && mode === 'digest') {
+            return payloadHex;
+        }
+
+        // 🔐 FASE 2: Derivazione opaca e deterministica del salt dalla Master Key in RAM (se sbloccata)
+        let vaultSaltHex = '';
+        if (useVaultSalt && typeof encryptionKey !== 'undefined' && encryptionKey) {
+            const domainTag = 'PANZER_USERCACHE_SALT_V1';
+            const fixedIv = new Uint8Array([
+                0x50, 0x41, 0x4E, 0x5A, 0x45, 0x52,
+                0x55, 0x53, 0x52, 0x53, 0x4C, 0x54
+            ]);
+            saltPlainBuf = new TextEncoder().encode(domainTag).buffer;
+            saltCipherBuf = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv: fixedIv },
+                encryptionKey,
+                saltPlainBuf
+            );
+            try { new Uint8Array(saltPlainBuf).fill(0); } catch (_) {}
+            saltPlainBuf = null;
+
+            vaultSaltHex = Array.from(new Uint8Array(saltCipherBuf))
+                .map(b => b.toString(16).padStart(2, '0'))
+                .join('');
+            try { new Uint8Array(saltCipherBuf).fill(0); } catch (_) {}
+            saltCipherBuf = null;
+        }
+
+        // 🧩 FASE 3: Composizione canonica vincolata a percorso, MIME, data/Last-Modified e salt di sessione
+        const canonicalString = [
+            payloadHex,
+            context?.path || '',
+            (context?.type || '').toLowerCase(),
+            context?.date || '',
+            context?.lastMod || '',
+            vaultSaltHex
+        ].join('|');
+
+        const canonicalBytes = new TextEncoder().encode(canonicalString);
+        const finalDigestBuf = await crypto.subtle.digest(algo, canonicalBytes);
+        canonicalBytes.fill(0);
+
+        const computedHex = Array.from(new Uint8Array(finalDigestBuf))
             .map(b => b.toString(16).padStart(2, '0'))
             .join('');
 
-        return hashHex;
+        // 🛡️ FASE 4: Verifica a tempo costante sui byte esadecimali se richiesto
+        if (mode === 'verify') {
+            if (!expectedHash || expectedHash.length !== computedHex.length) {
+                return false;
+            }
+            let diff = 0;
+            for (let i = 0; i < computedHex.length; i++) {
+                diff |= computedHex.charCodeAt(i) ^ expectedHash.charCodeAt(i);
+            }
+            return diff === 0;
+        }
+
+        return computedHex;
     } catch (err) {
-        // 🏴‍☠️ ANTI-PROFILING:
-		if (typeof injectTimingNoise === 'function') await injectTimingNoise(performance.now(), 35);
-        console.error("🧬❌ SW: Errore calcolo Hash:", createCleanError("HashCalculationError", "Impossibile processare impronta digitale"));
-        if (buffer instanceof ArrayBuffer) new Uint8Array(buffer).fill(0);
-        return null;
+        // 🏴‍☠️ ANTI-PROFILING: Rumore temporale e errore asettico privo di stack trace
+        if (typeof injectTimingNoise === 'function') await injectTimingNoise(performance.now(), 35);
+        console.error('🧬❌ SW: Errore calcolo/verifica Hash:', createCleanError('HashCalculationError', 'Impossibile processare o verificare impronta digitale'));
+        return mode === 'verify' ? false : null;
+    } finally {
+        wipeSensitiveBuffers();
     }
 };
 Object.freeze(getHash);
