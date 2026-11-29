@@ -2,8 +2,8 @@ publiccodeYmlVersion: 0.7.0
 name: Panzer-Core-Framework
 url: https://github.com/zero419-web/Panzer-Core-Framework
 landingURL: https://zero419-web.github.io/Panzer-Core-Framework/
-softwareVersion: 7.9.42
-releaseDate: 2026-11-22
+softwareVersion: 7.9.47
+releaseDate: 2026-11-29
 logo: https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg
 platforms:
   - web
