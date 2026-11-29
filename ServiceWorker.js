@@ -1,61 +1,73 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.47+ ( v2.x SDK ⛓️)
+ * ⚙️ CORE: 🪖 PANZER v7.9.47+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
- *   1. 🧱🔀 ISOLAMENTO DEI FLUSSI :
- *     Profilazione fisica del canale nello Scope isolato e protetto del Service Worker.
+ *   1. 🧱🔀 PERIMETRO E ISOLAMENTO FLUSSI :
+ *     Gestione nello Scope del Service Worker con controlli Same-Origin, schemi/metodi
+ *     ammessi, validazione messaggi IPC e intestazioni difensive ('injectSecurityHeaders' e CSP).
  *
  *   2. 🔀🎭 INSTRADAMENTO POLIMORFO :
- *     Flusso Fluido d'ufficio basato su scansione ciclica 'for...in' e telemetria hardware.
+ *     Selezione dinamica 'NetworkFirst' / 'SWR' basata su profilo di rete ('getNetworkProfile')
+ *     e disponibilità cache, con scansione ricorsiva 'universalScanner' e 'smartDownload'.
  *
- *   3. 🩻🪨 RESILIENZA STRUTTURALE :
- *     Meccanismo Smart Sync con campionamento RTT e interruzione atomica via AbortController.
+ *   3. 🩻🪨 RESILIENZA DI RETE E FLUSSO :
+ *     Retry controllati, timeout dinamici con 'AbortController' / 'AbortSignal.any',
+ *     verifica connettività ('checkRealOnline') e fallback su varianti / placeholder / pagina 503.
  *
  *   4. 🪨🔬🧬 SW FORENSICS ( DNA CHECK ) :
- *     Ispezione biometrica sequenziale del payload su tre (3) scomparti stagni:
- *       - FASE 1 ( TESTA 🤯 ): Validazione Strict dei Magic Numbers contro attacchi di MIME-sniffing.
- *       - FASE 2 ( CODA 🚓🚓🚓 ): Verifica dei marcatori strutturali ( Footer 👣 ) contro attacchi di tipo Append.
- *       - FASE 3 ( CORPO 🪵🧬 ): Analisi euristica stringente anti-script per l'intercettazione di vettori malevoli nei PDF.
+ *     Ispezione strutturale sequenziale del payload su tre (3) fasi (quando non cifrato/trasformato):
+ *       - FASE 1 ( TESTA 🤯 ): Controllo soglie, Magic Numbers, SVG/poliglotti e firma iniziale.
+ *       - FASE 2 ( CODA 🚓🚓🚓 ): Verifica marcatori di chiusura (es. '%%EOF' / footer configurati).
+ *       - FASE 3 ( CORPO 🪵🧬 ): Analisi strutturale PDF e ispezione stream compressi (con limite size).
  *
- *   5. 🌡️🛡 ️CPU THERMAL SHIELD :
- *     Ottimizzatore adattivo del respiro dell'Event Loop via 'waitTillIdle' per la prevenzione del logoramento hardware.
+ *   5. ⏳💤 SCHEDULAZIONE EVENT LOOP :
+ *     Cessione adattiva del turno all'Event Loop tramite 'waitTillIdle' in base allo scostamento
+ *     temporale (drift) misurato, per evitare blocchi prolungati del worker.
  *
- * ⚙ NUCLEO: [ SERVICE WORKER ] - ( SW ) " 🪖 PANZER V7.x+ " :
- *   🎖 MILITARY EDITION ( 🔐 CRYPTOGRAPHIC 🗄️ VAULT 🔑 AES-GCM 256-BIT ).
+ * ⚙️ NUCLEO: [ ServiceWorker.js ]
+ *   🎖 CRYPTOGRAPHIC VAULT ( 🔐 AES-GCM 256-BIT 🗄️ PWA_Vault ).
  *
- * Licenza di Distribuzione :
- *   🇪🇺📜 EUPL v1.2  ( Conforme alle direttive CAD della PA 🏛 ️)
+ * ⚖️ Licenza di Distribuzione :
+ *
+ *   🇪🇺📜 EUPL v1.2 ( Conforme alle direttive CAD della PA 🏛️ )
  *
  * Sviluppo Software e Ingegnerizzazione del Protocollo a cura di :
+ *
  *   👩‍💻🇮🇹 Valentino Aglianò - Perito Industriale Informatico ( 2013 )
  *   [ 🏛️ Istruttore Informatico - Idoneo Nazionale MaxConcorso ASMEL 2025 ]
  *
  *
- * 🛡 ️DIRECTIVE DI SICUREZZA ATTIVA E BONIFICA FORENSE ( 🔐 ZERO-TRUST POLICY 🚨 ) :
+ * 🛡️ DIRETTIVE DI SICUREZZA ATTIVA E GESTIONE CHIAVI ( 🔐 ZERO-TRUST POLICY 🚨 ) :
  *
  *   [ 🔑 MASTER KEY ]:
- *     Istanza crittografica non esportabile (CryptoKey) generata a runtime e isolata in RAM volatile.
+ *     Chiave simmetrica 'CryptoKey' (AES-GCM 256-bit, extractable: false) mantenuta in RAM
+ *     quando il caveau è sbloccato, senza esportazione della chiave operativa.
  *
- *   [ 🗄️ PWA_VAUL T]:
- *     Persistenza protetta della chiave opaca in IndexedDB ➿ tramite algoritmo di clonazione strutturata (extractable: false).
- *
- *   [ 🫙 SANDBOX CONTENIMENTO ]:
- *     Iniezione perentoria di header CSP restrittivi per l'isolamento dei contenuti erogati a schermo.
+ *   [ 🗄️ PWA_Vault ]:
+ *     Archiviazione su IndexedDB con key wrapping (PBKDF2 da PIN o HKDF da WebAuthn PRF),
+ *     gestione sessione a tempo ('sessionKeyStore') e blocco/azzeramento su 3 tentativi errati.
  *
  *   [ 🐺 WATCHDOG LOOPBACK ]:
- *     Test atomico di cifratura/decrittazione simmetrica a runtime (🐦 vaultCanaryText) per la validazione della memoria.
+ *     Verifica periodica ('verifyVaultIntegrity' / 'deepVaultValidation') con test canarino
+ *     ('vaultCanaryText') e controllo di coerenza del caveau.
  *
  *   [ 🚨🧼 EMERGENCY WIPE ]:
- *     Tabula rasa immediata, distruzione totale e bonifica delle cache in caso di fallimento strutturale del canarino.
+ *     Purga selettiva ('cleanUserCache'), evacuazione core ('CoreAssets_Destroy_Caches')
+ *     o distruzione totale cache/database ('Destroy_ALL_Caches') in caso di violazione o guasto grave.
  *
- *   [ 🚧🕵 ️ANTI-MEMORY INSPECTION ]:
- *     Sovrascrittura fisica e azzeramento dei buffer binari di transito (headBuffer, tailBuffer, fullBuffer), tramite metodo nativo 'Uint8Array.prototype.fill(0)' immediatamente post-elaborazione.
+ *   [ 🧹 BONIFICA BUFFER ]:
+ *     Azzeramento esplicito dei buffer binari sensibili/temporanei tramite 'Uint8Array.prototype.fill(0)'
+ *     al termine delle operazioni di cifratura, decrittazione, verifica o ispezione.
+ *
+ *   [ 🧩 WRAPPER E FUNZIONI INCAPSULATE ]:
+ *     Moduli e helper congelati ('Object.freeze') per incapsulare rete, cache, crittografia,
+ *     hash/impronte ('getHash') e validazione; non sostituiscono le difese di perimetro del browser.
  *
  */
-
+ 
  let encryptionKey = null;
 
  let isLogicEnabled = false;
@@ -70,8 +82,8 @@ const BASE_PATH = self.location.pathname.replace(/[^\/]+$/, "").replace(/\/+/g, 
 let globalAbortController = new AbortController();
 const CONFIG = {
     ROOT: BASE_PATH,
-        cacheName:      'PA_PANZER_ENGINE_v7.9.42',
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.42',
+        cacheName:      'PA_PANZER_ENGINE_v7.9.47',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.47',
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	MAX_PATH_LENGTH: 400,
     ALLOWED_SCHEMES: [
