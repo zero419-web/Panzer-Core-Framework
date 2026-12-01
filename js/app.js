@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.3.4
+ * v2.4.3.5
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -89,10 +89,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnZoomIn = document.getElementById('PA-btn-zoom-in');
     const btnZoomOut = document.getElementById('PA-btn-zoom-out');
 
+    let syncDebounceTimer = null;
     let manifestCache = null;
     let activeObjectUrl = null;
     let activeRawBuffer = null;
-    let activeViewerBlobUrl = null;
     let currentZoom = 1.0;
     let totalCombinedCount = 0;
     
@@ -123,6 +123,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         statusBadge.textContent = stateText;
         statusBadge.className = `badge-status ${badgeClass}`;
     };
+    
+    const clearPanzerSessionFlags = () => {
+        try {
+            localStorage.removeItem('panzer_has_ever_synced');
+            localStorage.removeItem('panzer_vault_synced');
+            sessionStorage.removeItem('panzer_active_session');
+        } catch (_) {}
+    };
+    
     
     // 🔏 Modale Grafico Unificato per Gestione PIN (Setup, Sblocco, Cambio, Associa PRF)
     const showPinModal = (mode = 'unlock', messageText = 'Inserisci il PIN di sblocco:') => {
@@ -418,9 +427,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             setupPinTemp = '';
                             if (res && (res.wiped || (res.attemptsLeft === 0) || (res.error && res.error.toLowerCase().includes("rimasti 0")))) {
                                 setModalFeedback('🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.', '#f87171');
-                                localStorage.removeItem('panzer_has_ever_synced');
-                                localStorage.removeItem('panzer_vault_synced');
-                                sessionStorage.removeItem('panzer_active_session');
+                                clearPanzerSessionFlags();
                                 setTimeout(() => window.location.reload(), 1200);
                             } else {
                                 setModalFeedback(`❌🔒 ${res?.error || "PIN errato. Riprova."}`, '#f87171');
@@ -430,7 +437,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     });
                 } else {
                     const oldEl = document.getElementById('pa-pin-old');
-                    const oldVal = oldEl.value.trim();
+                    const oldVal = oldEl ? oldEl.value.trim() : '';
 
                     if (!oldVal || oldVal.length < 4) {
                         setModalFeedback('⚠️🔢 Inserisci il vecchio PIN.', '#fbbf24');
@@ -513,9 +520,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     } else {
                         if (res && res.wiped) {
                             setModalFeedback('🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.', '#f87171');
-                            localStorage.removeItem('panzer_has_ever_synced');
-                            localStorage.removeItem('panzer_vault_synced');
-                            sessionStorage.removeItem('panzer_active_session');
+                            clearPanzerSessionFlags();
                             setTimeout(() => window.location.reload(), 1200);
                         } else {
                             setModalFeedback(`❌🔒 ${res?.error || "PIN errato. Riprova."}`, '#f87171');
@@ -602,6 +607,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // 🖼️📄 Generatore del visore protetto.
     const renderAndMountSandbox = async () => {
+        const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
+        if (!sandboxFrame || !targetWin) {
+            logToTerminal('warn', '⚠️ Contesto sandbox non disponibile per il montaggio del visore.');
+            return;
+        }
+
         // 🔑 Generazione del nonce crittografico di sessione per autenticare il canale parent <-> iframe.
         activeSandboxNonce = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
             ? crypto.randomUUID()
@@ -635,12 +646,6 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 </body>
 </html>`;
 
-        // 🧹 Revoca preventiva di eventuali Object URL del visore residui prima del nuovo montaggio.
-        if (activeViewerBlobUrl) {
-            URL.revokeObjectURL(activeViewerBlobUrl);
-            activeViewerBlobUrl = null;
-        }
-
         const currentNonce = activeSandboxNonce;
 
         // 📡🤝 Attesa della segnalazione PANZER_VIEWER_READY dal contesto isolato (con fallback su load e timeout di sicurezza).
@@ -651,14 +656,14 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             const finish = () => {
                 if (settled) return;
                 settled = true;
-                clearTimeout(timer);
+                if (timer) clearTimeout(timer);
                 window.removeEventListener('message', onReadyMsg);
                 sandboxFrame.removeEventListener('load', onFrameLoad);
                 resolve();
             };
 
             const onReadyMsg = (event) => {
-                if (event.source !== sandboxFrame.contentWindow) return;
+                if (event.source !== targetWin) return;
                 const d = event.data;
                 if (!d || typeof d !== 'object') return;
                 if (d.type === 'PANZER_VIEWER_READY' && d.nonce === currentNonce) {
@@ -667,6 +672,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             };
 
             const onFrameLoad = () => {
+                if (timer) clearTimeout(timer);
                 timer = setTimeout(finish, 120);
             };
 
@@ -718,7 +724,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             };
         }
 
-        if (!payload || !sandboxFrame.contentWindow) {
+        if (!payload || !targetWin) {
             logToTerminal('warn', '⚠️ Invio payload al visore sandbox non riuscito.');
             return;
         }
@@ -735,7 +741,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             };
 
             const onDiagMsg = (event) => {
-                if (event.source !== sandboxFrame.contentWindow) return;
+                if (event.source !== targetWin) return;
                 const d = event.data;
                 if (!d || typeof d !== 'object' || d.nonce !== currentNonce) return;
                 if (d.type === 'PANZER_RENDER_ACK') {
@@ -758,7 +764,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
         });
 
         try {
-            sandboxFrame.contentWindow.postMessage({
+            targetWin.postMessage({
                 ...payload,
                 nonce: currentNonce
             }, '*', transferList);
@@ -777,7 +783,9 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             currentZoom = 1.0;
             logToTerminal('vault', `🫙🔒 Apertura visore protetto per: ${fileName || url} ( Zoom: ${Math.round(currentZoom * 100)}% )`);
 
-            sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
+            if (sandboxTitle) {
+                sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
+            }
 
             // 🛑 Inibizione temporanea dei controlli di zoom durante il caricamento e la rasterizzazione del documento.
             if (btnZoomIn && btnZoomOut) {
@@ -791,7 +799,6 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 
             // 🧹 Bonifica preventiva di eventuali risorse Object URL o buffer residui da sessioni precedenti.
             if (activeObjectUrl) { URL.revokeObjectURL(activeObjectUrl); activeObjectUrl = null; }
-            if (activeViewerBlobUrl) { URL.revokeObjectURL(activeViewerBlobUrl); activeViewerBlobUrl = null; }
             if (activeFallbackObjectUrl) { URL.revokeObjectURL(activeFallbackObjectUrl); activeFallbackObjectUrl = null; }
             if (Array.isArray(activePageObjectUrls) && activePageObjectUrls.length > 0) {
                 for (const u of activePageObjectUrls) {
@@ -820,10 +827,14 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 </body>
 </html>`;
 
-            sandboxFrame.removeAttribute('src');
-            sandboxFrame.setAttribute('sandbox', 'allow-scripts');
-            sandboxFrame.srcdoc = loadingHtml;
-            sandboxModal.classList.add('active');
+            if (sandboxFrame) {
+                sandboxFrame.removeAttribute('src');
+                sandboxFrame.setAttribute('sandbox', 'allow-scripts');
+                sandboxFrame.srcdoc = loadingHtml;
+            }
+            if (sandboxModal) {
+                sandboxModal.classList.add('active');
+            }
 
             // 📥 Acquisizione della risorsa dalla cache/stiva locale e identificazione del tipo MIME.
             const response = await fetch(url);
@@ -868,7 +879,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 const pdfDoc = await loadingTask.promise;
                 logToTerminal('vault', `✅🔎 PDF - Pagine totali: ${pdfDoc.numPages}`);
 
-                // 🖼️ Rasterizzazione pagina per pagina su canvas temporaneo e rilascio immediato del buffer canvas.
+                // 🖼️ Rasterizzazione pagina per pagina su canvas temporaneo e rilascio garantito del buffer canvas.
                 for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
                     const page = await pdfDoc.getPage(pageNum);
                     const scale = window.devicePixelRatio > 1 ? 1.5 : 1.2;
@@ -879,21 +890,25 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                     canvas.height = viewport.height;
                     canvas.width = viewport.width;
 
-                    await page.render({
-                        canvasContext: context,
-                        viewport: viewport
-                    }).promise;
+                    try {
+                        await page.render({
+                            canvasContext: context,
+                            viewport: viewport
+                        }).promise;
 
-                    const pageBlob = await new Promise((resolve) => {
-                        canvas.toBlob((blob) => resolve(blob), 'image/png');
-                    });
+                        const pageBlob = await new Promise((resolve) => {
+                            canvas.toBlob((blob) => resolve(blob), 'image/png');
+                        });
 
-                    if (pageBlob) {
-                        activePageBlobs.push(pageBlob);
+                        if (pageBlob) {
+                            activePageBlobs.push(pageBlob);
+                        } else {
+                            logToTerminal('warn', `⚠️ Rasterizzazione pagina PDF ${pageNum} non disponibile (Blob nullo).`);
+                        }
+                    } finally {
+                        canvas.width = 0;
+                        canvas.height = 0;
                     }
-
-                    canvas.width = 0;
-                    canvas.height = 0;
                 }
             } else {
                 const genericBlob = new Blob([activeRawBuffer], { type: activeMimeType });
@@ -903,7 +918,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
             await renderAndMountSandbox();
 
-            sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
+            if (sandboxTitle) {
+                sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
+            }
 
             // 🔓 Riattivazione dei comandi di zoom a caricamento completato.
             if (btnZoomIn && btnZoomOut) {
@@ -917,7 +934,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             logToTerminal('success', `🛡📦️ Documento Aperto nel visore protetto.`);
         } catch (err) {
-            sandboxModal.classList.remove('active');
+            if (sandboxModal) {
+                sandboxModal.classList.remove('active');
+            }
             logToTerminal('error', `❌ 👁️‍🗨️Errore apertura visore: ${err.message}`);
         }
     };
@@ -931,10 +950,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         sandboxFrame.src = 'about:blank';
 
         // 🧹 Revoca di tutti gli Object URL attivi e reset dei riferimenti di sessione.
-        if (activeViewerBlobUrl) {
-            URL.revokeObjectURL(activeViewerBlobUrl);
-            activeViewerBlobUrl = null;
-        }
         if (activeObjectUrl) {
             URL.revokeObjectURL(activeObjectUrl);
             activeObjectUrl = null;
@@ -1091,7 +1106,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
         },
         onComplete: (data) => {
-            localStorage.setItem('panzer_vault_synced', 'true');
+            try {
+                localStorage.setItem('panzer_vault_synced', 'true');
+                localStorage.setItem('panzer_has_ever_synced', 'true');
+            } catch (_) {}
 
             progressBar.value = 100;
             progressText.textContent = '100% ( Completato )';
@@ -1157,18 +1175,31 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     }
     
     // 🔎 Controllo iniziale dello stato del Caveau all'avvio
+        let vaultCheckRunning = false;
+
+    // 🔎 Controllo iniziale dello stato del Caveau all'avvio
     const initVaultCheck = () => {
-        if (sdk && sdk.vaultManager) {
+        if (vaultCheckRunning || !sdk || !sdk.vaultManager || typeof sdk.vaultManager.checkStatus !== 'function') {
+            return;
+        }
+        vaultCheckRunning = true;
+        try {
             sdk.vaultManager.checkStatus((status) => {
+                vaultCheckRunning = false;
                 logToTerminal('vault', `🛡️ Stato Caveau all'avvio -> Configurato: ${status.configured}, Sbloccato: ${status.unlocked}`);
-                
-                const everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
+
+                let everSynced = false;
+                try {
+                    everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
+                } catch (_) {
+                    everSynced = false;
+                }
 
                 // SE IL CAVEAU È CONFIGURATO MA NON SBLOCCATO
                 if (status.configured && !status.unlocked) {
                     logToTerminal('warn', '🔒 Caveau bloccato. Richiesta sblocco PIN.');
                     showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
-                } 
+                }
                 // SE NON È CONFIGURATO
                 else if (!status.configured) {
                     if (everSynced) {
@@ -1176,7 +1207,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                     } else {
                         showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
                     }
-                } 
+                }
                 // SE È GIÀ SBLOCCATO MA NON HA MAI FATTO IL SYNC
                 else if (status.unlocked && !everSynced) {
                     logToTerminal('warn', '⚠️ Caveau sbloccato, ma stiva non sincronizzata.');
@@ -1185,6 +1216,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                     logToTerminal('success', '🟢 Caveau sbloccato e stiva pronta.');
                 }
             });
+        } catch (_) {
+            vaultCheckRunning = false;
         }
     };
 
@@ -1281,10 +1314,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         for (const { asset, isCached } of assetsWithCacheState) {
             const tr = document.createElement('tr');
             const sizeFormatted = asset.size ? (asset.size / 1024).toFixed(1) + ' KB' : 'N/A ( Core ⚙️📄 )';
-            
-            const cacheBadge = isCached
-                ? `<span style="color: var(--accent-green); font-weight: bold;">🟢🗄️ Cifrato</span>`
-                : `<span style="color: var(--text-muted);">🔴🗄️ Non Presente</span>`;
 
             const tdInfo = document.createElement('td');
             const strongUrl = document.createElement('strong');
@@ -1374,15 +1403,21 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     }
 
     btnSync.addEventListener('click', () => {
-      setTimeout(() => {
-        if (!manifestCache) {
-            logToTerminal('error', '❌📜🛒 Manifesto assets non disponibile !');
-            return;
+        if (syncDebounceTimer) {
+            clearTimeout(syncDebounceTimer);
+            syncDebounceTimer = null;
         }
 
-        logToTerminal('sync', '🚀 Avvio sincronizzazione ( ⚙️📄 Core-File + Manifesto Assets 📜🛒 ) ...');
-        sdk.initDB(manifestCache?.version, manifestCache, getDefinedCoreAssets());
-      }, 666);
+        syncDebounceTimer = setTimeout(() => {
+            syncDebounceTimer = null;
+            if (!manifestCache) {
+                logToTerminal('error', '❌📜🛒 Manifesto assets non disponibile !');
+                return;
+            }
+
+            logToTerminal('sync', '🚀 Avvio sincronizzazione ( ⚙️📄 Core-File + Manifesto Assets 📜🛒 ) ...');
+            sdk.initDB(manifestCache?.version, manifestCache, getDefinedCoreAssets());
+        }, 666);
     });
 
     btnPurge.addEventListener('click', () => {
