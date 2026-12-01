@@ -606,22 +606,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // 🖼️📄 Generatore del visore protetto.
-    const renderAndMountSandbox = async () => {
-        const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
-        if (!sandboxFrame || !targetWin) {
-            logToTerminal('warn', '⚠️ Contesto sandbox non disponibile per il montaggio del visore.');
-            return;
-        }
+const renderAndMountSandbox = async () => {
+    const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
+    if (!sandboxFrame || !targetWin) {
+        logToTerminal('warn', '⚠️ Contesto sandbox non disponibile per il montaggio del visore.');
+        return;
+    }
 
-        // 🔑 Generazione del nonce crittografico di sessione per autenticare il canale parent <-> iframe.
-        activeSandboxNonce = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
-            ? crypto.randomUUID()
-            : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    // 🔑 Generazione del nonce crittografico di sessione per autenticare il canale parent <-> iframe.
+    activeSandboxNonce = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID()
+        : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
-        const safeNonceAttr = JSON.stringify(activeSandboxNonce).replace(/"/g, '&quot;');
+    const safeNonceAttr = JSON.stringify(activeSandboxNonce).replace(/"/g, '&quot;');
 
-        // 🛡️ Documento ospite minimale in srcdoc privo di script inline (conforme a CSP strict 'self' su script-src).
-        const viewerHtml = `<!DOCTYPE html>
+    // 🆕 📥 Lettura dello script del visore dal contesto principale (passa dal SW: funziona anche offline).
+    // L'iframe sandbox con origine opaca non è controllato dal SW e non potrebbe scaricarlo da solo.
+    const viewerRes = await fetch('js/sandbox_viewer.js');
+    if (!viewerRes.ok) throw new Error('sandbox_viewer.js non disponibile');
+    const viewerSrc = await viewerRes.text();
+    // 🆕 Incorporato come data: URL (già ammesso da 'script-src' nella CSP, indipendente dall'origine).
+    const viewerDataUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(viewerSrc);
+
+    // 🛡️ Documento ospite minimale in srcdoc privo di script inline (script caricato come data: URL).
+    const viewerHtml = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -642,139 +650,139 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 </head>
 <body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
 <div id="panzer-viewer-root"></div>
-<script src="js/sandbox_viewer.js" data-panzer-nonce="${safeNonceAttr}"></script>
+<script src="${viewerDataUrl}" data-panzer-nonce="${safeNonceAttr}"></script>
 </body>
 </html>`;
 
-        const currentNonce = activeSandboxNonce;
+    const currentNonce = activeSandboxNonce;
 
-        // 📡🤝 Attesa della segnalazione PANZER_VIEWER_READY dal contesto isolato (con fallback su load e timeout di sicurezza).
-        await new Promise((resolve) => {
-            let settled = false;
-            let timer = null;
+    // 📡🤝 Attesa della segnalazione PANZER_VIEWER_READY dal contesto isolato (con fallback su load e timeout di sicurezza).
+    await new Promise((resolve) => {
+        let settled = false;
+        let timer = null;
 
-            const finish = () => {
-                if (settled) return;
-                settled = true;
-                if (timer) clearTimeout(timer);
-                window.removeEventListener('message', onReadyMsg);
-                sandboxFrame.removeEventListener('load', onFrameLoad);
-                resolve();
-            };
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (timer) clearTimeout(timer);
+            window.removeEventListener('message', onReadyMsg);
+            sandboxFrame.removeEventListener('load', onFrameLoad);
+            resolve();
+        };
 
-            const onReadyMsg = (event) => {
-                if (event.source !== targetWin) return;
-                const d = event.data;
-                if (!d || typeof d !== 'object') return;
-                if (d.type === 'PANZER_VIEWER_READY' && d.nonce === currentNonce) {
-                    finish();
-                }
-            };
-
-            const onFrameLoad = () => {
-                if (timer) clearTimeout(timer);
-                timer = setTimeout(finish, 120);
-            };
-
-            timer = setTimeout(finish, 1500);
-            window.addEventListener('message', onReadyMsg);
-            sandboxFrame.addEventListener('load', onFrameLoad, { once: true });
-
-            sandboxFrame.removeAttribute('src');
-            sandboxFrame.setAttribute('sandbox', 'allow-scripts');
-            sandboxFrame.srcdoc = viewerHtml;
-        });
-
-        // 📦 Preparazione del payload binario (copia e trasferimento ArrayBuffer) in base al tipo MIME validato.
-        let payload = null;
-        const transferList = [];
-
-        if (activeMimeType && activeMimeType.startsWith('image/') && activeRawBuffer) {
-            const copyBuf = activeRawBuffer.slice(0);
-            transferList.push(copyBuf);
-            payload = {
-                type: 'PANZER_RENDER_VIEWER',
-                mimeType: activeMimeType,
-                buffer: copyBuf,
-                zoom: currentZoom
-            };
-        } else if (activeMimeType && activeMimeType.includes('pdf') && Array.isArray(activePageBlobs)) {
-            const pageBuffers = [];
-            for (const pBlob of activePageBlobs) {
-                if (pBlob instanceof Blob) {
-                    const ab = await pBlob.arrayBuffer();
-                    pageBuffers.push(ab);
-                    transferList.push(ab);
-                }
+        const onReadyMsg = (event) => {
+            if (event.source !== targetWin) return;
+            const d = event.data;
+            if (!d || typeof d !== 'object') return;
+            if (d.type === 'PANZER_VIEWER_READY' && d.nonce === currentNonce) {
+                finish();
             }
-            payload = {
-                type: 'PANZER_RENDER_VIEWER',
-                mimeType: activeMimeType,
-                pageBuffers,
-                zoom: currentZoom
-            };
-        } else if (activeRawBuffer) {
-            const copyBuf = activeRawBuffer.slice(0);
-            transferList.push(copyBuf);
-            payload = {
-                type: 'PANZER_RENDER_VIEWER',
-                mimeType: activeMimeType || 'application/octet-stream',
-                buffer: copyBuf,
-                zoom: currentZoom
-            };
+        };
+
+        const onFrameLoad = () => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(finish, 120);
+        };
+
+        timer = setTimeout(finish, 1500);
+        window.addEventListener('message', onReadyMsg);
+        sandboxFrame.addEventListener('load', onFrameLoad, { once: true });
+
+        sandboxFrame.removeAttribute('src');
+        sandboxFrame.setAttribute('sandbox', 'allow-scripts');
+        sandboxFrame.srcdoc = viewerHtml;
+    });
+
+    // 📦 Preparazione del payload binario (copia e trasferimento ArrayBuffer) in base al tipo MIME validato.
+    let payload = null;
+    const transferList = [];
+
+    if (activeMimeType && activeMimeType.startsWith('image/') && activeRawBuffer) {
+        const copyBuf = activeRawBuffer.slice(0);
+        transferList.push(copyBuf);
+        payload = {
+            type: 'PANZER_RENDER_VIEWER',
+            mimeType: activeMimeType,
+            buffer: copyBuf,
+            zoom: currentZoom
+        };
+    } else if (activeMimeType && activeMimeType.includes('pdf') && Array.isArray(activePageBlobs)) {
+        const pageBuffers = [];
+        for (const pBlob of activePageBlobs) {
+            if (pBlob instanceof Blob) {
+                const ab = await pBlob.arrayBuffer();
+                pageBuffers.push(ab);
+                transferList.push(ab);
+            }
         }
+        payload = {
+            type: 'PANZER_RENDER_VIEWER',
+            mimeType: activeMimeType,
+            pageBuffers,
+            zoom: currentZoom
+        };
+    } else if (activeRawBuffer) {
+        const copyBuf = activeRawBuffer.slice(0);
+        transferList.push(copyBuf);
+        payload = {
+            type: 'PANZER_RENDER_VIEWER',
+            mimeType: activeMimeType || 'application/octet-stream',
+            buffer: copyBuf,
+            zoom: currentZoom
+        };
+    }
 
-        if (!payload || !targetWin) {
-            logToTerminal('warn', '⚠️ Invio payload al visore sandbox non riuscito.');
-            return;
-        }
+    if (!payload || !targetWin) {
+        logToTerminal('warn', '⚠️ Invio payload al visore sandbox non riuscito.');
+        return;
+    }
 
-        // 📩 Attesa del riscontro di montaggio (PANZER_RENDER_ACK / PANZER_VIEWER_ERR) per la telemetria PA.
-        const ackPromise = new Promise((resolve) => {
-            let done = false;
-            const cleanup = () => {
-                if (done) return;
-                done = true;
-                clearTimeout(timeoutTimer);
-                window.removeEventListener('message', onDiagMsg);
-                resolve();
-            };
+    // 📩 Attesa del riscontro di montaggio (PANZER_RENDER_ACK / PANZER_VIEWER_ERR) per la telemetria PA.
+    const ackPromise = new Promise((resolve) => {
+        let done = false;
+        const cleanup = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timeoutTimer);
+            window.removeEventListener('message', onDiagMsg);
+            resolve();
+        };
 
-            const onDiagMsg = (event) => {
-                if (event.source !== targetWin) return;
-                const d = event.data;
-                if (!d || typeof d !== 'object' || d.nonce !== currentNonce) return;
-                if (d.type === 'PANZER_RENDER_ACK') {
-                    logToTerminal('vault', `📩 Sandbox ACK: montati ${d.count ?? 0} elementi.`);
-                    cleanup();
-                } else if (d.type === 'PANZER_VIEWER_ERR') {
-                    logToTerminal('error', `❌ Sandbox ERR: ${d.msg || 'errore interno'}`);
-                    cleanup();
-                }
-            };
-
-            const timeoutTimer = setTimeout(() => {
-                if (!done) {
-                    logToTerminal('warn', '⚠️ Nessun ACK dal visore sandbox entro il timeout.');
-                }
+        const onDiagMsg = (event) => {
+            if (event.source !== targetWin) return;
+            const d = event.data;
+            if (!d || typeof d !== 'object' || d.nonce !== currentNonce) return;
+            if (d.type === 'PANZER_RENDER_ACK') {
+                logToTerminal('vault', `📩 Sandbox ACK: montati ${d.count ?? 0} elementi.`);
                 cleanup();
-            }, 1800);
+            } else if (d.type === 'PANZER_VIEWER_ERR') {
+                logToTerminal('error', `❌ Sandbox ERR: ${d.msg || 'errore interno'}`);
+                cleanup();
+            }
+        };
 
-            window.addEventListener('message', onDiagMsg);
-        });
+        const timeoutTimer = setTimeout(() => {
+            if (!done) {
+                logToTerminal('warn', '⚠️ Nessun ACK dal visore sandbox entro il timeout.');
+            }
+            cleanup();
+        }, 1800);
 
-        try {
-            targetWin.postMessage({
-                ...payload,
-                nonce: currentNonce
-            }, '*', transferList);
-        } catch (postErr) {
-            logToTerminal('error', `❌ Errore postMessage sandbox: ${postErr.message}`);
-            return;
-        }
+        window.addEventListener('message', onDiagMsg);
+    });
 
-        await ackPromise;
-    };
+    try {
+        targetWin.postMessage({
+            ...payload,
+            nonce: currentNonce
+        }, '*', transferList);
+    } catch (postErr) {
+        logToTerminal('error', `❌ Errore postMessage sandbox: ${postErr.message}`);
+        return;
+    }
+
+    await ackPromise;
+};
 
     // 🔒 Visore Sandbox Protetto per la consultazione in sola lettura di atti, immagini e documenti PA.
     const openInSandbox = async (url, fileName) => {
