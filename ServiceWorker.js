@@ -2916,7 +2916,7 @@ self.addEventListener('fetch', (event) => {
 
 					// 🏴‍☠️ ACCECAMENTO: Rimozione totale delle tracce crittografiche dall'oggetto errore
 					const cleanDecryptErr = {};
-					const isVaultError = err && err.message && (err.message.includes('VAULT') || err.message.includes('VAULT_LOCKED_NO_KEY'));
+					const isVaultError = err && err.message === 'VAULT_LOCKED_NO_KEY';
 					Object.defineProperties(cleanDecryptErr, {
 						name: { value: "CryptoShieldError", enumerable: true },
 						message: { value: isVaultError ? "VAULT_LOCKED_NO_KEY" : "Decryption integrity violation", enumerable: true },
@@ -2926,7 +2926,12 @@ self.addEventListener('fetch', (event) => {
                     console.error(`❌🔑 SW: Decrittazione fallita per :\n ${finalPath}`);
                     
                     if (isVaultError) {
-						// 🚧 Errore temporaneo: caveau bloccato o chiave assente. Nessuna cancellazione della risorsa.
+                        // 🚧🔐 Errore temporaneo: caveau bloccato o chiave assente. Nessuna cancellazione della risorsa.
+                        // 🖥️ Navigazione HTML: il SW genera la pagina di sblocco (PIN / Passkey) al posto dell'errore.
+                        // 🛡️ Risorse non HTML (immagini, PDF, script): restano negate (403) finché il caveau è chiuso.
+                        if (isHTML) {
+                            return generateUnlockPage();
+                        }
                         return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
                     } else {
                         // 🗑️ Errore strutturale/corruzione accertata: la risorsa viene eliminata dalla cache.
@@ -2938,6 +2943,7 @@ self.addEventListener('fetch', (event) => {
                         }
                         if (deletedMain) {
                             console.log(`⚠️🧹 SW: Risorsa Corrotta nel ( 🛡️ Bunker )\n✅ eliminata correttamente: ${finalPath}`);
+                            if (isHTML) return await generateErrorPage(globalPlaceholderBlob, url.pathname);
                             return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
                         }
                     }
@@ -3514,6 +3520,9 @@ let isCanaryLock = false;
 const CHECK_INTERVAL = 300000;
 const verifyVaultIntegrity = async () => {
     const now = Date.now();
+    if (encryptionKey === null) {
+        await getStoredKey(); // ripristina sessione se non scaduta !
+    }
     if (encryptionKey !== null) {
         const activeSession = await sessionKeyStore.get();
         if (!activeSession) {
@@ -4278,3 +4287,102 @@ const generateErrorPage = async(logoBlob, failedPath) => {
     });
 };
 Object.freeze(generateErrorPage);
+
+/**
+ * 🔐🪖 INTERFACCIA DI SBLOCCO: Generatore Pagina Caveau Bloccato (PIN + Passkey).
+ * Rilascia al frontend una pagina HTML autonoma, generata dal Service Worker, quando una risorsa
+ * HTML cifrata nel Bunker non può essere decifrata perché la Master Key non è in RAM.
+ * Replica l'aspetto del modale PIN dell'SDK e dialoga col SW via IPC
+ * ('SUBMIT_PIN', 'GET_PRF_CONFIG', 'UNLOCK_PRF'): a sblocco avvenuto ricarica la pagina,
+ * il SW decifra il vero documento e l'applicazione riparte normalmente.
+ * Lo script inline è autorizzato da un nonce crittografico casuale per ogni risposta (CSP strict).
+ * @returns {Response} Flusso HTML di sblocco iniettato con header di sicurezza.
+ */
+const generateUnlockPage = () => {
+    const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
+    const nonce = btoa(String.fromCharCode(...nonceBytes));
+    nonceBytes.fill(0);
+
+    const script = `
+(function(){
+  var m=document.getElementById('m'),p=document.getElementById('p'),
+      b=document.getElementById('b'),k=document.getElementById('k');
+  var prfCfg=null;
+  var getSW=function(){return navigator.serviceWorker.controller;};
+  var done=function(){
+    try{sessionStorage.setItem('panzer_tab_active','true');}catch(_){}
+    location.reload();
+  };
+  var fail=function(t,c){m.textContent=t;m.style.color=c||'#f87171';b.disabled=false;k.disabled=false;};
+
+  navigator.serviceWorker.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type==='PIN_RESULT'){
+      if(d.success){done();}
+      else if(d.wiped){
+        try{localStorage.removeItem('panzer_has_ever_synced');localStorage.removeItem('panzer_vault_synced');sessionStorage.removeItem('panzer_active_session');}catch(_){}
+        m.textContent='🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.';
+        m.style.color='#f87171';
+        setTimeout(function(){location.reload();},1500);
+      } else { fail('❌🔒 '+(d.error||'PIN errato. Riprova.')); p.focus(); }
+    } else if(d.type==='PRF_CONFIG_RESULT'){
+      if(d.enabled && window.PublicKeyCredential){prfCfg=d;k.style.display='block';}
+    } else if(d.type==='PRF_UNLOCK_RESULT'){
+      if(d.success){done();}
+      else{fail('🔐 Passkey non disponibile o annullata: inserisci il PIN.','#fbbf24');}
+    }
+  });
+
+  var go=function(){
+    var v=p.value.trim();
+    if(v.length<4){fail('⚠️🔢 Inserisci un PIN valido (min 4 cifre).','#fbbf24');return;}
+    var sw=getSW();
+    if(!sw){fail('⚠️ Controller non attivo. Ricarica la pagina.','#fbbf24');return;}
+    p.value='';b.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica PIN...';
+    var buf=new TextEncoder().encode(v).buffer;
+    sw.postMessage({type:'SUBMIT_PIN',pinBuffer:buf,mode:'unlock'},[buf]);
+  };
+
+  var goPrf=async function(){
+    var sw=getSW(); if(!sw||!prfCfg)return;
+    k.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica Passkey / Biometria...';
+    var ch=crypto.getRandomValues(new Uint8Array(32));
+    try{
+      var a=await navigator.credentials.get({publicKey:{
+        challenge:ch,rpId:location.hostname,userVerification:'required',
+        allowCredentials:[{type:'public-key',id:new Uint8Array(prfCfg.credentialId)}],
+        extensions:{prf:{eval:{first:new Uint8Array(prfCfg.salt)}}}}});
+      var r=a.getClientExtensionResults().prf;
+      var first=r&&r.results&&r.results.first;
+      if(first instanceof ArrayBuffer&&first.byteLength>0){
+        var copy=first.slice(0);
+        sw.postMessage({type:'UNLOCK_PRF',prfBuffer:copy},[copy]);
+      } else {fail('🔐 Passkey non disponibile: inserisci il PIN.','#fbbf24');}
+    }catch(_){fail('⚠️ Passkey annullata: inserisci il PIN.','#fbbf24');}
+    finally{ch.fill(0);}
+  };
+
+  b.addEventListener('click',go);
+  k.addEventListener('click',goPrf);
+  p.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
+  p.focus();
+  var ask=function(){var sw=getSW();if(sw)sw.postMessage({type:'GET_PRF_CONFIG'});};
+  ask();
+  navigator.serviceWorker.addEventListener('controllerchange',ask);
+})();`;
+
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><input id="p" type="password" maxlength="8" placeholder="Inserisci PIN" autocomplete="off"><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
+
+    return new Response(html, {
+        status: 200,
+        headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'`,
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY',
+            'Referrer-Policy': 'no-referrer',
+            'Cache-Control': 'no-store, private'
+        }
+    });
+};
+Object.freeze(generateUnlockPage);
