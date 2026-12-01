@@ -2622,10 +2622,6 @@ self.addEventListener('fetch', (event) => {
 
     // 🚧 SEZIONE I B : GESTIONE CACHE & FALLBACK...
     event.respondWith((async () => {
-        // Supporto Navigation Preload API
-        const preloadResponse = await event.preloadResponse;
-        if (preloadResponse) return injectSecurityHeaders(preloadResponse);
-
         // ⏱️ Marcatore iniziale:
         const startFetchTime = performance.now();
         let finalPath = cleanPath;
@@ -3231,7 +3227,7 @@ self.addEventListener('activate', (event) => {
 	console.info("⚡ SW: attivazione...");
     event.waitUntil(
         Promise.all([
-            self.registration.navigationPreload ? self.registration.navigationPreload.enable() : Promise.resolve(),
+            self.registration.navigationPreload ? self.registration.navigationPreload.disable() : Promise.resolve(),
 
             caches.keys().then(keys => {
                 return Promise.all(
