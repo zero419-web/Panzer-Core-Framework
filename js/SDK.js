@@ -1,5 +1,5 @@
 /**
- * ⚙️🪖🛡️ PanzerSDK - v2.3.8.2
+ * ⚙️🪖🛡️ PanzerSDK - v2.3.8.3
  * 
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -375,7 +375,7 @@ export class PanzerVaultManager {
              }, 2500);
              
              const onMsg = (event) => {
-                 if (event.origin !== window.location.origin) return;
+                 if (event.origin && event.origin !== window.location.origin) return;
                  if (event.data?.type === 'PRF_CONFIG_RESULT') {
                      clearTimeout(timeoutId);
                      navigator.serviceWorker.removeEventListener('message', onMsg);
@@ -411,7 +411,7 @@ export class PanzerVaultManager {
              }, 5000);
              
              const onMsg = (event) => {
-                 if (event.origin !== window.location.origin) return;
+                 if (event.origin && event.origin !== window.location.origin) return;
                  if (event.data?.type === 'PRF_UNLOCK_RESULT') {
                      clearTimeout(timeoutId);
                      navigator.serviceWorker.removeEventListener('message', onMsg);
@@ -649,7 +649,7 @@ export class PanzerVaultManager {
                 }, 8000);
 
                 const onMsg = (event) => {
-                    if (event.origin !== window.location.origin) return;
+                    if (event.origin && event.origin !== window.location.origin) return;
                     if (event.data?.type === 'PRF_REGISTER_RESULT') {
                         clearTimeout(timeoutId);
                         navigator.serviceWorker.removeEventListener('message', onMsg);
@@ -852,6 +852,10 @@ export class PanzerSDK {
      * 🛑 Rilascia tutte le risorse attive (timer, event listener, blocker UI, vault manager).
      */
     destroy() {
+        if (this._syncTimeoutTimer) {
+            clearTimeout(this._syncTimeoutTimer);
+            this._syncTimeoutTimer = null;
+        }
         if (this._watchdogInterval) {
             clearInterval(this._watchdogInterval);
             this._watchdogInterval = null;
@@ -916,8 +920,10 @@ export class PanzerSDK {
         });
     }
 
-    /** v2.0
-     * 🖼️ Motore grafico centralizzato per il rendering dei modal blocker (DOM Nativo / Zero Injections).
+    /** v2.1
+     * 🖼️ Motore grafico centralizzato per il rendering dei modal blocker (DOM Nativo / Sanitizzazione Allowlist).
+     * Costruisce il blocker in DOM nativo e filtra `cfg.message` tramite allowlist (`<strong>`, `<b>`, `<em>`, `<i>`, `<br>`)
+     * neutralizzando qualsiasi tag o attributo non autorizzato.
      * @private
      * @param {BlockerConfig} cfg - ⚙️ Configurazione del blocker da renderizzare
      */
@@ -969,7 +975,32 @@ export class PanzerSDK {
 
         const msgEl = document.createElement('p');
         msgEl.style.cssText = `color: ${cfg.textColor}; font-size: 14px; line-height: 1.5; margin-bottom: 20px;`;
-        msgEl.innerHTML = cfg.message || '';
+
+        const rawMsg = typeof cfg.message === 'string' ? cfg.message : '';
+        const allowedTags = new Set(['STRONG', 'B', 'EM', 'I', 'BR']);
+        const template = document.createElement('template');
+        template.innerHTML = rawMsg;
+
+        const appendSanitizedNodes = (sourceParent, targetParent) => {
+            Array.from(sourceParent.childNodes).forEach(node => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    targetParent.appendChild(document.createTextNode(node.textContent || ''));
+                } else if (node.nodeType === Node.ELEMENT_NODE) {
+                    const tagName = node.tagName.toUpperCase();
+                    if (allowedTags.has(tagName)) {
+                        const cleanEl = document.createElement(tagName.toLowerCase());
+                        if (tagName !== 'BR') {
+                            appendSanitizedNodes(node, cleanEl);
+                        }
+                        targetParent.appendChild(cleanEl);
+                    } else {
+                        targetParent.appendChild(document.createTextNode(node.textContent || ''));
+                    }
+                }
+            });
+        };
+
+        appendSanitizedNodes(template.content, msgEl);
         card.appendChild(msgEl);
 
         const button = document.createElement('button');
@@ -1142,7 +1173,8 @@ export class PanzerSDK {
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
                 this.onLogMessage('info', '👁️ SDK: PWA attiva. Verifica stiva...');
-                runWatchdogCheck(true);
+                runWatchdogCheck(false);
+            // runWatchdogCheck(true);
             }
         });
     }
@@ -1299,10 +1331,10 @@ export class PanzerSDK {
      */
     async initDB(version, manifestData, overrideCoreAssets = null) {
         this.onLogMessage('sync', `🚀 SDK: Invio comando INIT_DB al 🪖 Service-Worker ( Versione: ${version} )...`);
-        if (overrideCoreAssets && Array.isArray(overrideCoreAssets)) {
-            this.coreAssets = Object.freeze(overrideCoreAssets);
-        }
-
+        const effectiveCoreAssets = (overrideCoreAssets && Array.isArray(overrideCoreAssets))
+            ? Object.freeze(overrideCoreAssets)
+            : this.coreAssets;
+            
         if (!('serviceWorker' in navigator)) {
             this.onLogMessage('error', '❌ 🪖 Cache/Service-Worker API non supportata nel browser.');
             this.onError(new Error('ServiceWorker unsupported'));
@@ -1318,11 +1350,11 @@ export class PanzerSDK {
                 return;
             }
 
-            const safePayload = Object.freeze({
+                        const safePayload = Object.freeze({
                 type: 'INIT_DB',
                 version: String(version),
                 data: manifestData,
-                overrideCoreAssets: this.coreAssets
+                overrideCoreAssets: effectiveCoreAssets
             });
 
             navigator.serviceWorker.controller.postMessage(safePayload);
