@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.47+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.52+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -912,7 +912,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
 };
 Object.freeze(isValidBlob);
 
-/** v2.0
+/** v2.5
  * 🧲 SONDA TECNICA HEAD: Pre-ispezione preventiva delle risorse (Anti-MIME Sniffing).
  * Interroga l'endpoint remoto tramite metodo HEAD leggero per estrarre la dimensione nominale (Content-Length) ed il tipo MIME dichiarato dal server.
  * Interrompe l'esecuzione via AbortController in caso di superamento della soglia massima di latenza di 2.5 secondi.
@@ -923,18 +923,20 @@ Object.freeze(isValidBlob);
  */
 const performProbe = async (url, rules) => {
 
-    const cleanUrl = url.split('?')[0];
+    const cleanUrlLower = url.split('?')[0].toLowerCase();
 
     // Elenco delle chiavi di configurazione strutturale da ignorare
     const codeConfigKeys = ['magicNumbers', 'useHeadProbe', 'tolerance', 'defaultMin', 'timingNoiseMs'];
 
     // Estrae dinamicamente le estensioni valide direttamente dal CONFIG.minSizeMap.code
     const codeExtensions = CONFIG.minSizeMap.code ?
-        Object.keys(CONFIG.minSizeMap.code).filter(k => !codeConfigKeys.includes(k)) : [];
+        Object.keys(CONFIG.minSizeMap.code)
+            .filter(k => !codeConfigKeys.includes(k))
+            .map(k => k.toLowerCase()) : [];
 
     // Verifica se l'URL è la root o appartiene a un'estensione configurata nel blocco 'code'
-    const isCodeOrCore = cleanUrl.endsWith('/') ||
-                         codeExtensions.some(ext => cleanUrl.endsWith('.' + ext));
+    const isCodeOrCore = cleanUrlLower.endsWith('/') ||
+                         codeExtensions.some(ext => cleanUrlLower.endsWith('.' + ext));
 
     // Salta la sonda HEAD per la root e per qualsiasi file di codice configurato
     if (!rules || rules.useHeadProbe === false || isCodeOrCore) {
@@ -1349,12 +1351,13 @@ const checkRealOnline = async (mode = 'fetch') => {
         timeoutMs = (profileName === 'Fast' || profileName === 'Ultrafast') ? 2500 : 5500;
     }
     
+    let tId = null;
     try {
         const controller = new AbortController();
-        const tId = setTimeout(() => controller.abort(), timeoutMs);
+        tId = setTimeout(() => controller.abort(), timeoutMs);
         const testUrl = BASE_PATH + 'index.html?t=' + Date.now();
 
-        const networkResponse = await fetch(testUrl, {
+        await fetch(testUrl, {
             method: 'HEAD',
             cache: 'no-store',
             mode: 'no-cors',
@@ -1362,14 +1365,14 @@ const checkRealOnline = async (mode = 'fetch') => {
                 AbortSignal.any([syncAbortController?.signal, controller?.signal]) :
                 controller?.signal
         });
-        
-        clearTimeout(tId);
-        
+
         return true;
-        
+
     } catch (e) {
         console.log(`🌐❌ SW: Offline in ${mode} (Profilo: ${profileName}) - Errore: ${e.message}`);
         return false;
+    } finally {
+        if (tId) clearTimeout(tId);
     }
 };
 Object.freeze(checkRealOnline);
@@ -1386,8 +1389,17 @@ let isSyncing = false;
 let isScannerRunning = false;
 
 self.addEventListener('message', (event) => {
-    // 🛃️ ORIGIN GUARD: Rifiuta messaggi originati esternamente al dominio del Service Worker
-    if (event.origin !== self.origin) return;
+    // 🛃️ ORIGIN GUARD: Blocca solo origini esplicitamente diverse da self.origin
+    if (event.origin && event.origin !== self.origin) return;
+
+    // 🔍 Controllo coerente sul client mittente (se l'URL è esposto)
+    if (event.source && typeof event.source.url === 'string' && event.source.url) {
+        try {
+            if (new URL(event.source.url).origin !== self.origin) return;
+        } catch (_) {
+            return;
+        }
+    }
 
     // 🔍☑️ PAYLOAD VALIDATION: Verifica struttura, tipo e presenza nei comandi autorizzati
     if (!event?.data || typeof event?.data !== 'object' || !CONFIG.ALLOWED_IPC_TYPES.includes(event?.data?.type)) {
@@ -2049,7 +2061,7 @@ self.addEventListener('message', (event) => {
 
                                             if (vServer[0] !== vLocal[0] || vServer[1] !== vLocal[1]) {
                                                 console.info(`💥 SW Radar: Rilevato Major Update (${currentVersion} -> ${serverV}). Tabula Rasa Core File !`);
-                                                CoreAssets_Destroy_Caches(serverV);
+                                                await CoreAssets_Destroy_Caches(serverV);
                                                 return;
                                             }
                                         }
@@ -2751,43 +2763,68 @@ self.addEventListener('fetch', (event) => {
             }
         };
         
-		const SWR_SAVE = async (event, C_Method) => {
-			const isOnline = await checkRealOnline('fetch');
-			if ( isOnline ) {
-				// 🌐 SEZIONE II.I: FLUSSO DI INSTRADAMENTO, LA RETE E ATTIVA ( ONLINE GATEWAY )
-				// CACHE MISS: Nessuna cache locale, fetch di rete immediato per la Ux
-				let tId = null;
-				try {
-					const currentProfile = getNetworkProfile(self.navigator);
-					const TIMEOUT_MS = (currentProfile.timeout * 1000);
-					const controller = new AbortController();
-					tId = setTimeout(() => controller.abort(), TIMEOUT_MS);
-					const fetchSignal = globalAbortController
+        		const SWR_SAVE = async (event, C_Method, requireValid = false) => {
+			if (C_Method === 'GET') {
+				const isOnline = await checkRealOnline('fetch');
+				if (!isOnline) {
+					return null;
+				}
+			}
+			// 🌐 SEZIONE II.I: FLUSSO DI INSTRADAMENTO, LA RETE E ATTIVA ( ONLINE GATEWAY )
+			// CACHE MISS: Nessuna cache locale, fetch di rete immediato per la Ux
+			let tId = null;
+			try {
+				const currentProfile = getNetworkProfile(self.navigator);
+				const baseTimeoutMs = currentProfile.timeout * 1000;
+				const TIMEOUT_MS = (C_Method === 'HEAD')
+					? Math.min(baseTimeoutMs, 5500)
+					: baseTimeoutMs;
+				const controller = new AbortController();
+				tId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+				const fetchSignal = globalAbortController
 					? AbortSignal.any([globalAbortController?.signal, controller?.signal])
 					: controller?.signal;
 
-					const networkResponse = await fetch(event.request, {
-						cache: 'no-cache',
-						signal: fetchSignal
-					});
-					clearTimeout(tId);
+				const networkResponse = await fetch(event.request, {
+					cache: 'no-cache',
+					signal: fetchSignal
+				});
+				clearTimeout(tId);
 
-					// 🛡️🚧 SBARRAMENTO & VALIDAZIONE RISPOSTA DI RETE
-					if ( networkResponse && networkResponse.ok ) {
-						if ( isLogicEnabled && !isSyncing ) {
-							event.waitUntil(processAndStore( (networkResponse.clone()) , fetchSignal));
+				if (!networkResponse) {
+					return null;
+				}
+
+				// 🛡️ Se il server risponde con errore 5xx, lasciamo spazio all'eventuale copia valida in cache
+				if (networkResponse.status >= 500) {
+					return null;
+				}
+
+				// 🛡️🚧 SBARRAMENTO & VALIDAZIONE RISPOSTA DI RETE (escluso HEAD)
+				if (networkResponse.ok && C_Method !== 'HEAD') {
+					if (requireValid) {
+						const contentType = networkResponse.headers.get('Content-Type') || '';
+						const expectedSize = parseInt(networkResponse.headers.get('Content-Length') || '0', 10);
+						const check = await isValidBlob(networkResponse.clone(), contentType, expectedSize, false, fetchSignal);
+						if (!check.valid) {
+							if (typeof injectTimingNoise === 'function') {
+								await injectTimingNoise(startFetchTime, 45);
+							}
+							return null;
 						}
 					}
-					if ( networkResponse ){
-					// 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-					return injectSecurityHeaders(networkResponse);
+
+					if (C_Method === 'GET' && isLogicEnabled && !isSyncing) {
+						event.waitUntil(processAndStore((networkResponse.clone()), fetchSignal));
 					}
-				} catch (_) { // 🔇
-				        clearTimeout(tId);
-						return null;
 				}
+
+				// 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
+				return injectSecurityHeaders(networkResponse);
+			} catch (_) { // 🔇
+				clearTimeout(tId);
+				return null;
 			}
-			return null;
 		};
 		// 🌐 SEZIONE II: FLUSSO DI INSTRADAMENTO RETE ( SWR / NetworkFirst )
 		// Se la telemetria rileva connettività reale, attiva il canale polimorfo dando priorità alla rete
@@ -2795,21 +2832,21 @@ self.addEventListener('fetch', (event) => {
 		const finalStrategy = assegnaFlussoPolimorfo(cached, self.navigator);
 		const currentMethod = event.request.method.toUpperCase();
 		// 🎯 STRATEGIA: Network-First, altrimenti SWR se c'è cache ( zero attese su reti lente ).
-		if( finalStrategy === 'NetworkFirst' || ( isCoreAsset && !cached ) || isNewInstallation ){
-			// 🌐❌ Se NetworkFirst fallisce per rete assente ma c'è la cache, evitiamo di bloccare e passiamo alla cache
-			const netRes = await SWR_SAVE(event, currentMethod);
-			if ( netRes !== null ) {
+		if (finalStrategy === 'NetworkFirst' || (isCoreAsset && !cached) || isNewInstallation) {
+			// 🌐❌ Se NetworkFirst fallisce per rete assente, errore 5xx o DNA non valido ma c'è la cache, passiamo alla cache
+			const netRes = await SWR_SAVE(event, currentMethod, true);
+			if (netRes !== null) {
 				return netRes;
 			}
-		} else if( finalStrategy === 'SWR' ){
+		} else if (finalStrategy === 'SWR') {
 			// 🚀 SWR Immediato: Save Background ...
-		   if ( !isSyncing ) {
-				event.waitUntil( SWR_SAVE(event, currentMethod) );
+			if (currentMethod === 'GET' && !isSyncing) {
+				event.waitUntil(SWR_SAVE(event, currentMethod, false));
 			}
 			// 🗄️ CADE NELLA SEZIONE III: ( CACHE HIT LAYER )
 			//console.info(`👮‍♂🗄️ SW: Erogazione Risorsa da Cached ( 🚀 SWR ) :\n ${finalPath} ]`);
 		}
-				if ( cached ) {
+		if ( cached ) {
 			// 🗄️ SEZIONE III: FALLBACK LOCALE E COERENZA INTERNA ( CACHE HIT LAYER )
 			// Intercetta la risorsa memorizzata localmente nelle stive. Se l'asset appartiene al Bunker Core,
 			// devia il flusso verso il modulo di decrittazione asincrona nativa per ripristinare il plaintext.
@@ -2962,8 +2999,9 @@ self.addEventListener('fetch', (event) => {
 			const imgRegex = new RegExp(`\\.(${imageExtensions.join('|')})$`, 'i');
 			const isImageRequest = (contentsType.includes('image/') && !isHTML) || imgRegex.test(finalPath);
 			
-		    if ( isImageRequest ) {
-		        const basePath = finalPath.substring(0, dotIdx);
+		    if (isImageRequest && dotIdx > 0) {
+    const basePath = finalPath.substring(0, dotIdx);
+
 		        for (let variantExt of CONFIG.extensions) {
 		            altPath = basePath + '.' + variantExt;
 		            if (altPath === finalPath) continue;
@@ -3829,33 +3867,10 @@ const getStoredKey = async (pinBytes = null) => {
             });
         }
 
-        // Setup / Primo avvio
-        if (!wrappedKey || !salt) {
-            console.info("🔑 SW: Primo avvio / Setup stiva, inizializzazione chiave...");
-            const key = await crypto.subtle.generateKey(
-                { name: "AES-GCM", length: 256 },
-                false,
-                ["encrypt", "decrypt"]
-            );
-
-            const newSalt = crypto.getRandomValues(new Uint8Array(16));
-            const wrapped = await wrapMasterKey(key, pinBytes, newSalt);
-
-            await new Promise((resolve, reject) => {
-                const tx = db.transaction("keys", "readwrite");
-                const store = tx.objectStore("keys");
-                store.put(wrapped, "wrapped_master_key");
-                store.put(newSalt, "vault_salt");
-                store.put(0, "failed_pin_attempts");
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error);
-            });
-
-            encryptionKey = key;
-            await sessionKeyStore.set(encryptionKey);
-            failedPinAttempts = 0;
-            return key;
-        }
+        // Se mancano chiave avvolta o salt, il caveau non è inizializzato !
+		if (!wrappedKey || !salt) {
+			return null;
+		}
 
         // Sblocco e unwrapping con bonifica immediata dei byte grezzi
         const kek = await deriveKeyFromPinBytes(pinBytes, salt);
