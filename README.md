@@ -231,7 +231,7 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 <p align="center">
   <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.8.3-1f4e79" alt="SDK Badge">
   <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.3.5-2563eb" alt="App Badge">
-  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.1.0-6d28d9" alt="Sandbox Viewer Badge">
+  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.2.0-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.52+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/PoC-📱_PWA_x_PA-af0000" alt="PoC Badge">
   <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
@@ -268,7 +268,7 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 
 ## 🛠️ Architettura e Caratteristiche Principali
 
-Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.52+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.8.3` / `app.js` `v2.4.3.5`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.1.0`)** per la visualizzazione protetta in `iframe`.
+Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.52+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.8.3` / `app.js` `v2.4.3.5`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.2.0`)** per la visualizzazione protetta in `iframe`.
 
 <br>
 
@@ -294,7 +294,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 <br>
 
-### 🔹 2. Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.8.3, `app.js` v2.4.3.5 & `js/sandbox_viewer.js` v1.0.1.0 )
+### 🔹 2. Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.8.3, `app.js` v2.4.3.5 & `js/sandbox_viewer.js` v1.0.2.0 )
 
 - **🔏🛡️ PanzerVaultManager & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti con auto-lock della RAM, controllo di sessione per scheda (`panzer_tab_active`), modale grafico unificato (`showPinModal`) per `setup`, `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio o dopo refresh.
 
@@ -522,7 +522,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.8.3 ), SANDBOX VIEWER ( v1.0.1.0 ) & DASHBOARD APP ( v2.4.3.5 )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.8.3 ), SANDBOX VIEWER ( v1.0.2.0 ) & DASHBOARD APP ( v2.4.3.5 )</strong></summary>
 
 <br>
 
