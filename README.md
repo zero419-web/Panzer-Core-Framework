@@ -176,6 +176,55 @@ location ~* \.(webmanifest|js)\$ {
 
 </details>
 
+<details>
+<summary><strong>🔌 Espandi Quick Start SDK & Visore Sandbox ( Guida Concettuale all'Integrazione )</strong></summary>
+</br>
+
+- Questa guida riassume come collegare **PanzerSDK (`js/SDK.js`)** e il **Visore Sandbox (`js/sandbox_viewer.js`)** a un'applicazione web esistente (*legacy* o moderna). Per la sintassi esatta delle chiamate e dei payload, fai riferimento direttamente a `js/app.js` nella demo.
+
+---
+
+### 1. Componenti da Includere nello Scope
+Per operare correttamente in contesto sicuro (**HTTPS** o `localhost`), la web app deve servire nello stesso scope:
+* **`ServiceWorker.js`**: il motore difensivo che intercetta il traffico, cifra la stiva e valida i file (se posizionato in una sottocartella, richiede l'header HTTP `Service-Worker-Allowed: /`).
+* **`js/SDK.js`**: il bridge client (modulo ES6) che registra il Service Worker, gestisce i timer di sessione e attiva i watchdog anti-wipe e anti-incognito.
+* **`js/sandbox_viewer.js`**, **`js/pdf_min.js`** e **`js/pdf_worker_min.js`**: necessari per la consultazione isolata. I PDF vengono prima rasterizzati in immagini PNG dal thread principale tramite PDF.js e poi inviati al visore isolato, evitando l'uso del lettore PDF nativo del browser.
+
+---
+
+### 2. Ciclo di Vita e Inizializzazione (`PanzerSDK`)
+All'avvio dell'applicazione viene istanziato `PanzerSDK`, passando i percorsi del Service Worker, l'elenco dei `coreAssets` da cifrare nel Bunker e le **callback di interfaccia**:
+* **Hook UI PIN (`onPromptPin`)**: viene invocato automaticamente dall'SDK al primo avvio (`setup`), dopo un refresh con caveau bloccato (`unlock`) o allo scadere dei 10 minuti di inattività.
+* **Hook di Telemetria e Rete**: `onSyncStart`, `onProgress`, `onComplete`, `onError`, `onOnline` e `onOffline` permettono di aggiornare barre di stato, badge di connettività e log dell'applicazione ospite.
+* **Blocker Automatici**: i modali di blocco per navigazione in incognito (`incognitoBlocker`), manomissione/svuotamento cache (`cacheWipeBlocker`) e purga completata (`purgeSuccessBlocker`) sono già integrati e personalizzabili nei testi e nei colori.
+* **Pulizia (`destroy`)**: nelle Single Page Application, rilascia timer, watchdog ed event listener alla chiusura del componente.
+
+---
+
+### 3. Gestione del Caveau: PIN e Passkey (`panzer.vaultManager`)
+Tutta la logica di autenticazione passa da `sdk.vaultManager` tramite messaggi IPC binari (*zero-copy transfer*) verso il Service Worker:
+* **Verifica Stato (`checkStatus`)**: interroga il Service Worker all'avvio per capire se il caveau è già configurato e se la Master Key è attiva in RAM.
+* **Setup, Sblocco e Cambio PIN (`submitPin`, `changePin`)**: gestiscono la derivazione della chiave tramite PBKDF2. Dopo **3 tentativi errati**, il Service Worker distrugge automaticamente IndexedDB e Cache Storage (*Tabula Rasa*).
+* **Passkey / Biometria (`canUsePrf`, `registerPrfCredential`, `unlockVaultWithFallback`)**: consente di associare un autenticatore WebAuthn con estensione PRF e di sbloccare il caveau senza digitare il PIN, ripiegando in automatico sul PIN in caso di annullamento o mancato supporto.
+* **Blocco Manuale (`lockSession`)**: forza l'immediata rimozione della Master Key dalla RAM del Service Worker.
+
+---
+
+### 4. Sincronizzazione e Purga della Stiva
+* **Download Cifrato (`initDB`)**: riceve la versione e l'oggetto del manifesto JSON (`Res-PA-manifest.json`). Il Service Worker scarica le risorse, esegue il *DNA Check* forense su testa, coda e corpo dei file e li salva cifrati in AES-GCM 256-bit.
+* **Azzeramento Volontario (`purgeVault`)**: elimina tutte le cache del browser, cancella il database `PWA_Vault` su IndexedDB e azzera le chiavi in memoria.
+
+---
+
+### 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js`)
+Per aprire un documento cifrato senza esporlo al DOM principale:
+1. **Generazione Nonce**: l'app genera un token monouso (`crypto.randomUUID()`) e monta un `<iframe>` con attributo `sandbox="allow-scripts"` che carica `js/sandbox_viewer.js`.
+2. **Handshake**: l'iframe notifica la propria prontezza (`PANZER_VIEWER_READY`) restituendo il `nonce`.
+3. **Trasferimento Binario**: l'app acquisisce il file decifrato dal Service Worker, rasterizza eventuali PDF in pagine PNG e invia i buffer all'iframe (`PANZER_RENDER_VIEWER`) tramite *transferable objects*.
+4. **Zoom e Bonifica RAM**: lo zoom (`PANZER_ZOOM_VIEWER`) è gestito via `postMessage`; alla chiusura (`PANZER_CLEAR_VIEWER`), il visore revoca gli Object URL, sigilla il canale e l'app sovrascrive a zero (`fill(0)`) i buffer residui in RAM.
+
+</details>
+
 ---
 
 ![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v7.x+-1f4e79)
