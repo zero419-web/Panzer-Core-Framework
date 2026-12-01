@@ -19,6 +19,165 @@
 
 ---
 
+<details>
+<summary><strong>📐 Espandi Diagramma Architetturale (Flusso Zero-Trust)</strong></summary>
+
+```mermaid
+flowchart TD
+    User([👮‍♂️ Operatore PA]) -->|PIN / Passkey PRF| UI[🖥️ Dashboard App & SDK<br/>app.js / SDK.js]
+    UI -->|PostMessage IPC<br/>Origin & Path Guard| SW{⚙️ Core Engine<br/>ServiceWorker.js}
+    
+    SW -->|Fetch Interception| Net{🌐 Rete / Lie-Fi}
+    Net -->|Online| Server[(🏛️ Server / Repository Ente)]
+    Net -->|Offline / Degradata| Bunker
+    
+    subgraph Storage [Stiva Locale Protetta]
+        Bunker[(🔐 PWA_Vault IndexedDB<br/>AES-GCM 256-bit)]
+        Cache[(📦 Cache Storage<br/>DNA Forensics & Salt)]
+    end
+    
+    SW <-->|Decrittazione & Validazione| Bunker
+    SW <-->|Check Integrità| Cache
+    
+    UI -->|ArrayBuffer + Nonce| Sandbox[🔒 Visore Sandbox<br/>iframe allow-scripts]
+    Sandbox -->|Rasterizzazione Sicura| User
+```
+
+</details>
+
+<details>
+<summary><strong>🚀 Espandi Quick Start (Deploy, Generatore Manifesto & Configurazione Server)</strong></summary>
+
+### Prerequisiti
+* Un server web standard (Apache, Nginx, IIS o GitHub Pages) con **HTTPS attivo** (obbligatorio per Service Worker e WebAuthn/Passkey).
+* Browser basato su motore Chromium (Chrome, Edge, Brave, Opera, Vivaldi) o Safari (in sperimentazione).
+
+---
+
+### 1. Clona il repository
+```bash
+git clone https://github.com
+cd Panzer-Core-Framework
+```
+
+---
+
+### 2. Configura e Genera il Manifesto (`Res-PA-manifest.json`)
+Il sistema sincronizza le risorse elencate in `Res-PA-manifest.json` (fino a un massimo di **500 asset**). Puoi compilarlo manualmente oppure generarlo in automatico dalla cartella `RES_DATAS/`.
+
+#### Struttura attesa del file:
+```json
+{
+  "version": "1.2.0.0",
+  "ente": "Comune Generico - Area Amministrativa e Digitale",
+  "description": "Manifesto Ufficiale Documenti, Modulistica e Asset Istanza PWA",
+  "last_updated": "2026-07-30T00:00:00Z",
+  "assets": [
+    {
+      "url": "./RES_DATAS/pdf/delibera_2026_001.pdf",
+      "type": "application/pdf",
+      "size": 1048576,
+      "category": "delibere",
+      "hash": "a1b2c3d4e5f67890123456789abcdef0"
+    }
+  ]
+}
+```
+
+#### 🤖 Generatore Automatico (Python 3 — Zero Dipendenze)
+Esegui questo comando dalla root del progetto per scansionare automaticamente tutte le sottocartelle di `RES_DATAS/` (usando il nome della sottocartella come `category`) e aggiornare `Res-PA-manifest.json` con `size` e `hash` (SHA-256) esatti:
+
+```bash
+python3 - << 'EOF'
+import os, json, hashlib, mimetypes
+from datetime import datetime, timezone
+
+assets = []
+for root, _, files in os.walk("./RES_DATAS"):
+    for f in sorted(files):
+        if f.startswith("."):
+            continue
+        path = os.path.join(root, f).replace("\\", "/")
+        cat = os.path.basename(root) if root != "./RES_DATAS" else "generale"
+        mime, _ = mimetypes.guess_type(path)
+        with open(path, "rb") as fp:
+            h = hashlib.sha256(fp.read()).hexdigest()
+        assets.append({
+            "url": path,
+            "type": mime or "application/octet-stream",
+            "size": os.path.getsize(path),
+            "category": cat,
+            "hash": h
+        })
+
+manifest = {
+    "version": "1.2.0.0",
+    "ente": "Ente Pubblico - Istanza PWA",
+    "description": "Manifesto Ufficiale Documenti, Modulistica e Asset Istanza PWA",
+    "last_updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "assets": assets[:500]
+}
+
+with open("Res-PA-manifest.json", "w", encoding="utf-8") as out:
+    json.dump(manifest, out, indent=2, ensure_ascii=False)
+
+print(f"Generato Res-PA-manifest.json con {len(manifest['assets'])} risorse.")
+EOF
+```
+
+---
+
+### 3. Avvio e Test in Locale
+Per testare l'architettura prima della messa in produzione, avvia un server locale su `localhost` (considerato contesto sicuro dai browser anche senza certificato SSL):
+
+```bash
+# Con Python 3
+python3 -m http.server 8080
+
+# Oppure con Node.js (npx)
+npx serve .
+```
+Apri `http://localhost:8080`, imposta il **PIN di protezione** (o associa una **Passkey/Biometria**) al primo avvio e avvia la sincronizzazione del caveau.
+
+---
+
+### 4. Configurazione Server in Produzione (Apache & Nginx)
+Per garantire che il `ServiceWorker.js` abbia pieno controllo sullo scope `/` e che i file di manifesto vengano serviti senza blocchi, utilizza una delle seguenti configurazioni:
+
+#### 🪶 Apache 2.4+ (`.htaccess`)
+Assicurati che il modulo `mod_headers` sia attivo (`a2enmod headers`):
+```apache
+<IfModule mod_headers.c>
+    <FilesMatch "ServiceWorker\.js\$">
+        Header set Service-Worker-Allowed "/"
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+    <FilesMatch "\.(webmanifest|js)\$">
+        Require all granted
+        Header set Access-Control-Allow-Origin "*"
+    </FilesMatch>
+</IfModule>
+```
+
+#### ⚡ Nginx (Blocco `server`)
+Equivalente per infrastrutture basate su Nginx:
+```nginx
+location = /ServiceWorker.js {
+    add_header Service-Worker-Allowed "/";
+    add_header Cache-Control "no-cache, no-store, must-revalidate";
+    try_files \$uri =404;
+}
+
+location ~* \.(webmanifest|js)\$ {
+    add_header Access-Control-Allow-Origin "*";
+    try_files \$uri =404;
+}
+```
+
+</details>
+
+---
+
 ![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v7.x+-1f4e79)
 
 <p align="center">
