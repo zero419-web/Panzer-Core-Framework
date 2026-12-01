@@ -256,7 +256,7 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 
 ## 🚀 Obiettivi del Progetto
 
-- 🌀 **Proof of Concept (PoC):** <br> Architettura software sovrana per **Progressive Web App (📲 PWA)** basata sul **⚙️🪖 Core Panzer v7.9.52+**, il client **PanzerSDK v2.3.8.3**, il visore isolato **Sandbox Viewer v1.0.1.0** e la Dashboard **App Controller v2.4.3.5**, progettata in modalità *🔐 Zero-Trust*.
+- 🌀 **Proof of Concept (PoC):** <br> Architettura software sovrana per **Progressive Web App (📲 PWA)** basata sul **⚙️🪖 Core Panzer v7.9.52+**, il client **PanzerSDK v2.3.8.3**, il visore isolato **Sandbox Viewer v1.0.2.0** e la Dashboard **App Controller v2.4.3.5**, progettata in modalità *🔐 Zero-Trust*.
 
 - 🏛️ **Conformità Istituzionale:** <br> Il sistema garantisce **massima resilienza informatica**, continuità operativa *offline-first*, consultazione protetta di atti e documenti della **Pubblica Amministrazione (PA)**, nel pieno rispetto delle linee guida tecniche 📑 **AgID** e del **📜 Codice dell'Amministrazione Digitale (CAD)** per il riuso (*🇪🇺 EUPL v1.2*).
 
@@ -304,7 +304,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🐺 Watchdog Anti-Incognito ❌🕵️:** <br> Rilevamento selettivo della navigazione in incognito o sandbox restrittive sui motori Chromium/Blink con timeout adattivo.
 
-- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script esterno `js/sandbox_viewer.js` (`v1.0.1.0`), handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), trasferimento tramite `ArrayBuffer`, rendering rasterizzato delle pagine PDF tramite `pdfjsLib`, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
+- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) "con script letto dal contesto principale e incorporato come data: URL", handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), trasferimento tramite `ArrayBuffer`, rendering rasterizzato delle pagine PDF tramite `pdfjsLib`, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
 
 - **❄️ Immutabilità & Hardening Client:** <br> Sigillatura delle configurazioni e del manifesto in memoria (`Object.freeze` / `deepFreeze`), sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
 
@@ -376,6 +376,17 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 ### 🪖 NOVITÀ v7.9.52+ (`🗄️⚠️ Integrità userCache, Resilienza Sync & Hardening Blocker/Key Store`)
+
+- 🪖🪳 ( `🔓🖥️ Pagina di Sblocco Caveau & Resilienza Offline` )
+   - 🔓🖥️ **Pagina di Sblocco del Caveau (`generateUnlockPage`):** <br> Quando una navigazione HTML trova il Caveau bloccato (chiave assente in RAM o sessione scaduta), il Service Worker genera una pagina di sblocco PIN / Passkey PRF con lo stesso aspetto del modale dell'SDK, al posto della risposta `403` "Vault Error". Lo script inline è autorizzato da un **nonce CSP casuale per ogni risposta** (`default-src 'none'`). A sblocco avvenuto imposta `panzer_tab_active` e ricarica la pagina.
+  - **A cosa serve:** garantisce l'avvio offline dell'app senza rinunciare alla cifratura di tutti i file, core compresi. Le risorse non HTML restano negate (`403`) finché il Caveau è chiuso.
+
+   - 🔑♻️ **Ripristino Chiave dopo Sospensione del SW (`verifyVaultIntegrity`):** <br> Se `encryptionKey` è `null` viene richiamato `getStoredKey()`, che ripristina la Master Key da `sessionKeyStore` ( *se il TTL di 10 minuti non è scaduto* ). Prima la chiave andava persa a ogni riavvio del Service Worker (~30 s di inattività) anche con sessione valida.
+
+   - 🚫🛰️ **Navigation Preload Disattivata (`activate`):** <br> Sostituito `navigationPreload.enable()` con `disable()` e rimossa la lettura di `event.preloadResponse`. Offline la promise veniva rifiutata e la PWA mostrava `ERR_FAILED` prima di raggiungere la cache; inoltre il preload bypassava `processAndStore`, `isValidBlob` e la cifratura.
+
+   - 🎯🔐 **Discriminazione Errori di Caveau (`isVaultError`):** <br> Ora riconosce solo `VAULT_LOCKED_NO_KEY`. Prima ogni errore contenente "VAULT" ( *decrittazione fallita,* `VAULT_PLAINTEXT_DNA_CORRUPTED` ) era trattato come Caveau bloccato, rendendo irraggiungibile il ramo di eliminazione delle risorse corrotte nel Bunker.
+
 - 🧬🗄️ **Impronta Vincolata a Contesto & Salt su `userCache` (`getHash`, `processAndStore` & `fetch`):** <br> Estesa `getHash` con supporto retrocompatibile alle modalità `'sign'` e `'verify'` legate a `path`, `type`, `date`, `lastMod` e a un salt deterministico derivato dalla `encryptionKey` in RAM (`PANZER_USERCACHE_SALT_V1` con IV fisso dedicato), salvato nell'header `X-PWA-Hash` in scrittura (`processAndStore`) e verificato in lettura/varianti a Caveau sbloccato con fallback a `isValidBlob` a Caveau bloccato e rimozione protetta (`try/catch`) delle risorse manomesse o corrotte.
   - **A cosa serve:** accelera l'erogazione da `userCache` evitando di rieseguire `isValidBlob` a ogni hit a Caveau sbloccato, blocca file alterati/sostituiti o trapiantati su altro path/MIME e mantiene la scansione forense anti-avvelenamento quando il Caveau è bloccato.
 
@@ -516,6 +527,13 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 ### 📣 NOVITÀ APP v2.4.3.5 & SDK v2.3.8.3 (`🛡️🔐 Controllo Stato Caveau & Bonifica RAM/PRF`)
+
+- 🔒👁️ NOVITÀ SANDBOX VIEWER v1.0.2.0 (`🚫 Blocco Interazioni`)
+- 🚫🖱️ **Blocco `contextmenu`, `dragstart`, `selectstart` via `addEventListener`:** <br> Gli attributi inline (`oncontextmenu`, `ondragstart`, `onselectstart`) sul `<body>` del `srcdoc` erano bloccati dalla CSP senza effetto. I listener sono ora registrati dentro il visore.
+
+- 🪳 `app.js` (`🔒👁️ Visore Sandbox Offline`) :
+
+   - 🔒📥 **Script del Visore Letto dal Contesto Principale (`renderAndMountSandbox`):** <br> Con `sandbox="allow-scripts"` l'iframe ha origine opaca e non è controllato dal Service Worker: offline `js/sandbox_viewer.js` non si caricava e non arrivava alcun `PANZER_RENDER_ACK`. Lo script ora viene letto da `app.js` ( *quindi servito dal SW e decifrato dal Bunker* ) e incorporato nel `srcdoc` come `data:` URL, già ammesso da `script-src`. L'iframe resta **opaco**, senza `allow-same-origin` e senza hash CSP da rigenerare.
 
 - 🛡️ **Allineamento Controllo Stato Caveau all'Avvio (`app.js` `v2.4.3.5`):** <br> Introdotta la guardia anti-rientro `vaultCheckRunning` su `initVaultCheck()`, il controllo su `pageshow` (`event.persisted`) e l'ascolto di `controllerchange` sul Service Worker per aprire tempestivamente il modale di setup o sblocco PIN quando non già visibile.
 
