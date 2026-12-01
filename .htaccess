@@ -1,10 +1,38 @@
+# ==============================================================================
+# PANZER-CORE-FRAMEWORK - Configurazione Apache 2.4+
+# ==============================================================================
+
+# 1. Protezione file nascosti e di sistema (.git, .htaccess, ecc.)
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</FilesMatch>
+
+# 2. MIME Type esplicito per Web App Manifest
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
+# 3. Gestione Scope Service Worker, Anti-Cache e CORS
 <IfModule mod_headers.c>
-<FilesMatch "ServiceWorker.js$">
-    Header set Service-Worker-Allowed "/"
-</FilesMatch>
-<FilesMatch "(.webmanifest|js\.js)$">
-    Satisfy Any
-    Allow from all
-    Header set Access-Control-Allow-Origin "*"
-</FilesMatch>
+    # Consente al Service Worker di controllare l'intera root ed evita cache HTTP
+    <FilesMatch "^ServiceWorker\.js$">
+        Header set Service-Worker-Allowed "/"
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+        Header set Pragma "no-cache"
+        Header set Expires "0"
+    </FilesMatch>
+
+    # Abilita accesso pubblico e CORS per Manifest e moduli JavaScript
+    <FilesMatch "\.(webmanifest|js)$">
+        <IfModule mod_authz_core.c>
+            Require all granted
+        </IfModule>
+        Header set Access-Control-Allow-Origin "*"
+    </FilesMatch>
+
+    # Difesa perimetrale base (allineata a injectSecurityHeaders del SW)
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
