@@ -1513,7 +1513,7 @@ export class PanzerSDK {
         this.onPurgeComplete();
     }
 
-    /**
+        /**
      * 🕵️ Esegue il controllo ambientale per rilevare eventuali restrizioni o modalità incognito su Chromium.
      * @param {number} timeoutMs - ⏱️ Timeout espresso in millisecondi
      */
@@ -1566,6 +1566,20 @@ export class PanzerSDK {
         if (!installEventTriggered) {
             if (!PWAisInstall) {
                 if (!window.matchMedia('(display-mode: standalone)').matches) {
+                    // 🔄 Alla riapertura scheda/PWA su Chrome mobile beforeinstallprompt può mancare senza essere in Incognito
+                    let isReopenContext = false;
+                    try {
+                        const prevAlive = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0');
+                        if (!prevAlive || (Date.now() - prevAlive) > 4000) {
+                            isReopenContext = true;
+                        }
+                    } catch (_) {}
+
+                    if (isReopenContext) {
+                        this.onLogMessage('info', "🛡️ SDK: 🔄🕵️ Riapertura rilevata senza beforeinstallprompt ( blocker Incognito bypassato ! ).");
+                        return;
+                    }
+
                     this.onLogMessage('warn', "🛡️ SDK: ✅🕵️ Rilevata modalità Incognito / Sandbox su Chromium.");
                     // ⏳ Fallback di 3s prima di attivare il blocker.
                     if (this._incognitoBlockerTimer) {
