@@ -13,9 +13,13 @@
 
 * **🌿 Controlli Ambientali, Tecnici e Cantieri:** Apertura sicura di allegati PDF, perizie e foto tramite **Visore Sandbox isolato**, proteggendo il terminale da file corrotti o malevoli anche fuori dalla rete intranet dell'ente.
 
-> 💡 **Per RTD e CISO:** Questo repository dimostra come ottenere resilienza offline, cifratura client-side e protezione *Zero-Trust* utilizzando esclusivamente standard nativi del browser ( **Zero-Dependency** ), azzerando i rischi legati a librerie di terze parti e i costi di licenza.
+| 💡 **Per RTD e CISO** |
+| :--- |
+| Questo repository dimostra come ottenere resilienza offline, cifratura client-side e protezione *Zero-Trust* utilizzando esclusivamente standard nativi del browser (**Zero-Dependency**), azzerando i rischi legati a librerie di terze parti e i costi di licenza. |
 
-> 🏛️ **Contesto d'Adozione ( `Piccoli Comuni & Scudo di Emergenza` 🛡 ️):** Questo progetto nasce per offrire agli **👨‍💻 Istruttori Informatici** di piccoli enti locali e realtà PA a **budget ridotto o zero ❌💰** una soluzione immediata per proteggere l'operatività sul campo e mettere in sicurezza applicativi web 🏚️ *legacy* (anti *Vendor Lock-in*), senza dover acquistare costose licenze MDM o sviluppare app native. Funge da **presidio tattico di continuità operativa e mitigazione rapida del rischio**, ideale come *ponte transitorio* mentre l'ente pianifica o completa la migrazione verso infrastrutture cloud qualificate.
+| 🏛️ **Contesto d'Adozione (`Piccoli Comuni & Scudo di Emergenza` 🛡️)** |
+| :--- |
+| Questo progetto nasce per offrire agli **👨‍💻 Istruttori Informatici** di piccoli enti locali e realtà PA a **budget ridotto o zero ❌💰** una soluzione immediata per proteggere l'operatività sul campo e mettere in sicurezza applicativi web 🏚️ *legacy* (anti *Vendor Lock-in*), senza dover acquistare costose licenze MDM o sviluppare app native. Funge da **presidio tattico di continuità operativa e mitigazione rapida del rischio**, ideale come *ponte transitorio* mentre l'ente pianifica o completa la migrazione verso infrastrutture cloud qualificate. |
 
 </details>
 
