@@ -1414,12 +1414,23 @@ self.addEventListener('message', (event) => {
         if (eventDataSnapshot.type === 'LOCK_VAULT') {
             encryptionKey = null;
             lastVaultCheck = 0;
-            await sessionKeyStore.clear();
-            const clientsList = await self.clients.matchAll();
-            clientsList.forEach(c => c.postMessage({ type: 'VAULT_LOCKED' }));
+            try {
+                await sessionKeyStore.clear();
+            } catch (_) {}
+
+            try {
+                const clientsList = await self.clients.matchAll({ includeUncontrolled: true });
+                clientsList.forEach(c => {
+                    try {
+                        c.postMessage({ type: 'VAULT_LOCKED' });
+                    } catch (_) {}
+                });
+            } catch (_) {}
+
             console.info("🔒 SW: Sessione terminata. Master Key rimossa dalla RAM.");
             return;
         }
+        
 
         if (eventDataSnapshot.type === 'CHECK_VAULT_STATUS') {
             if (encryptionKey !== null) {
@@ -1742,6 +1753,7 @@ self.addEventListener('message', (event) => {
             return;
         }
 
+
         // 🔓🧬 Sblocco caveau tramite output WebAuthn PRF con bonifica immediata dei buffer
         if (eventDataSnapshot.type === 'UNLOCK_PRF') {
             const startPrfTime = performance.now();
@@ -1773,12 +1785,17 @@ self.addEventListener('message', (event) => {
 
                 db = await openVaultDB();
                 const { prfSalt, wrappedPrf } = await new Promise((res, rej) => {
-                    const tx = db.transaction("keys", "readonly");
-                    const store = tx.objectStore("keys");
-                    const r1 = store.get("prf_salt");
-                    const r2 = store.get("prf_wrapped_master_key");
-                    tx.oncomplete = () => res({ prfSalt: r1.result, wrappedPrf: r2.result });
-                    tx.onerror = () => rej(tx.error);
+                    try {
+                        const tx = db.transaction("keys", "readonly");
+                        const store = tx.objectStore("keys");
+                        const r1 = store.get("prf_salt");
+                        const r2 = store.get("prf_wrapped_master_key");
+                        tx.oncomplete = () => res({ prfSalt: r1.result, wrappedPrf: r2.result });
+                        tx.onerror = () => rej(tx.error);
+                        tx.onabort = () => rej(tx.error);
+                    } catch (err) {
+                        rej(err);
+                    }
                 });
 
                 if (!prfSalt || !wrappedPrf) {
@@ -1791,8 +1808,22 @@ self.addEventListener('message', (event) => {
                     return;
                 }
 
-                const cleanSalt = prfSalt instanceof ArrayBuffer ? new Uint8Array(prfSalt) : new Uint8Array(prfSalt);
-                const cleanWrapped = wrappedPrf instanceof ArrayBuffer ? new Uint8Array(wrappedPrf) : new Uint8Array(wrappedPrf);
+                const cleanSalt = prfSalt instanceof ArrayBuffer
+                    ? new Uint8Array(prfSalt)
+                    : ArrayBuffer.isView(prfSalt)
+                        ? new Uint8Array(prfSalt.buffer, prfSalt.byteOffset, prfSalt.byteLength)
+                        : new Uint8Array(prfSalt);
+
+                const cleanWrapped = wrappedPrf instanceof ArrayBuffer
+                    ? new Uint8Array(wrappedPrf)
+                    : ArrayBuffer.isView(wrappedPrf)
+                        ? new Uint8Array(wrappedPrf.buffer, wrappedPrf.byteOffset, wrappedPrf.byteLength)
+                        : new Uint8Array(wrappedPrf);
+
+                if (cleanWrapped.byteLength <= 12) {
+                    throw new Error("INVALID_PRF_WRAPPED_KEY");
+                }
+
                 const kek = await deriveKeyFromPrfBytes(prfBytes, cleanSalt);
                 const iv = cleanWrapped.subarray(0, 12);
                 const ciphertext = cleanWrapped.subarray(12);
@@ -1841,6 +1872,9 @@ self.addEventListener('message', (event) => {
                 }
 
                 encryptionKey = key;
+                if (typeof lastVaultCheck !== "undefined") {
+                    lastVaultCheck = Date.now();
+                }
                 await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawMasterBytes);
 
                 if (typeof injectTimingNoise === 'function') {
@@ -1849,7 +1883,9 @@ self.addEventListener('message', (event) => {
 
                 event.source?.postMessage({
                     type: 'PRF_UNLOCK_RESULT',
-                    success: true
+                    success: true,
+                    fallbackToPin: false,
+                    error: null
                 });
                 console.info("🔓🧬 SW: Caveau sbloccato tramite WebAuthn PRF.");
             } catch (_) {
@@ -1871,7 +1907,7 @@ self.addEventListener('message', (event) => {
             }
             return;
         }
-        
+
         // 🔐📝 Registrazione e associazione credenziale WebAuthn PRF al caveau esistente
         if (eventDataSnapshot.type === 'REGISTER_PRF') {
             const startRegTime = performance.now();
@@ -1909,12 +1945,17 @@ self.addEventListener('message', (event) => {
 
                 db = await openVaultDB();
                 const { wrappedKey, vaultSalt } = await new Promise((res, rej) => {
-                    const tx = db.transaction("keys", "readonly");
-                    const store = tx.objectStore("keys");
-                    const r1 = store.get("wrapped_master_key");
-                    const r2 = store.get("vault_salt");
-                    tx.oncomplete = () => res({ wrappedKey: r1.result, vaultSalt: r2.result });
-                    tx.onerror = () => rej(tx.error);
+                    try {
+                        const tx = db.transaction("keys", "readonly");
+                        const store = tx.objectStore("keys");
+                        const r1 = store.get("wrapped_master_key");
+                        const r2 = store.get("vault_salt");
+                        tx.oncomplete = () => res({ wrappedKey: r1.result, vaultSalt: r2.result });
+                        tx.onerror = () => rej(tx.error);
+                        tx.onabort = () => rej(tx.error);
+                    } catch (err) {
+                        rej(err);
+                    }
                 });
 
                 if (!wrappedKey || !vaultSalt) {
@@ -1926,8 +1967,22 @@ self.addEventListener('message', (event) => {
                     return;
                 }
 
-                const cleanWrappedKey = wrappedKey instanceof ArrayBuffer ? new Uint8Array(wrappedKey) : new Uint8Array(wrappedKey);
-                const cleanVaultSalt = vaultSalt instanceof ArrayBuffer ? new Uint8Array(vaultSalt) : new Uint8Array(vaultSalt);
+                const cleanWrappedKey = wrappedKey instanceof ArrayBuffer
+                    ? new Uint8Array(wrappedKey)
+                    : ArrayBuffer.isView(wrappedKey)
+                        ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
+                        : new Uint8Array(wrappedKey);
+
+                const cleanVaultSalt = vaultSalt instanceof ArrayBuffer
+                    ? new Uint8Array(vaultSalt)
+                    : ArrayBuffer.isView(vaultSalt)
+                        ? new Uint8Array(vaultSalt.buffer, vaultSalt.byteOffset, vaultSalt.byteLength)
+                        : new Uint8Array(vaultSalt);
+
+                if (cleanWrappedKey.byteLength <= 12) {
+                    throw new Error("INVALID_WRAPPED_MASTER_KEY");
+                }
+
                 const pinKek = await deriveKeyFromPinBytes(pinBytes, cleanVaultSalt);
                 const iv = cleanWrappedKey.subarray(0, 12);
                 const ciphertext = cleanWrappedKey.subarray(12);
@@ -1944,13 +1999,18 @@ self.addEventListener('message', (event) => {
                 const saltCopy = new Uint8Array(prfSaltBytes);
 
                 await new Promise((res, rej) => {
-                    const tx = db.transaction("keys", "readwrite");
-                    const store = tx.objectStore("keys");
-                    store.put(credIdCopy, "prf_credential_id");
-                    store.put(saltCopy, "prf_salt");
-                    store.put(wrappedForPrf, "prf_wrapped_master_key");
-                    tx.oncomplete = () => res();
-                    tx.onerror = () => rej(tx.error);
+                    try {
+                        const tx = db.transaction("keys", "readwrite");
+                        const store = tx.objectStore("keys");
+                        store.put(credIdCopy, "prf_credential_id");
+                        store.put(saltCopy, "prf_salt");
+                        store.put(wrappedForPrf, "prf_wrapped_master_key");
+                        tx.oncomplete = () => res();
+                        tx.onerror = () => rej(tx.error);
+                        tx.onabort = () => rej(tx.error);
+                    } catch (err) {
+                        rej(err);
+                    }
                 });
 
                 if (typeof injectTimingNoise === 'function') {
