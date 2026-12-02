@@ -205,7 +205,7 @@
             scroller.scrollTop = startScrollTop - dy;
         }, { passive: true });
 
-        const stopDrag = () => {
+            const stopDrag = () => {
             if (!isDragging) return;
             isDragging = false;
             document.body.style.cursor = currentZoomVal > 1.001 ? 'grab' : 'default';
@@ -213,6 +213,23 @@
 
         scroller.addEventListener('pointerup', stopDrag, { passive: true });
         scroller.addEventListener('pointercancel', stopDrag, { passive: true });
+
+        // 🧹 Se la vista va in background o perde il focus, interrompe subito l'eventuale trascinamento attivo
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                stopDrag();
+            }
+        });
+        window.addEventListener('blur', stopDrag);
+
+        // 🛑 Bonifica locale immediata se l'iframe viene scaricato/chiuso prima di ricevere PANZER_CLEAR_VIEWER
+        window.addEventListener('pagehide', () => {
+            stopDrag();
+            channelSealed = true;
+            revokeLocalUrls();
+            if (root) root.replaceChildren();
+            currentZoomVal = 1.0;
+        });
     }
 
     // 📩 Ricezione e validazione dei comandi provenienti esclusivamente dal frame genitore (parent).

@@ -78,6 +78,11 @@ export class PanzerVaultManager {
         this.INACTIVITY_LIMIT_MS = Number.isFinite(reqIdle) && reqIdle > 0
             ? Math.min(Math.max(reqIdle, MIN_IDLE_MS), MAX_IDLE_MS)
             : MAX_IDLE_MS;
+            
+        // ⏱️ Blocco automatico dopo 1 minuto in background (scheda/PWA non in primo piano)
+        this.BACKGROUND_LOCK_MS = 60 * 1000;
+        this._backgroundTimer = null;
+        this._hiddenAt = null;
 
         /** @private @type {number} Timestamp dell'ultima attività utente */
         this._lastActivity = Date.now();
@@ -95,25 +100,76 @@ export class PanzerVaultManager {
     }
 
     /**
-     * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente e del Service Worker.
-     * Il ritorno in primo piano blocca il caveau solo se l'inattività ha già superato il limite
-     * (i timer possono essere sospesi dal browser in background).
+     * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente,
+     * la permanenza in background (1 minuto), la chiusura scheda/PWA e i messaggi del Service Worker.
+     * Il ritorno in primo piano blocca il caveau se è scaduto il timer di background (1 min)
+     * oppure se l'inattività ha già superato il limite (i timer possono essere sospesi dal browser in background).
      * @private
      */
     _initListeners() {
+        // 🏷️ Segna la sessione attiva della scheda: resta durante il refresh, sparisce alla chiusura scheda/PWA
+        try {
+            sessionStorage.setItem('panzer_tab_session_v1', '1');
+        } catch (_) {}
+
+        // 🖱️ Resetta il timer di inattività su interazioni dirette dell'utente
         ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(evt => {
             window.addEventListener(evt, () => this.resetInactivityTimer(), { passive: true });
         });
         this.resetInactivityTimer();
 
+        // 👀 Gestisce uscita in background (timer 1 minuto) e rientro in primo piano
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && !this._isChangingPin) {
+            // 🔑 Durante il cambio PIN non scatta il blocco automatico per cambio visibilità
+            if (this._isChangingPin) return;
+
+            if (document.visibilityState === 'hidden') {
+                // ⏳ Registra l'istante di uscita e avvia il conto alla rovescia di 1 minuto in background
+                this._hiddenAt = Date.now();
+                clearTimeout(this._backgroundTimer);
+                this._backgroundTimer = setTimeout(() => {
+                    this._lockForBackground();
+                }, this.BACKGROUND_LOCK_MS);
+            } else if (document.visibilityState === 'visible') {
+                // ☀️ Rientro in primo piano: annulla il timer di background pendente
+                clearTimeout(this._backgroundTimer);
+                this._backgroundTimer = null;
+
+                // ⏱️ Se la pagina era già rimasta in background per almeno 1 minuto, blocca subito il caveau
+                const elapsedHidden = this._hiddenAt ? (Date.now() - this._hiddenAt) : 0;
+                this._hiddenAt = null;
+                if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
+                    this._lockForBackground();
+                    return;
+                }
+
+                // 🛡️ Controlla anche il limite complessivo di inattività al rientro in primo piano
                 if (Date.now() - this._lastActivity >= this.INACTIVITY_LIMIT_MS) {
                     this._lockForInactivity();
                 }
             }
         });
 
+        // 🚪 Intercetta la chiusura effettiva della scheda/finestra/PWA (ignora bfcache con event.persisted)
+        window.addEventListener('pagehide', (event) => {
+            if (event && event.persisted) return;
+
+            // 📡 Notifica il Service Worker in keepalive per azzerare le chiavi anche in assenza di rete
+            const closeUrl = `${this.sdk.scope || './'}__panzer_close_vault__`;
+            try {
+                if (navigator.sendBeacon) {
+                    navigator.sendBeacon(closeUrl, '');
+                } else {
+                    fetch(closeUrl, { method: 'POST', keepalive: true }).catch(() => {});
+                }
+            } catch (_) {
+                try {
+                    fetch(closeUrl, { method: 'POST', keepalive: true }).catch(() => {});
+                } catch (__){}
+            }
+        });
+
+        // 📩 Ascolta gli eventi di blocco inviati dal Service Worker
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.addEventListener('message', (event) => {
                 if (!event.data) return;
@@ -134,6 +190,21 @@ export class PanzerVaultManager {
         this._lastActivity = now;
         clearTimeout(this.inactivityTimer);
         this.inactivityTimer = setTimeout(() => this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
+    }
+    
+    // 🔒 Blocca il caveau quando l'app resta non in primo piano per 1 minuto
+    async _lockForBackground() {
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+        this._hiddenAt = null;
+
+        if (this._isChangingPin) return;
+
+        // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia
+        await this.lockSession();
+        if (this.sdk.onVaultLocked) {
+            this.sdk.onVaultLocked('background_timeout');
+        }
     }
 
     /**
@@ -725,6 +796,16 @@ export class PanzerVaultManager {
      * 🛑 Rilascia tutte le risorse e i timer attivi del Vault Manager.
      */
     destroy() {
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+        this._hiddenAt = null;
+        if (this._boundVisibilityChange) {
+            document.removeEventListener('visibilitychange', this._boundVisibilityChange);
+        }
+        if (this._boundPageHide) {
+            window.removeEventListener('pagehide', this._boundPageHide);
+        }
+        
         if (this.inactivityTimer) {
             clearTimeout(this.inactivityTimer);
             this.inactivityTimer = null;
