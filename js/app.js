@@ -1237,13 +1237,37 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
         vaultCheckRunning = true;
 
-        // 🏷️ Verifica se la scheda/PWA era già aperta in questa sessione (resta sul refresh, sparisce alla chiusura)
-        let wasTabClosedBeforeLoad = false;
+        // 🆔 Genera un ID univoco per questo caricamento in RAM (su Chrome mobile il ripristino scheda non riallinea lo stato volatile)
+        const currentBootId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        let isFreshReopenAfterClose = false;
+
         try {
-            wasTabClosedBeforeLoad = (sessionStorage.getItem('panzer_tab_session_v1') !== '1');
+            // 📌 Legge l'ultimo bootId noto per questa scheda/sessione
+            const prevBootId = sessionStorage.getItem('panzer_boot_id_v1');
+            const prevAliveAt = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0');
+            const now = Date.now();
+
+            // 🔄 Se non c'è bootId oppure l'ultimo battito vitale è fermo da > 4s (scheda chiusa/sospesa e riaperta), trattala come riapertura dopo chiusura
+            if (!prevBootId || !prevAliveAt || (now - prevAliveAt) > 4000) {
+                isFreshReopenAfterClose = true;
+            }
+
+            // ✍️ Aggiorna subito il bootId e il battito vitale della sessione corrente
+            sessionStorage.setItem('panzer_boot_id_v1', currentBootId);
+            sessionStorage.setItem('panzer_last_alive_v1', String(now));
         } catch (_) {
-            wasTabClosedBeforeLoad = false;
+            // 🛡️ In caso di restrizioni storage su mobile, considera comunque prudente verificare il blocco se necessario
+            isFreshReopenAfterClose = true;
         }
+
+        // 💓 Aggiorna periodicamente il battito vitale finché la scheda è aperta (così sul refresh rapido resta < 4s)
+        const heartbeatTimer = setInterval(() => {
+            try {
+                if (document.visibilityState === 'visible') {
+                    sessionStorage.setItem('panzer_last_alive_v1', String(Date.now()));
+                }
+            } catch (_) {}
+        }, 1500);
 
         const runStatusCheck = () => {
             try {
@@ -1258,13 +1282,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                         everSynced = false;
                     }
 
-                    // 🔒 Se la scheda/PWA era stata chiusa prima di questo avvio e il caveau è configurato, forza blocco e PIN/Passkey
-                    if (wasTabClosedBeforeLoad && status.configured) {
-                        logToTerminal('warn', '🔒 Scheda/PWA chiusa in precedenza: sessione azzerata, richiesta PIN o Passkey.');
+                    // 🔒 Se era stata chiusa la scheda/PWA e il caveau è configurato, forza il blocco e mostra PIN / Passkey
+                    if (isFreshReopenAfterClose && status.configured) {
+                        logToTerminal('warn', '🔒 Scheda/PWA chiusa e riaperta: sessione bloccata, richiesta PIN o Passkey.');
                         if (typeof closeViewer === 'function') {
                             try { closeViewer(); } catch (_) {}
                         }
-                        showPinModal('unlock', '🔒🔑 Scheda o PWA chiusa in precedenza. Inserisci il PIN o usa Passkey:');
+                        showPinModal('unlock', '🔒🔑 Scheda o PWA riaperta. Inserisci il PIN o usa Passkey:');
                         return;
                     }
 
@@ -1286,16 +1310,17 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                         logToTerminal('warn', '⚠️ Caveau sbloccato, ma stiva non sincronizzata.');
                     }
                     else {
-                        logToTerminal('success', '🟢🔒🗄️ Caveau sbloccato e stiva pronta.');
+                        logToTerminal('success', '🟢 Caveau sbloccato e stiva pronta.');
                     }
                 });
             } catch (_) {
                 vaultCheckRunning = false;
+                clearInterval(heartbeatTimer);
             }
         };
 
-        // 🧹 Se la scheda/PWA era stata chiusa in precedenza, blocca prima la sessione così checkStatus riflette lo stato bloccato
-        if (wasTabClosedBeforeLoad && typeof sdk.vaultManager.lockSession === 'function') {
+        // 🧹 Se è una riapertura dopo chiusura scheda/PWA, azzera prima la sessione nel SDK/SW
+        if (isFreshReopenAfterClose && typeof sdk.vaultManager.lockSession === 'function') {
             Promise.resolve()
                 .then(() => sdk.vaultManager.lockSession())
                 .catch(() => {})
