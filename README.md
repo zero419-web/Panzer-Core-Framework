@@ -1,9 +1,44 @@
+![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v7.x+-1f4e79)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg" width="180" alt="Core Logo - Panzer v7.x+">
+</p>
+
+<h1 align="center">🏗️ PANZER SDK & CORE FRAMEWORK</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.9.0-1f4e79" alt="SDK Badge">
+  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.4.0-2563eb" alt="App Badge">
+  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.3.0-6d28d9" alt="Sandbox Viewer Badge">
+  <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.53+-4f4f00" alt="Core Badge">
+  <img src="https://img.shields.io/badge/PoC-📱_PWA_x_PA-af0000" alt="PoC Badge">
+  <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
+</p>
+
+<br>
+
+<h2 align="center">
+  <a href="https://zero419-web.github.io/Panzer-Core-Framework/">
+    <strong>👁️‍🗨️ PROVA LA DEMO LIVE ON-LINE 🌐</strong>
+  </a>
+</h2>
+
+<br>
+
+> [!NOTE]
+> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ e il Download 📥 simultaneo delle risorse dal Manifesto.
+
+<br>
+
+---
+
 ## 🎯 A chi è rivolto: Blueprint di Sicurezza per gli Operatori PA sul Campo
 
 **⚙️🪖 Panzer-Core-Framework** non è un framework per realizzare comuni siti web istituzionali, ma un **🎖️ Blueprint architetturale di difesa attiva** progettato per proteggere gli operatori della Pubblica Amministrazione che lavorano in mobilità, su dispositivi in scenari critici:
 
 <details>
 <summary><strong>👇 Espandi i Casi Duso...</strong></summary>
+<br>
 
 * **🚓 Polizia Locale e Sicurezza Urbana:** Consultazione protetta di ordinanze, targhe, planimetrie e atti su tablet di pattuglia con blocco rapido (PIN/Biometria) e auto-distruzione dei dati in caso di smarrimento o furto del dispositivo.
   
@@ -23,10 +58,9 @@
 
 </details>
 
----
-
 <details>
 <summary><strong>📐 Espandi Diagramma Architetturale (Flusso Zero-Trust)</strong></summary>
+<br>
 
 ```mermaid
 flowchart TD
@@ -53,6 +87,7 @@ flowchart TD
 
 <details>
 <summary><strong>🚀 Espandi Quick Start (Deploy, Generatore Manifesto & Configurazione Server)</strong></summary>
+<br>
 
 - 📋 Prerequisiti
    
@@ -247,43 +282,15 @@ location ~* \.(webmanifest|js)$ {
 
 </details>
 
----
-
-![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v7.x+-1f4e79)
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg" width="180" alt="Core Logo - Panzer v7.x+">
-</p>
-
-<h1 align="center">🏗️ PANZER SDK & CORE FRAMEWORK</h1>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.9.0-1f4e79" alt="SDK Badge">
-  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.4.0-2563eb" alt="App Badge">
-  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.3.0-6d28d9" alt="Sandbox Viewer Badge">
-  <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.53+-4f4f00" alt="Core Badge">
-  <img src="https://img.shields.io/badge/PoC-📱_PWA_x_PA-af0000" alt="PoC Badge">
-  <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
-</p>
-
-<br>
-
-<h2 align="center">
-  <a href="https://zero419-web.github.io/Panzer-Core-Framework/">
-    <strong>👁️‍🗨️ PROVA LA DEMO LIVE ON-LINE 🌐</strong>
-  </a>
-</h2>
-
-<br>
-
-> [!NOTE]
-> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ e il Download 📥 simultaneo delle risorse dal Manifesto.
-
 <br>
 
 ---
 
 ## 🚀 Obiettivi del Progetto
+
+<details>
+<summary><strong>🎯 Espandi Obiettivi e Allineamento Normativo / Tecnico</strong></summary>
+<br>
 
 - 🌀 **Proof of Concept (PoC):** <br> Architettura software sovrana per **Progressive Web App (📲 PWA)** basata sul **⚙️🪖 Core Panzer v7.9.53+**, il client **PanzerSDK v2.3.9.0**, il visore isolato **Sandbox Viewer v1.0.3.0** e la Dashboard **App Controller v2.4.4.0**, progettata in modalità *🔐 Zero-Trust*.
 
@@ -291,17 +298,25 @@ location ~* \.(webmanifest|js)$ {
 
 - ⚙️ **Difesa Attiva & Tolleranza ai Guasti:** <br> Implementa strategie avanzate di computazione asincrona isolata, crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`) o Passkey (`WebAuthn PRF` + `HKDF-SHA256`) e tolleranza ai guasti di tipo militare. Garantisce che i dati sensibili rimangano protetti anche su reti degradate (*Lie-Fi 🤥🛜*) o assenti. In caso di manomissione o *data breach* sul file system locale del client, vengono attivate contromisure distruttive di sicurezza e risincronizzazione.
 
+</details>
+
 <br>
 
 ---
 
 ## 🛠️ Architettura e Caratteristiche Principali
 
+<details>
+<summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (Core Engine + Client SDK, App & Viewer)</strong></summary>
+<br>
+
 Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.53+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.0` / `app.js` `v2.4.4.0`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per la visualizzazione protetta in `iframe`.
 
 <br>
 
-### 🔹 1. Core Engine ( `ServiceWorker.js` - v7.9.53+ )
+<details>
+<summary><strong>🔹 1. Espandi Core Engine ( `ServiceWorker.js` - v7.9.53+ )</strong></summary>
+<br>
 
 - **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`):** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`100.000 iterazioni PBKDF2, SHA-256`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale).
 
@@ -321,9 +336,11 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **✉️↔️📬 Canale IPC PostMessage Hardened:** <br> Origin guard (`event.origin === self.origin`), lista esplicita dei comandi autorizzati (`INIT_DB`, `LOCK_VAULT`, `SUBMIT_PIN`, `CHANGE_PIN`, `CHECK_VAULT_STATUS`, `GET_PRF_CONFIG`, `UNLOCK_PRF`, `REGISTER_PRF`), `validateAndSanitizeAssetPath` (anti-SSRF e anti-path traversal), limite `MAX_ALLOWED_ASSETS = 500` e `universalScanner` (`MAX_NODES_LIMIT = 999`, profondità max 12).
 
-<br>
+</details>
 
-### 🔹 2. Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.0 & `js/sandbox_viewer.js` v1.0.3.0 )
+<details>
+<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.0 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
+<br>
 
 - **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s) & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup`, `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
 
@@ -339,11 +356,19 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🎖️ Zero-Dipendenze:** <br> Sviluppato interamente in **🍦 Vanilla JS**, senza framework esterni e allineato ai principi di riuso dell'**Art. 69 del CAD**.
 
+</details>
+
+</details>
+
 <br>
 
 ---
 
 ## 🌐 Browser Supportati
+
+<details>
+<summary><strong>🌐 Espandi Tabella Browser Supportati e Compatibilità Estesa</strong></summary>
+<br>
 
 | 🌐 Browser | 🔎 Stato | Note Tecniche |
 | :--- | :--- | :--- |
@@ -354,8 +379,11 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 <br>
 
-> [!TIP]
-> 💡 **Compatibilità estesa:** Il progetto è compatibile con i browser basati su motore **Chromium (`JS V8` ⚡)**, inclusi **Microsoft Edge, Brave, Opera, Vivaldi e Arc** (incluso il supporto al *🐺 Watchdog Anti-Incognito ❌🕵️*).
+| 💡 **Compatibilità estesa** |
+| :--- |
+| Il progetto è compatibile con i browser basati su motore **Chromium (`JS V8` ⚡)**, inclusi **Microsoft Edge, Brave, Opera, Vivaldi e Arc** (incluso il supporto al *🐺 Watchdog Anti-Incognito ❌🕵️*). |
+
+</details>
 
 <br>
 
@@ -363,13 +391,18 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 ## 📖 Documentazione Ufficiale
 
-- 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](https://github.com/zero419-web/Panzer-Core-Framework/wiki)**.
+> [!NOTE]
+> 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](https://github.com/zero419-web/Panzer-Core-Framework/wiki)**.
 
 <br>
 
 ---
 
 ## 👤 Autore
+
+<details>
+<summary><strong>👤 Espandi Profilo Autore & Case Study Sanità Pubblica</strong></summary>
+<br>
 
 **Valentino Aglianò**
 
@@ -383,15 +416,23 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
   Sviluppo di **APP Gestionale Turnistica Infermieristica** ad altissima affidabilità (zero downtime in ambiente ospedaliero). <br>
   *Security & Stack:* Cifratura *SQLite via DLL*, `💾 Dongle USB Hardware Binding con Auto-Kill su WMI`, RBAC granulare, Engine `AutoIt3 + UI HTML4/CSS/JS + DB SQLite`.
 
+</details>
+
 <br>
 
 ---
 
 ## ⚖️ Licenza
 
+<details>
+<summary><strong>⚖️ Espandi Licenza EUPL v1.2 e Riuso PA</strong></summary>
+<br>
+
 - ⚙️📑 Progetto rilasciato sotto licenza **🇪🇺 EUPL v1.2** (*European Union Public Licence*).
 
 - 📜 La legalità del riuso, la trasparenza del codice e la conformità ai framework normativi dell'Unione Europea sono garantiti. Consulta il file [`LICENSE`](https://github.com/zero419-web/Panzer-Core-Framework?tab=License-1-ov-file#%E2%84%B9%EF%B8%8F--eupl-v12---european-union-public-licence) per i dettagli.
+
+</details>
 
 <br>
 
