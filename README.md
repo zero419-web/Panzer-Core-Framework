@@ -332,6 +332,7 @@ location ~* \.(webmanifest|js)$ {
 > **🛡 Nota Architetturale sull'ultimo 10% ( Il limite fisico del Browser ) :**  
 > Il punteggio di **9/10** rappresenta il tetto massimo raggiungibile operando esclusivamente con standard web nativi ( *Vanilla JS* ) senza agenti proprietari sul sistema operativo. Il restante **1/10** riguarda esclusivamente la compromissione a monte dell'OS/Hardware (es. *keylogger* a livello kernel o firmware pre-boot ).
 
+</details>
 <details>
 <summary><strong>🎯 Espandi Obiettivi e Allineamento Normativo / Tecnico</strong></summary>
 <br>
