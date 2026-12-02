@@ -307,11 +307,13 @@ location ~* \.(webmanifest|js)$ {
 
 ---
 
-## 📈🫆 Impatto sull'Asticella della Sicurezza.
+## 🚀 Obiettivi del Progetto
 
-* L'adozione integrale del **⚙️🪖 Core Panzer v7.x+** e delle sue estensioni **Zero-Trust** ( 👉🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B) ) trasforma radicalmente il profilo di rischio di una Web App / PWA istituzionale, elevando la postura difensiva del **🌡️ +350% ~ +400%** rispetto allo standard web tradizionale e portando l'indice di protezione perimetrale da **2/10 a 9/10** ( il massimo teorico raggiungibile in ambiente browser *Zero-Dependency* ).
+* 📈🫆 Impatto sull'Asticella della Sicurezza :
 
-### 📊 Indice di Maturità Difensiva ( Scala 1–10 )
+   * ℹ️ L'adozione integrale del **⚙️🪖 Core Panzer v7.x+** e delle sue estensioni **Zero-Trust** ( 👉🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B) ) trasforma radicalmente il profilo di rischio di una Web App / PWA istituzionale, elevando la postura difensiva del **🌡️ +350% ~ +400%** rispetto allo standard web tradizionale e portando l'indice di protezione perimetrale da **2/10 a 9/10** ( il massimo teorico raggiungibile in ambiente browser *Zero-Dependency* ).
+
+* 📊 Indice Difensiva ( Scala 1–10 ) :
 
 * 🌐 **Web App / PWA Standard:** `■■□□□□□□□□` **2 / 10** *( Dati salvati in chiaro, fiducia cieca nel disco locale, zero protezione della RAM ).*
 
@@ -321,16 +323,12 @@ location ~* \.(webmanifest|js)$ {
 | :--- | :--- | :--- | :--- |
 | **💾 Dati a Riposo (Offline)** | ❌ Dati in chiaro su Cache/IndexedDB | ✅ **AES-GCM 256-bit** + **Geofencing AAD** (vincolo GPS crittografico) | **+400%** *(Inviolabile fuori perimetro)* |
 | **🧠 Memoria Volatile (RAM)** | ❌ Payload esposti fino al Garbage Collector | ✅ **Zeroization Perentoria** (`.fill(0)`) nel blocco `finally` + *Anti-Profiling* | **+350%** *(Stop a Memory Scraping)* |
-| **📡 Transito & Sync di Rete** | ⚠️ Chiavi di sessione statiche / vulnerabilità *Lie-Fi* | ✅ **Trans-Cifratura Effimera** (chiavi server monouso) + **P2P WebRTC** locale | **+300%** *(Zero-Trust End-to-End)* |
-| **📸 Esfiltrazione Visiva** | ❌ Nessuna difesa da foto o screenshot | ✅ **Steganografia LSB** nei pixel + Overlay *Self-Healing* + Blackout al `blur` | **+400%** *(Tracciabilità forense 🫆)* |
-| **🏚 Applicativi Legacy PA** | ❌ Esposti a XSS e *Vendor Lock-In* | ✅ **Iniezione Passiva SW** + CSP Dynamic Nonce + *Honeypot Canary* | **+350%** *(Blindatura a costo zero)* |
+| **📡 Transito & Sync di Rete** | ⚠️ Chiavi di sessione statiche / vulnerabilità *Lie-Fi* | ✅🧞 **Trans-Cifratura Effimera** (chiavi server monouso) + **P2P WebRTC** locale | **+300%** *(Zero-Trust End-to-End)* |
+| **📸🧞 Esfiltrazione Visiva** | ❌ Nessuna difesa da foto o screenshot | ✅ **Steganografia LSB** nei pixel + Overlay *Self-Healing* + Blackout al `blur` | **+400%** *(Tracciabilità forense 🫆)* |
+| **🏚🧞 Applicativi Legacy PA** | ❌ Esposti a XSS e *Vendor Lock-In* | ✅ **Iniezione Passiva SW** + CSP Dynamic Nonce + *Honeypot Canary* | **+350%** *(Blindatura a costo zero)* |
 
 > **🛡 Nota Architetturale sull'ultimo 10% ( Il limite fisico del Browser ) :**  
 > Il punteggio di **9/10** rappresenta il tetto massimo raggiungibile operando esclusivamente con standard web nativi ( *Vanilla JS* ) senza agenti proprietari sul sistema operativo. Il restante **1/10** riguarda esclusivamente la compromissione a monte dell'OS/Hardware (es. *keylogger* a livello kernel o firmware pre-boot ).
-
----
-
-## 🚀 Obiettivi del Progetto
 
 <details>
 <summary><strong>🎯 Espandi Obiettivi e Allineamento Normativo / Tecnico</strong></summary>
@@ -343,7 +341,6 @@ location ~* \.(webmanifest|js)$ {
 - ⚙️ **Difesa Attiva & Tolleranza ai Guasti:** <br> Implementa strategie avanzate di computazione asincrona isolata, crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`) o Passkey (`WebAuthn PRF` + `HKDF-SHA256`) e tolleranza ai guasti di tipo militare. Garantisce che i dati sensibili rimangano protetti anche su reti degradate (*Lie-Fi 🤥🛜*) o assenti. In caso di manomissione o *data breach* sul file system locale del client, vengono attivate contromisure distruttive di sicurezza e risincronizzazione.
 
 </details>
-
 <br>
 
 ---
@@ -403,7 +400,6 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 </details>
 
 </details>
-
 <br>
 
 ---
@@ -428,7 +424,6 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 | Il progetto è compatibile con i browser basati su motore **Chromium (`JS V8` ⚡)**, inclusi **Microsoft Edge, Brave, Opera, Vivaldi e Arc** (incluso il supporto al *🐺 Watchdog Anti-Incognito ❌🕵️*). |
 
 </details>
-
 <br>
 
 ---
@@ -445,23 +440,22 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 ## 👤 Autore
 
 <details>
-<summary><strong>👤 Espandi Profilo Autore & Case Study Sanità Pubblica</strong></summary>
+<summary><strong>👤 Espandi Profilo Autore & Case Study Sanità 🏥 Pubblica</strong></summary>
 <br>
 
 **Valentino Aglianò**
 
-- 📌 **Perito Industriale Informatico** (*2013*)
+- 📌 **Perito Industriale Informatico** ( *2013* )
 
 - 👩‍💻 **Istruttore Informatico:** <br> Qualificatosi *Idoneo nel Concorso Nazionale ASMEL 2025* per **Profili IT della Pubblica Amministrazione**.
 
 - ⚙️🛡️ **Specializzazione:** <br> Ingegneria difensiva, architetture PWA in *Bunker Mode* e cybersecurity applicata (**🟣 Purple Team:** bilanciamento tra mentalità offensiva *Red Team 🔴* e blindatura difensiva *Blue Team 🔵*).
 
-- 🏥 **Production Case Study (*2014 - 2018*) – Sanità Pubblica (*ASP8 SR*):** <br>
+- 🏥 **Production Case Study ( *2014 - 2018* ) – Sanità Pubblica ( *ASP8 SR*.):** <br>
   Sviluppo di **APP Gestionale Turnistica Infermieristica** ad altissima affidabilità (zero downtime in ambiente ospedaliero). <br>
   *Security & Stack:* Cifratura *SQLite via DLL*, `💾 Dongle USB Hardware Binding con Auto-Kill su WMI`, RBAC granulare, Engine `AutoIt3 + UI HTML4/CSS/JS + DB SQLite`.
 
 </details>
-
 <br>
 
 ---
