@@ -221,7 +221,7 @@ location ~* \.(webmanifest|js)$ {
 
    * **Passkey / Biometria (`canUsePrf`, `registerPrfCredential`, `unlockVaultWithFallback`)**: autenticazione WebAuthn con estensione PRF e fallback su PIN.
 
-   * **Blocco Manuale (`lockSession`)**: rimozione immediata della Master Key dalla RAM.
+   * **Blocco Manuale (`lockSession`)**: rimozione immediata della Master Key dalla RAM e azzeramento di `sessionKeyStore`.
 
 ---
 
@@ -325,7 +325,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 ### 🔹 2. Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.0 & `js/sandbox_viewer.js` v1.0.3.0 )
 
-- **🔏🛡️ PanzerVaultManager & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti con auto-lock della RAM, controllo di sessione per scheda (`panzer_tab_active`), modale grafico unificato (`showPinModal`) per `setup`, `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio o dopo refresh.
+- **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s) & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup`, `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
 
 - **🔐🧬 WebAuthn PRF con Catena di Fallback Multilivello:** <br> `registerPrfCredential` esegue la registrazione con bonifica dei buffer sensibili in RAM e fallback progressivo (`platform` con PRF → authenticator esterno/roaming `USB/NFC/QR` con PRF → esterno senza PRF in fase di creazione), mentre `unlockVaultWithFallback` tenta lo sblocco con Passkey/Biometria e ripiega in modo trasparente sul PIN senza bruciare i tentativi PIN.
 
@@ -404,9 +404,11 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 <br>
 
-### 🪖 NOVITÀ v7.9.53+ (`🛡️🔏 Allineamento Stato Blocco Caveau & Rilevamento Blocco Post-Reset`)
+### 🪖 NOVITÀ v7.9.53+ (`🛡️🔏 Allineamento Stato Blocco Caveau, IPC & Rilevamento Blocco Post-Reset`)
 
-- 🔓🛡️ **Allineamento Stato Blocco Caveau in `verifyVaultIntegrity` (`ServiceWorker.js`):** <br> Aggiornata la verifica di integrità del caveau affinché rilevi in modo coerente sia l'assenza della chiave (`!encryptionKey`) sia la presenza di un marker esplicito di blocco (`vaultLocked` / stato bloccato), evitando che una sessione bloccata o invalidata risulti erroneamente sbloccata durante il controllo di integrità.
+- 🔓🛡️ **Allineamento Stato Blocco Caveau & `LOCK_VAULT` (`ServiceWorker.js`):** <br> Aggiornata la verifica di integrità del caveau e il comando `LOCK_VAULT` per azzerare in modo coerente `encryptionKey`, `lastVaultCheck` e `sessionKeyStore`, notificando `VAULT_LOCKED` ai client ed evitando che una sessione bloccata o invalidata risulti erroneamente sbloccata.
+
+- 🔐🧬 **Allineamento `UNLOCK_PRF` & `REGISTER_PRF` con `sessionKeyStore`:** <br> Uniformata la risposta `PRF_UNLOCK_RESULT` (`success`, `fallbackToPin`, `error`), il salvataggio della chiave di sessione cifrata tramite `sessionKeyStore.set(...)` dopo la verifica canarino e la bonifica sistematica dei buffer sensibili in RAM (`finally`).
 
 - 🧹🔐 **Pulizia Stato Blocco su Reset / Wipe & Riapertura Caveau:** <br> Allineato l'azzeramento del flag di blocco (`vaultLocked = false`) e delle chiavi in memoria durante il reset/purga o la riapertura del caveau, impedendo stati residui incoerenti tra `ServiceWorker.js` e il client SDK/App.
 
@@ -564,17 +566,18 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 <br>
 
-### 📣 NOVITÀ APP v2.4.4.0, SANDBOX VIEWER v1.0.3.0 & SDK v2.3.9.0 (`🔒🛡️ Blocco Immediate/Post-Wipe, Hardening Visore & Sincronizzazione Sessione`)
+### 📣 NOVITÀ APP v2.4.4.0, SANDBOX VIEWER v1.0.3.0 & SDK v2.3.9.0 (`⏱️🔒 Blocco Background 60s, Refresh Integro, Hardening Visore & Sincronizzazione Sessione`)
 
 - 🔒👁️ **SANDBOX VIEWER v1.0.3.0 (`🛡️ Bonifica Risorse & Isolamento Eventi`):**
   - 🧹 **Bonifica Completa Risorse e Buffer alla Chiusura (`PANZER_CLEAR_VIEWER`):** Rafforzata la pulizia dei contenitori DOM e il rilascio/azzeramento dei riferimenti binari (`Uint8Array.fill(0)`) prima di svuotare la vista del visore.
   - 🔒 **Controllo Rigoroso Origine e Nonce:** Mantenuta la verifica stringente su `event.source === window.parent`, `event.origin` e `nonce` di sessione su ogni messaggio (`PANZER_RENDER_VIEWER`, `PANZER_CLEAR_VIEWER`), con segnalazione esplicita di errore (`PANZER_VIEWER_ERR`) in caso di payload non valido.
 
-- 🪳 **APP v2.4.4.0 (`🔒🛡️ Sincronizzazione Stato Caveau, Sblocco & Watchdog`):**
-  - 🔐 **Gestione Allineata dello Stato Caveau / Blocco:** Aggiornato il coordinamento tra stato del caveau, apertura del modale PIN/Passkey e ciclo di vita della sessione all'avvio e al cambio stato del Service Worker (`controllerchange` / `pageshow`), evitando aperture duplicate o stalli quando il caveau risulta bloccato.
+- 🪳 **APP v2.4.4.0 (`🔒🛡️ Sincronizzazione Stato Caveau, Sblocco, Refresh & Watchdog`):**
+  - 🔐 **Gestione Allineata dello Stato Caveau / Blocco & Refresh:** Aggiornato il coordinamento tra stato del caveau, apertura del modale PIN/Passkey e ciclo di vita della sessione all'avvio, al refresh (senza chiusure spurie) e al rientro in primo piano / cambio stato del Service Worker (`controllerchange` / `pageshow` / `visibilitychange`), evitando aperture duplicate o stalli quando il caveau risulta bloccato.
   - 🐺 **Allineamento Watchdog Stiva & Risincronizzazione:** Perfezionata la reazione della Dashboard ai controlli di integrità su `PWA_Vault` e `Cache Storage`, mantenendo coerenti i badge di stato, i log e i flussi di ripristino/risincronizzazione.
 
-- 🔑🧬 **SDK v2.3.9.0 (`🛡️ Hardening Bridge IPC, Sessione & Fallback PRF`):**
+- 🔑🧬 **SDK v2.3.9.0 (`⏱️🛡️ Background Lock 60s su Chrome Mobile, Refresh Sicuro, Bridge IPC & Fallback PRF`):**
+  - ⏱️ **Blocco in Background Dopo 60s su Desktop e Mobile (`_initListeners`, `_handleForegroundResume`, `_lockForBackground`):** Rimossa la chiusura distruttiva su `pagehide` durante i normali refresh; introdotti il timestamp persistente in `localStorage` (`panzer_hidden_at_v1`, `panzer_vault_locked_v1`) e la combinazione `visibilitychange` + `pageshow` + `focus` con guardia anti-duplicato (`_lastResumeHandledAt`) per rilevare il rientro dopo almeno 60 secondi anche quando Chrome mobile congela i timer JS, attivando il blocco già al primo rientro.
   - 🔄 **Allineamento Comandi IPC e Stato Caveau:** Aggiornato il bridge di `PanzerVaultManager` per gestire con maggiore precisione gli esiti di `CHECK_VAULT_STATUS`, `SUBMIT_PIN`, `CHANGE_PIN`, `LOCK_VAULT`, `UNLOCK_PRF` e `REGISTER_PRF` senza lasciare stati pendenti o chiavi/buffer non bonificati in caso di errore o annullamento.
   - 🧹 **Bonifica Buffer Sensibili nei Percorsi di Errore/Fallback:** Rafforzato l'azzeramento preventivo (`fill(0)`) dei buffer PIN/PRF e dei dati temporanei nei blocchi `finally` e nei percorsi di fallback.
 
