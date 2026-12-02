@@ -315,9 +315,9 @@ location ~* \.(webmanifest|js)$ {
 
 * 📊 Indice Difensiva ( Scala 1–10 ) :
 
-* 🌐 **Web App / PWA Standard:** `■■□□□□□□□□` **2 / 10** *( Dati salvati in chiaro, fiducia cieca nel disco locale, zero protezione della RAM ).*
+   * 🌐 **Web App / PWA Standard:** `■■□□□□□□□□` **2 / 10** *( Dati salvati in chiaro, fiducia cieca nel disco locale, zero protezione della RAM ).*
 
-* ⚙️🪖 **Panzer-Core + Estensioni Zero-Trust :** `■■■■■■■■■□` **9 / 10** * ( Difesa attiva su 5 vettori critici con bonifica forense in tempo reale ).*
+   * ⚙️🪖 **Panzer-Core + Estensioni Zero-Trust :** `■■■■■■■■■□` **9 / 10** * ( Difesa attiva su 5 vettori critici con bonifica forense in tempo reale ).*
 
 | Vettore di Minaccia 🎯 | Web App Standard 🌐 | Panzer-Core + Estensioni ⚙️🪖🧞 | Salto di Sicurezza 🚀 |
 | :--- | :--- | :--- | :--- |
