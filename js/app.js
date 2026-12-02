@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.3.5
+ * v2.4.4.0
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -12,21 +12,7 @@ import { PanzerSDK } from './SDK.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
-    
-    // 🛡️ Controllo Chiusura scheda / nuova sessione...
-    if (!sessionStorage.getItem('panzer_tab_active')) {
-        sessionStorage.setItem('panzer_tab_active', 'true');
-        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-            navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
-        }
-    }
-    window.addEventListener('beforeunload', () => {
-        sessionStorage.removeItem('panzer_tab_active');
-        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-            navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
-        }
-    });
-    
+    window.addEventListener('beforeunload', () => { });
     
     // 🌍 Calcolo automatico della base URL e dello scope in base a dove è installata la PWA
     const currentPath = window.location.pathname;
@@ -54,6 +40,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     // 🔎🏷️🗄️ Prefisso identificativo della cache scannerizzato dall'SDK (Immutabile)
     const getDefined_CacheNamePrefix = 'PA_PANZER_ENGINE_v';
+    // ⏱️ Inattività prima del blocco del caveau (default 10 min; il clamp 1-10 min è applicato dall'SDK).
+    const getDefined_LockIdleMs = 10 * 60 * 1000;
+    // 🧹 Inattività prima della chiusura/pulizia del visore (default 15 min, clamp 1-60 min).
+    const getDefined_ViewerIdleMs = 15 * 60 * 1000;
+    const VIEWER_IDLE_MS = Math.min(Math.max(Number(getDefined_ViewerIdleMs) || 15 * 60 * 1000, 60 * 1000), 60 * 60 * 1000);
 
     // 📜🛒 Il file del manifesto delle risorse della 🏛️ PA.
     const getDefined_Manifest_Assets = './Res-PA-manifest.json';
@@ -102,6 +93,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activePageBlobs = [];
     let activeSandboxNonce = null;
     
+    let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
+    let pendingOpen = null;       // 🔁 Documento da riaprire dopo lo sblocco (PIN pigro su 403)
+    
     const logToTerminal = (level, text) => {
         const timeString = new Date().toLocaleTimeString('it-IT', { hour12: false });
         const line = document.createElement('div');
@@ -132,6 +126,25 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) {}
     };
     
+    // 🧹 Riarma il timer di pulizia del visore (solo se il visore è aperto).
+    const armViewerTimer = () => {
+        clearTimeout(viewerIdleTimer);
+        viewerIdleTimer = null;
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+        viewerIdleTimer = setTimeout(() => {
+            logToTerminal('vault', '⏱️🧹 Visore chiuso per inattività.');
+            closeSandbox();
+        }, VIEWER_IDLE_MS);
+    };
+
+    // 🔁 Dopo lo sblocco riapre il documento che aveva ricevuto 403.
+    const resumePendingOpen = () => {
+        if (!pendingOpen) return;
+        const p = pendingOpen;
+        pendingOpen = null;
+        setTimeout(() => openInSandbox(p.url, p.fileName), 150);
+    };
+    
     
     // 🔏 Modale Grafico Unificato per Gestione PIN (Setup, Sblocco, Cambio, Associa PRF)
     const showPinModal = (mode = 'unlock', messageText = 'Inserisci il PIN di sblocco:') => {
@@ -141,7 +154,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             pinModal.id = 'PA-pin-manager-modal';
             pinModal.style.cssText = `
                 position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
-                background: rgba(15, 23, 42, 0.98); z-index: 2147483647;
+                background: #0f172a; z-index: 2147483647;
                 display: flex; flex-direction: column; justify-content: center; align-items: center;
                 font-family: system-ui, sans-serif; color: #f8fafc; padding: 20px; box-sizing: border-box;
             `;
@@ -294,6 +307,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (unlocked) {
                         closeModalCleanly();
                         logToTerminal('success', '🔓🧬 Caveau sbloccato tramite WebAuthn PRF.');
+                        resumePendingOpen();
                     } else {
                         prfBtn.disabled = false;
                         prfBtn.textContent = origText;
@@ -517,6 +531,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (res && res.success) {
                         closeModalCleanly();
                         logToTerminal('success', '🔓✅ Caveau sbloccato correttamente.');
+                        resumePendingOpen();
                     } else {
                         if (res && res.wiped) {
                             setModalFeedback('🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.', '#f87171');
@@ -846,6 +861,15 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 📥 Acquisizione della risorsa dalla cache/stiva locale e identificazione del tipo MIME.
             const response = await fetch(url);
+            // 🔐 Chiave scaduta nel SW: nessun documento senza PIN/Passkey. Si chiede ora e si riprova dopo lo sblocco.
+            if (response && response.status === 403) {
+                pendingOpen = { url, fileName };
+                if (sandboxModal) sandboxModal.classList.remove('active');
+                logToTerminal('warn', '🔒 Sessione scaduta: sblocco richiesto per aprire il documento.');
+                showPinModal('unlock', '🔒 Sessione scaduta. Inserisci il PIN o usa Passkey per aprire il documento:');
+                return;
+            }
+            
             if (!response || !response.ok) throw new Error(`HTTP ${response?.status || 'Risorsa irreperibile'}`);
 
             activeRawBuffer = await response.arrayBuffer();
@@ -925,6 +949,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
             await renderAndMountSandbox();
+            armViewerTimer();
 
             if (sandboxTitle) {
                 sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
@@ -951,6 +976,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
     // ️🔎🔒 Chiusura Visore, sigillatura canale, revoca risorse e bonifica volatile della RAM.
     const closeSandbox = () => {
+        clearTimeout(viewerIdleTimer);
+        viewerIdleTimer = null;
+        if (!sandboxModal.classList.contains('active') && !activeRawBuffer) return;
+        
         // 🔒 Invio del comando di bonifica e sigillatura al contesto sandboxato prima della disattivazione.
         postToSandboxFrame({ type: 'PANZER_CLEAR_VIEWER', nonce: activeSandboxNonce });
         sandboxModal.classList.remove('active');
@@ -998,6 +1027,22 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     btnCloseSandbox.addEventListener('click', closeSandbox);
+    
+    // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
+    window.addEventListener('pagehide', () => { closeSandbox(); });
+
+    // 👆 Attività nella cornice del visore (zoom, chiudi): riarma il timer di pulizia.
+    sandboxModal.addEventListener('pointerdown', armViewerTimer, { passive: true });
+
+    // 💓 Attività dentro l'iframe opaco (segnalata da sandbox_viewer.js): riarma timer visore e blocco interfaccia.
+    window.addEventListener('message', (event) => {
+        if (!sandboxFrame || event.source !== sandboxFrame.contentWindow) return;
+        const d = event.data;
+        if (!d || typeof d !== 'object' || d.type !== 'PANZER_ACTIVITY') return;
+        if (!activeSandboxNonce || d.nonce !== activeSandboxNonce) return;
+        armViewerTimer();
+        if (sdk && sdk.vaultManager) sdk.vaultManager.resetInactivityTimer();
+    });
 
     // 🚀 Inizializzazione SDK con configurazione personalizzata dei blocker e trigger pulito su onOnline
     const sdk = new PanzerSDK(Object.freeze({
@@ -1006,6 +1051,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         coreAssets: getDefinedCoreAssets(),
         cacheNamePrefix: getDefined_CacheNamePrefix,
         checkTimeout: 6660,
+        lockIdleMs: getDefined_LockIdleMs,
         
         // 🔏 Hook per l'apertura del modale PIN gestito dall'App
         onPromptPin: (mode, msg) => {
@@ -1151,6 +1197,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     if (btnLockSession) {
         btnLockSession.addEventListener('click', () => {
             if (sdk && sdk.vaultManager) {
+                closeSandbox();
                 sdk.vaultManager.lockSession();
                 showPinModal('unlock', 'Sessione terminata manualmente. Inserisci il PIN per rientrare:');
             }
@@ -1430,6 +1477,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
     btnPurge.addEventListener('click', () => {
         if (confirm('🚨🗑🗄 Confermi la purga totale della stiva e della cache locale?️')) {
+            closeSandbox();
             sdk.purgeVault();
         }
     });

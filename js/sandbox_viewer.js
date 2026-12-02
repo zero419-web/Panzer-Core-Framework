@@ -1,13 +1,14 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.0.2.0
+ * v1.0.3.0
  * 
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
  * lettura di atti, immagini e documenti convertiti in memoria locale.
  *
  * 🔐 Controlli di sicurezza e continuità operativa:
+ * - 💓 Segnalazione di attività (PANZER_ACTIVITY) con throttle, per i timer d'inattività del contesto principale.
  * - 🔑 Autenticazione di canale tramite nonce crittografico monouso per sessione.
  * - 🤝 Verifica della sorgente (event.source === window.parent) e sigillatura del
  *   canale alla chiusura/bonifica (PANZER_CLEAR_VIEWER).
@@ -345,4 +346,28 @@
             }, '*');
         }
     } catch (_) {}
+        
+    // 💓 Segnalazione attività utente al contesto principale (throttle 5 s).
+    // Il genitore non può osservare gli eventi dentro l'iframe a origine opaca.
+    let lastActivitySent = 0;
+    const ACTIVITY_THROTTLE_MS = 5000;
+    const signalActivity = () => {
+        if (channelSealed || !EXPECTED_NONCE) return;
+        const now = Date.now();
+        if (now - lastActivitySent < ACTIVITY_THROTTLE_MS) return;
+        lastActivitySent = now;
+        try {
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage({
+                    type: 'PANZER_ACTIVITY',
+                    nonce: EXPECTED_NONCE
+                }, '*');
+            }
+        } catch (_) {}
+    };
+    ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown'].forEach((evt) => {
+        window.addEventListener(evt, signalActivity, { passive: true, capture: true });
+    });
+    window.addEventListener('scroll', signalActivity, { passive: true, capture: true });
+
 })();

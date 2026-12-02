@@ -1,5 +1,5 @@
 /**
- * ⚙️🪖🛡️ PanzerSDK - v2.3.8.3
+ * ⚙️🪖🛡️ PanzerSDK - v2.3.9.0
  * 
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -45,12 +45,15 @@
  * @property {Function} [onOnline] - 🌐 Callback ripristino rete
  * @property {Function} [onOffline] - 📴 Callback assenza rete
  * @property {Function} [onPromptPin] - 🔏 Callback richiesta PIN per sblocco o setup
+ * @property {number} [lockIdleMs] - ⏱️ Inattività prima del blocco del caveau, in ms (default 10 min, clamp 1-10 min)
+ * @property {Function} [onVaultLocked] - 🔒 Callback a caveau bloccato (manuale, inattività o scadenza chiave nel SW)
  */
  
 /**
- * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER (v1.1.0)
+ * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER (v1.2.0)
  * Gestisce la sicurezza di livello government-grade della stiva:
- * - Timer di inattività (10 minuti) con auto-lock della RAM.
+ * - Timer di inattività dell'interfaccia (default 10 min, configurabile 1-10 min) con blocco del caveau.
+ * - La durata della chiave di sessione è decisa solo dal Service Worker (fissa, non rinnovabile).
  * - Key Wrapping tramite IPC e bonifica attiva della memoria.
  * - Bridge di comunicazione asincrono con il Service Worker.
  */
@@ -58,29 +61,43 @@ export class PanzerVaultManager {
     /**
      * 🏗️ Inizializza il gestore della sessione e dei timer di sicurezza del Vault.
      * @param {Function} [onLockCallback] - 🔒 Callback eseguita quando il caveau viene bloccato (es. svuotamento RAM/sandbox).
-     * @param {Function} [onPromptPinCallback] - 🔏 Callback eseguita per richiedere l'apertura del modale PIN (es. scadenza inattività).
+     * @param {Function} [onPromptPinCallback] - 🔏 Callback eseguita per richiedere l'apertura del modale PIN (es. blocco per inattività).
+     * @param {Object} [options] - ⚙️ Opzioni del gestore.
+     * @param {number} [options.lockIdleMs] - ⏱️ Inattività prima del blocco, in ms (default e massimo 10 min, minimo 1 min).
      */
-    constructor(onLockCallback, onPromptPinCallback) {
+    constructor(onLockCallback, onPromptPinCallback, options = {}) {
         /** @private @type {number|null} */
         this.inactivityTimer = null;
-        
-        /** @private @type {number} Limite di inattività fissato a 10 minuti (600.000 ms) */
-        this.INACTIVITY_LIMIT_MS = 10 * 60 * 1000;
-        
+
+        // ⏱️ Inattività prima del blocco: default 10 min, limitata (clamp) all'intervallo 1-10 min.
+        const MIN_IDLE_MS = 1 * 60 * 1000;
+        const MAX_IDLE_MS = 10 * 60 * 1000;
+        const reqIdle = Number(options && options.lockIdleMs);
+
+        /** @private @type {number} Limite di inattività (ms) */
+        this.INACTIVITY_LIMIT_MS = Number.isFinite(reqIdle) && reqIdle > 0
+            ? Math.min(Math.max(reqIdle, MIN_IDLE_MS), MAX_IDLE_MS)
+            : MAX_IDLE_MS;
+
+        /** @private @type {number} Timestamp dell'ultima attività utente */
+        this._lastActivity = Date.now();
+
         /** @private @type {Function|undefined} */
         this.onLockCallback = onLockCallback;
-        
+
         /** @private @type {Function|undefined} */
         this.onPromptPinCallback = onPromptPinCallback;
-        
+
         /** @private @type {boolean} Flag di sicurezza per mettere in pausa il watchdog durante il cambio PIN */
         this._isChangingPin = false;
-        
+
         this._initListeners();
     }
 
     /**
      * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente e del Service Worker.
+     * Il ritorno in primo piano blocca il caveau solo se l'inattività ha già superato il limite
+     * (i timer possono essere sospesi dal browser in background).
      * @private
      */
     _initListeners() {
@@ -88,26 +105,19 @@ export class PanzerVaultManager {
             window.addEventListener(evt, () => this.resetInactivityTimer(), { passive: true });
         });
         this.resetInactivityTimer();
+
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && !this._isChangingPin) {
-                this.checkStatus((status) => {
-                    if (status && status.configured && !status.unlocked) {
-                        if (typeof this.onLockCallback === 'function') {
-                            this.onLockCallback();
-                        }
-                        if (typeof this.onPromptPinCallback === 'function') {
-                            this.onPromptPinCallback('unlock', '🔒 Caveau bloccato. Inserisci il PIN o usa Passkey:');
-                        }
-                    }
-                });
+                if (Date.now() - this._lastActivity >= this.INACTIVITY_LIMIT_MS) {
+                    this._lockForInactivity();
+                }
             }
         });
 
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.addEventListener('message', (event) => {
                 if (!event.data) return;
-                const data = event.data;
-                if (data.type === 'VAULT_LOCKED') {
+                if (event.data.type === 'VAULT_LOCKED') {
                     if (this.onLockCallback) this.onLockCallback();
                 }
             });
@@ -115,20 +125,32 @@ export class PanzerVaultManager {
     }
 
     /**
-     * ⏱️ Azzera e riavvia il timer di inattività di 10 minuti.
+     * ⏱️ Azzera e riavvia il timer di inattività (durata scelta dall'ente, 1-10 min).
+     * Metodo pubblico: l'app lo richiama anche per l'attività rilevata nel visore isolato.
      */
     resetInactivityTimer() {
+        const now = Date.now();
+        if (this.inactivityTimer && now - this._lastActivity < 1000) return; // throttle 1 s
+        this._lastActivity = now;
         clearTimeout(this.inactivityTimer);
-        this.inactivityTimer = setTimeout(() => {
-            this.lockSession();
-            if (this.onPromptPinCallback) {
-                this.onPromptPinCallback('unlock', '🔒 Sessione scaduta per inattività (10 min). Inserisci il PIN:');
-            }
-        }, this.INACTIVITY_LIMIT_MS);
+        this.inactivityTimer = setTimeout(() => this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
+    }
+
+    /**
+     * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
+     * @private
+     */
+    _lockForInactivity() {
+        this.lockSession();
+        const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
+        if (this.onPromptPinCallback) {
+            this.onPromptPinCallback('unlock', `🔒 Sessione bloccata per inattività (${mins} min). Inserisci il PIN o usa Passkey:`);
+        }
     }
 
     /**
      * 🔒 Invia il comando di blocco al Service Worker per rimuovere la Master Key dalla RAM.
+     * @private
      */
     lockSession() {
         if (navigator.serviceWorker && navigator.serviceWorker.controller) {
@@ -744,6 +766,8 @@ export class PanzerSDK {
         ]);
 
         this.checkTimeout = Math.max(options.checkTimeout || 7000, 7000);
+        // ⏱️ Inattività prima del blocco del caveau (il clamp 1-10 min è applicato dal VaultManager)
+        this.lockIdleMs = options.lockIdleMs;
         this.autoInit = options.autoInit !== undefined ? options.autoInit : true;
 
         // 🛑 Configurazione blocker Anti-Incognito sigillata
@@ -816,6 +840,7 @@ export class PanzerSDK {
         this.onLogMessage = options.onLogMessage || (() => {});
         this.onOnline = options.onOnline || (() => {});
         this.onOffline = options.onOffline || (() => {});
+        this.onVaultLocked = options.onVaultLocked || (() => {});
 
         if (this.autoInit) {
             this.init();
@@ -834,18 +859,21 @@ export class PanzerSDK {
         this._setupNetworkListeners();
         this.initPwaEnvironmentCheck(this.checkTimeout);
         this._initCacheWatchdog();
-
+        
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
         this.vaultManager = new PanzerVaultManager(
             () => {
-                this.onLogMessage('warn', '🛡️ SDK: Sessione terminata e RAM bonificata.');
+                this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
+                this.onVaultLocked();
             },
             (mode, msg) => {
                 if (typeof this.onPromptPin === 'function') {
                     this.onPromptPin(mode, msg);
                 }
-            }
+            },
+            { lockIdleMs: this.lockIdleMs }
         );
+        
     }
 
     /**
