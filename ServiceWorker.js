@@ -1423,46 +1423,64 @@ self.addEventListener('message', (event) => {
 
         if (eventDataSnapshot.type === 'CHECK_VAULT_STATUS') {
             if (encryptionKey !== null) {
-                // ⏳ La sessione è Scaduta? Blocca e bonifica.
-                const activeSession = await sessionKeyStore.get();
-                if (!activeSession) {
-                    encryptionKey = null;
-                    lastVaultCheck = 0;
-                    try {
-                        await sessionKeyStore.clear();
-                    } catch (_) {}
+                // ⏳ La sessione è scaduta? Verifica la sessione persistita prima di bonificare.
+                try {
+                    const activeSession = await sessionKeyStore.get();
+                    if (!activeSession) {
+                        encryptionKey = null;
+                        lastVaultCheck = 0;
+                        try {
+                            await sessionKeyStore.clear();
+                        } catch (_) {}
+                    }
+                } catch (_) {
+                    // 🛡️ In caso di errore transitorio dello store, non azzerare brutalmente la RAM
+                    // a meno che la chiave non sia già scaduta per TTL (se gestito a monte).
                 }
             } else {
-                await getStoredKey(); // ripristino dalla sessione se ancora valida...
+                // 🔄 Ripristino dalla sessione dopo eventuale riavvio del Service Worker o reload
+                try {
+                    if (typeof getStoredKey === 'function') {
+                        await getStoredKey();
+                    }
+                } catch (_) {}
             }
-            
+
             const hasKey = encryptionKey !== null;
             let db = null;
             let isConfigured = false;
             try {
                 db = await openVaultDB();
                 isConfigured = await new Promise((res) => {
-                    const tx = db.transaction("keys", "readonly");
-                    const store = tx.objectStore("keys");
-                    const req = store.get("wrapped_master_key");
-                    tx.oncomplete = () => res(!!req.result);
-                    tx.onerror = () => res(false);
+                    try {
+                        const tx = db.transaction("keys", "readonly");
+                        const store = tx.objectStore("keys");
+                        const req = store.get("wrapped_master_key");
+                        req.onsuccess = () => res(!!req.result);
+                        req.onerror = () => res(false);
+                        tx.onabort = () => res(false);
+                        tx.onerror = () => res(false);
+                    } catch (_) {
+                        res(false);
+                    }
                 });
             } catch (_) {
                 isConfigured = false;
             } finally {
-                if (db) { 
-                    try { 
+                if (db) {
+                    try {
                         db.close();
                     } catch (_) {}
                 }
             }
-            
-            event.source?.postMessage({
-                type: 'VAULT_STATUS_RESULT',
-                unlocked: hasKey,
-                configured: isConfigured
-            });
+
+            try {
+                event.source?.postMessage({
+                    type: 'VAULT_STATUS_RESULT',
+                    unlocked: hasKey,
+                    configured: isConfigured
+                });
+            } catch (_) {}
             return;
         }
 
@@ -3751,50 +3769,90 @@ const openVaultDB = () => {
 };
 Object.freeze(openVaultDB);
 
-const SESSION_TTL_MS = 10 * 60 * 1000;
 /**
  * 🔑⏳ GESTIONE CHIAVE DI SESSIONE: Stiva temporanea opaca con TTL in IndexedDB.
- * Avvolge la CryptoKey attiva tramite AES-KW (extractable: false) associandole una
- * scadenza temporale per sopravvivere all'ibernazione del Service Worker senza
- * esporre chiavi in chiaro o estendere la sessione oltre il limite.
+ * Avvolge i byte della chiave attiva tramite AES-GCM 256-bit (chiave di wrapping non esportabile)
+ * associandole una scadenza temporale per sopravvivere all'ibernazione del Service Worker
+ * senza esporre chiavi in chiaro o estendere la sessione oltre il limite.
  */
+const SESSION_TTL_MS = 10 * 60 * 1000;
 const sessionKeyStore = {
     /**
-     * Salva in IndexedDB la chiave di sessione avvolta con AES-KW e scadenza temporale.
-     * @param {CryptoKey} key - Chiave simmetrica non esportabile attiva in sessione.
+     * Salva in IndexedDB la chiave di sessione avvolta con AES-GCM e scadenza temporale.
+     * @param {CryptoKey|null} key - Chiave simmetrica non esportabile attiva in sessione.
      * @param {number} [ttlMs=SESSION_TTL_MS] - Durata della validità in millisecondi (default 10 minuti).
+     * @param {ArrayBuffer|ArrayBufferView|null} [rawBytes=null] - Byte grezzi della chiave da avvolgere.
      * @returns {Promise<void>}
      */
     async set(key, ttlMs = SESSION_TTL_MS, rawBytes = null) {
         if (!key && !rawBytes) return;
+        if (!rawBytes) return;
+
         let db = null;
         let plainCopy = null;
+        let packed = null;
+
         try {
-            if (!rawBytes) return;
-            plainCopy = new Uint8Array(rawBytes instanceof ArrayBuffer ? rawBytes : rawBytes.buffer);
-            if (plainCopy.byteLength === 0) return;
+            const sourceBytes = rawBytes instanceof ArrayBuffer
+                ? new Uint8Array(rawBytes)
+                : ArrayBuffer.isView(rawBytes)
+                    ? new Uint8Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength)
+                    : null;
+
+            if (!sourceBytes || sourceBytes.byteLength === 0) return;
+
+            plainCopy = new Uint8Array(sourceBytes.byteLength);
+            plainCopy.set(sourceBytes);
+
+            const safeTtl = (typeof ttlMs === "number" && Number.isFinite(ttlMs) && ttlMs > 0)
+                ? ttlMs
+                : SESSION_TTL_MS;
+
+            const encKey = await crypto.subtle.generateKey(
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["encrypt", "decrypt"]
+            );
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const cipher = await crypto.subtle.encrypt(
+                { name: "AES-GCM", iv },
+                encKey,
+                plainCopy
+            );
+
+            const cipherBytes = new Uint8Array(cipher);
+            packed = new Uint8Array(iv.length + cipherBytes.byteLength);
+            packed.set(iv, 0);
+            packed.set(cipherBytes, iv.length);
 
             db = await openVaultDB();
-            const encKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, encKey, plainCopy);
-
-            const packed = new Uint8Array(iv.length + cipher.byteLength);
-            packed.set(iv);
-            packed.set(new Uint8Array(cipher), iv.length);
-
             await new Promise((res, rej) => {
-                const tx = db.transaction("keys", "readwrite");
-                const store = tx.objectStore("keys");
-                store.put(encKey, "session_wrap_key");
-                store.put({ wrapped: packed, expiresAt: Date.now() + ttlMs }, "session_wrapped_key");
-                tx.oncomplete = () => res();
-                tx.onerror = () => rej(tx.error);
+                try {
+                    const tx = db.transaction("keys", "readwrite");
+                    const store = tx.objectStore("keys");
+                    store.put(encKey, "session_wrap_key");
+                    store.put(
+                        { wrapped: packed, expiresAt: Date.now() + safeTtl },
+                        "session_wrapped_key"
+                    );
+                    tx.oncomplete = () => res();
+                    tx.onerror = () => rej(tx.error);
+                    tx.onabort = () => rej(tx.error);
+                } catch (err) {
+                    rej(err);
+                }
             });
-            packed.fill(0);
-        } catch (_) {} finally {
-            if (plainCopy) { try { plainCopy.fill(0); } catch (_) {} }
-            if (db) { try { db.close(); } catch (_) {} }
+        } catch (_) {
+        } finally {
+            if (packed) {
+                try { packed.fill(0); } catch (_) {}
+            }
+            if (plainCopy) {
+                try { plainCopy.fill(0); } catch (_) {}
+            }
+            if (db) {
+                try { db.close(); } catch (_) {}
+            }
         }
     },
 
@@ -3805,25 +3863,48 @@ const sessionKeyStore = {
      */
     async get() {
         let db = null;
+        let decryptedView = null;
+
         try {
             db = await openVaultDB();
             const { wrapKey, rec } = await new Promise((res, rej) => {
-                const tx = db.transaction("keys", "readonly");
-                const store = tx.objectStore("keys");
-                const r1 = store.get("session_wrap_key");
-                const r2 = store.get("session_wrapped_key");
-                tx.oncomplete = () => res({ wrapKey: r1.result, rec: r2.result });
-                tx.onerror = () => rej(tx.error);
+                try {
+                    const tx = db.transaction("keys", "readonly");
+                    const store = tx.objectStore("keys");
+                    const r1 = store.get("session_wrap_key");
+                    const r2 = store.get("session_wrapped_key");
+                    tx.oncomplete = () => res({ wrapKey: r1.result, rec: r2.result });
+                    tx.onerror = () => rej(tx.error);
+                    tx.onabort = () => rej(tx.error);
+                } catch (err) {
+                    rej(err);
+                }
             });
+
             if (!wrapKey || !rec || !rec.wrapped) return null;
+
             if (typeof rec.expiresAt === "number" && Date.now() > rec.expiresAt) {
-                await this.clear();
+                await sessionKeyStore.clear();
                 return null;
             }
-            const rawArr = rec.wrapped instanceof ArrayBuffer ? new Uint8Array(rec.wrapped) : new Uint8Array(rec.wrapped);
+
+            const rawArr = rec.wrapped instanceof ArrayBuffer
+                ? new Uint8Array(rec.wrapped)
+                : ArrayBuffer.isView(rec.wrapped)
+                    ? new Uint8Array(rec.wrapped.buffer, rec.wrapped.byteOffset, rec.wrapped.byteLength)
+                    : new Uint8Array(rec.wrapped);
+
+            if (rawArr.byteLength <= 12) return null;
+
             const iv = rawArr.subarray(0, 12);
             const ct = rawArr.subarray(12);
-            const decryptedRaw = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, wrapKey, ct);
+            const decryptedRaw = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv },
+                wrapKey,
+                ct
+            );
+
+            decryptedView = new Uint8Array(decryptedRaw);
             const imported = await crypto.subtle.importKey(
                 "raw",
                 decryptedRaw,
@@ -3831,9 +3912,18 @@ const sessionKeyStore = {
                 false,
                 ["encrypt", "decrypt"]
             );
-            new Uint8Array(decryptedRaw).fill(0);
+
             return imported;
-        } catch (_) { return null; } finally { if (db) { try { db.close(); } catch (_) {} } }
+        } catch (_) {
+            return null;
+        } finally {
+            if (decryptedView) {
+                try { decryptedView.fill(0); } catch (_) {}
+            }
+            if (db) {
+                try { db.close(); } catch (_) {}
+            }
+        }
     },
 
     /**
@@ -3845,30 +3935,45 @@ const sessionKeyStore = {
         try {
             db = await openVaultDB();
             await new Promise((res, rej) => {
-                const tx = db.transaction("keys", "readwrite");
-                const store = tx.objectStore("keys");
-                store.delete("session_wrapped_key");
-                store.delete("session_wrap_key");
-                tx.oncomplete = () => res();
-                tx.onerror = () => rej(tx.error);
+                try {
+                    const tx = db.transaction("keys", "readwrite");
+                    const store = tx.objectStore("keys");
+                    store.delete("session_wrapped_key");
+                    store.delete("session_wrap_key");
+                    tx.oncomplete = () => res();
+                    tx.onerror = () => rej(tx.error);
+                    tx.onabort = () => rej(tx.error);
+                } catch (err) {
+                    rej(err);
+                }
             });
-        } catch (_) {} finally { if (db) { try { db.close(); } catch (_) {} } }
+        } catch (_) {
+        } finally {
+            if (db) {
+                try { db.close(); } catch (_) {}
+            }
+        }
     }
 };
 Object.freeze(sessionKeyStore);
 
 /**
  * 🔑 GESTIONE STORAGE CHIAVI: Estrazione e Clonazione Strutturata (Key Wrapped & PIN Protected).
- * Recupera l'oggetto CryptoKey opaco da IndexedDB tramite sblocco PIN o provvede alla generazione via Web Crypto API.
+ * Recupera l'oggetto CryptoKey opaco da IndexedDB tramite sblocco PIN o ripristina la chiave
+ * di sessione ancora valida tramite sessionKeyStore.
  * @param {Uint8Array|null} pinBytes - Byte del PIN opzionali per setup o sblocco.
- * @returns {Promise<CryptoKey|null|boolean>} L'istanza della chiave simmetrica non esportabile (extractable: false).
+ * @returns {Promise<CryptoKey|null|boolean|string>} L'istanza della chiave simmetrica non esportabile (extractable: false).
  */
 const getStoredKey = async (pinBytes = null) => {
     if (encryptionKey !== null) return encryptionKey;
+
     if (!pinBytes) {
         const restored = await sessionKeyStore.get();
         if (restored) {
             encryptionKey = restored;
+            if (typeof lastVaultCheck !== "undefined") {
+                lastVaultCheck = Date.now();
+            }
             return encryptionKey;
         }
         return null;
@@ -3880,19 +3985,24 @@ const getStoredKey = async (pinBytes = null) => {
 
         let wrappedKey, salt, legacyKey;
         await new Promise((resolve, reject) => {
-            const tx = db.transaction("keys", "readonly");
-            const store = tx.objectStore("keys");
-            const req1 = store.get("wrapped_master_key");
-            const req2 = store.get("vault_salt");
-            const req3 = store.get("master_key");
+            try {
+                const tx = db.transaction("keys", "readonly");
+                const store = tx.objectStore("keys");
+                const req1 = store.get("wrapped_master_key");
+                const req2 = store.get("vault_salt");
+                const req3 = store.get("master_key");
 
-            tx.oncomplete = () => {
-                wrappedKey = req1.result;
-                salt = req2.result;
-                legacyKey = req3.result;
-                resolve();
-            };
-            tx.onerror = () => reject(tx.error);
+                tx.oncomplete = () => {
+                    wrappedKey = req1.result;
+                    salt = req2.result;
+                    legacyKey = req3.result;
+                    resolve();
+                };
+                tx.onerror = () => reject(tx.error);
+                tx.onabort = () => reject(tx.error);
+            } catch (err) {
+                reject(err);
+            }
         });
 
         // Fallback di retrocompatibilità
@@ -3902,24 +4012,38 @@ const getStoredKey = async (pinBytes = null) => {
             salt = newSalt;
 
             await new Promise((resolve, reject) => {
-                const tx = db.transaction("keys", "readwrite");
-                const store = tx.objectStore("keys");
-                store.put(wrappedKey, "wrapped_master_key");
-                store.put(salt, "vault_salt");
-                store.delete("master_key");
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error);
+                try {
+                    const tx = db.transaction("keys", "readwrite");
+                    const store = tx.objectStore("keys");
+                    store.put(wrappedKey, "wrapped_master_key");
+                    store.put(salt, "vault_salt");
+                    store.delete("master_key");
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error);
+                    tx.onabort = () => reject(tx.error);
+                } catch (err) {
+                    reject(err);
+                }
             });
         }
 
-        // Se mancano chiave avvolta o salt, il caveau non è inizializzato !
-		if (!wrappedKey || !salt) {
-			return null;
-		}
+        // Se mancano chiave avvolta o salt, il caveau non è inizializzato!
+        if (!wrappedKey || !salt) {
+            return null;
+        }
 
         // Sblocco e unwrapping con bonifica immediata dei byte grezzi
         const kek = await deriveKeyFromPinBytes(pinBytes, salt);
-        const data = wrappedKey instanceof ArrayBuffer ? new Uint8Array(wrappedKey) : wrappedKey;
+        const data = wrappedKey instanceof ArrayBuffer
+            ? new Uint8Array(wrappedKey)
+            : ArrayBuffer.isView(wrappedKey)
+                ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
+                : new Uint8Array(wrappedKey);
+
+        if (data.byteLength <= 12) {
+            throw new Error("INVALID_WRAPPED_KEY");
+        }
+
         const iv = data.subarray(0, 12);
         const ciphertext = data.subarray(12);
         const unwrappedRaw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, kek, ciphertext);
@@ -3958,6 +4082,9 @@ const getStoredKey = async (pinBytes = null) => {
             }
 
             encryptionKey = key;
+            if (typeof lastVaultCheck !== "undefined") {
+                lastVaultCheck = Date.now();
+            }
             await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, unwrappedRaw);
         } finally {
             try { new Uint8Array(unwrappedRaw).fill(0); } catch (_) {}
@@ -3967,10 +4094,15 @@ const getStoredKey = async (pinBytes = null) => {
 
         // Resetta i tentativi falliti persistenti nello store
         await new Promise((resolve) => {
-            const tx = db.transaction("keys", "readwrite");
-            tx.objectStore("keys").put(0, "failed_pin_attempts");
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => resolve();
+            try {
+                const tx = db.transaction("keys", "readwrite");
+                tx.objectStore("keys").put(0, "failed_pin_attempts");
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+                tx.onabort = () => resolve();
+            } catch (_) {
+                resolve();
+            }
         });
 
         return key;
@@ -3983,16 +4115,22 @@ const getStoredKey = async (pinBytes = null) => {
         if (db) {
             try {
                 currentAttempts = await new Promise((resolve, reject) => {
-                    const tx = db.transaction("keys", "readwrite");
-                    const store = tx.objectStore("keys");
-                    const getReq = store.get("failed_pin_attempts");
-                    getReq.onsuccess = () => {
-                        const next = (getReq.result || 0) + 1;
-                        store.put(next, "failed_pin_attempts");
-                        tx.oncomplete = () => resolve(next);
-                        tx.onerror = () => reject(tx.error);
-                    };
-                    getReq.onerror = () => reject(getReq.error);
+                    try {
+                        const tx = db.transaction("keys", "readwrite");
+                        const store = tx.objectStore("keys");
+                        const getReq = store.get("failed_pin_attempts");
+                        getReq.onsuccess = () => {
+                            const next = (getReq.result || 0) + 1;
+                            store.put(next, "failed_pin_attempts");
+                            tx.oncomplete = () => resolve(next);
+                            tx.onerror = () => reject(tx.error);
+                            tx.onabort = () => reject(tx.error);
+                        };
+                        getReq.onerror = () => reject(getReq.error);
+                        tx.onabort = () => reject(tx.error);
+                    } catch (err) {
+                        reject(err);
+                    }
                 });
             } catch (_) {
                 failedPinAttempts++;
