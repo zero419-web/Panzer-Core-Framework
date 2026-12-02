@@ -313,7 +313,8 @@ location ~* \.(webmanifest|js)$ {
 <details>
 <summary><strong>📈🫆 Impatto sull'Asticella della Sicurezza :</strong></summary>
 <br>
-   * ℹ️ L'adozione integrale del **⚙️🪖 Core Panzer v7.x+** e delle sue estensioni **Zero-Trust** ( 👉🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B) ) trasforma radicalmente il profilo di rischio di una Web App / PWA istituzionale, elevando la postura difensiva del **🌡️ +350% ~ +400%** rispetto allo standard web tradizionale e portando l'indice di protezione perimetrale da **2/10 a 9/10** ( il massimo teorico raggiungibile in ambiente browser *Zero-Dependency* ).
+   
+  * ℹ️ L'adozione integrale del **⚙️🪖 Core Panzer v7.x+** e delle sue estensioni **Zero-Trust** ( 👉🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B) ) trasforma radicalmente il profilo di rischio di una Web App / PWA istituzionale, elevando la postura difensiva del **🌡️ +350% ~ +400%** rispetto allo standard web tradizionale e portando l'indice di protezione perimetrale da **2/10 a 9/10** ( il massimo teorico raggiungibile in ambiente browser *Zero-Dependency* ).
 
 * 📊 Indice Difensiva ( Scala 1–10 ) :
 
