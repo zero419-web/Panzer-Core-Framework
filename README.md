@@ -150,7 +150,7 @@ npx serve .
 
   - ⚙️ Configurazioni consigliate per Apache e Nginx:
 
-     - 🪶 Apache 2.4+ (`.htaccess`)
+     - 🪶 Apache 2.4+ ( `.htaccess` )
 ```apache
 <IfModule mod_headers.c>
     <FilesMatch "ServiceWorker\.js$">
@@ -163,8 +163,7 @@ npx serve .
     </FilesMatch>
 </IfModule>
 ```
-
-     - ⚡ Nginx (Blocco `server`)
+    - ⚡ Nginx ( Blocco `server` ) 
 ```nginx
 location = /ServiceWorker.js {
     add_header Service-Worker-Allowed "/";
@@ -189,9 +188,12 @@ location ~* \.(webmanifest|js)$ {
 ---
 
 - 📦 1. Componenti da Includere nello Scope
-* **`ServiceWorker.js`**: intercetta il traffico e gestisce il caveau cifrato.
-* **`js/SDK.js`**: bridge client (ES6) per la registrazione del Service Worker e la gestione delle sessioni.
-* **`js/sandbox_viewer.js`**, **`js/pdf_min.js`** e **`js/pdf_worker_min.js`**: per la consultazione isolata dei PDF rasterizzati via PDF.js.
+
+   * **`ServiceWorker.js`**: intercetta il traffico e gestisce il caveau cifrato.
+
+   * **`js/SDK.js`**: bridge client (ES6) per la registrazione del Service Worker e la gestione delle sessioni.
+
+   * **`js/sandbox_viewer.js`**, **`js/pdf_min.js`** e **`js/pdf_worker_min.js`**: per la consultazione isolata dei PDF rasterizzati via PDF.js.
 
 ---
 
