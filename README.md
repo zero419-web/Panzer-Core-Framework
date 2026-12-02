@@ -2,6 +2,9 @@
 
 **⚙️🪖 Panzer-Core-Framework** non è un framework per realizzare comuni siti web istituzionali, ma un **🎖️ Blueprint architetturale di difesa attiva** progettato per proteggere gli operatori della Pubblica Amministrazione che lavorano in mobilità, su dispositivi in scenari critici:
 
+<details>
+<summary><strong>👇 Espandi i Casi Duso...</strong></summary>
+
 * **🚓 Polizia Locale e Sicurezza Urbana:** Consultazione protetta di ordinanze, targhe, planimetrie e atti su tablet di pattuglia con blocco rapido (PIN/Biometria) e auto-distruzione dei dati in caso di smarrimento o furto del dispositivo.
   
 * **🏕 Protezione Civile ed Emergenze:** Continuità operativa garantita in assenza totale di rete (*Bunker Mode*) o su reti mobili degradate (*Lie-Fi*) in aree terremotate, alluvionate o zone d'ombra.
@@ -16,6 +19,8 @@
 > [!IMPORTANT]
 > **Contesto d'Adozione ( `Piccoli Comuni & Scudo di Emergenza` 🏛️🛡️ ) :** Questo progetto nasce per offrire agli **👨‍💻 Istruttori Informatici** di piccoli enti locali e realtà PA a **budget ridotto o zero ❌💰** una soluzione immediata per proteggere l'operatività sul campo e mettere in sicurezza applicativi web 🏚️ *legacy* ( anti *Vendor Lock-in* ), senza dover acquistare costose licenze MDM o sviluppare app native. Funge da **presidio tattico di continuità operativa e mitigazione rapida del rischio**, ideale come *ponte transitorio* mentre l'ente pianifica o completa la migrazione verso infrastrutture cloud qualificate.
 >
+
+</details>
 
 ---
 
@@ -54,7 +59,7 @@ flowchart TD
 
 ---
 
-### 1. Clona il repository
+- 1. Clona il repository
 ```bash
 git clone https://github.com/zero419-web/Panzer-Core-Framework.git
 cd Panzer-Core-Framework
@@ -62,7 +67,7 @@ cd Panzer-Core-Framework
 
 ---
 
-### 2. Configura e Genera il Manifesto (`Res-PA-manifest.json`)
+- 2. Configura e Genera il Manifesto (`Res-PA-manifest.json`)
 Il sistema sincronizza le risorse elencate in `Res-PA-manifest.json` (fino a un massimo di **500 asset**). Puoi compilarlo manualmente oppure generarlo in automatico dalla cartella `RES_DATAS/`.
 
 #### Struttura attesa del file:
@@ -84,7 +89,7 @@ Il sistema sincronizza le risorse elencate in `Res-PA-manifest.json` (fino a un 
 }
 ```
 
-#### 🤖 Generatore Automatico (Python 3 — Zero Dipendenze)
+- 🤖 Generatore Automatico ( `Python 3` )
 Esegui questo comando dalla root del progetto per scansionare automaticamente tutte le sottocartelle di `RES_DATAS/` e aggiornare `Res-PA-manifest.json`:
 
 ```bash
@@ -127,7 +132,7 @@ EOF
 
 ---
 
-### 3. Avvio e Test in Locale
+- 3. Avvio e Test in Locale
 Avvia un server locale su `localhost` (contesto sicuro per i browser):
 
 ```bash
@@ -139,10 +144,10 @@ Apri `http://localhost:8080`, imposta il **PIN** o una **Passkey/Biometria** e a
 
 ---
 
-### 4. Configurazione Server in Produzione (Apache & Nginx)
+- 4. Configurazione Server in Produzione (Apache & Nginx)
 Configurazioni consigliate per Apache e Nginx:
 
-#### 🪶 Apache 2.4+ (`.htaccess`)
+   - 🪶 Apache 2.4+ (`.htaccess`)
 ```apache
 <IfModule mod_headers.c>
     <FilesMatch "ServiceWorker\.js$">
@@ -156,7 +161,7 @@ Configurazioni consigliate per Apache e Nginx:
 </IfModule>
 ```
 
-#### ⚡ Nginx (Blocco `server`)
+   - ⚡ Nginx (Blocco `server`)
 ```nginx
 location = /ServiceWorker.js {
     add_header Service-Worker-Allowed "/";
@@ -176,18 +181,18 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🔌 Espandi Quick Start SDK & Visore Sandbox ( Guida Concettuale all'Integrazione )</strong></summary>
 <br>
 
-- Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js`)** e **Visore Sandbox (`js/sandbox_viewer.js`)**. Per i dettagli su chiamate e payload, consulta `js/app.js` nella demo.
+   - Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js`)** e **Visore Sandbox (`js/sandbox_viewer.js`)**. Per i dettagli su chiamate e payload, consulta `js/app.js` nella demo.
 
 ---
 
-### 1. Componenti da Includere nello Scope
+- 1. Componenti da Includere nello Scope
 * **`ServiceWorker.js`**: intercetta il traffico e gestisce il caveau cifrato.
 * **`js/SDK.js`**: bridge client (ES6) per la registrazione del Service Worker e la gestione delle sessioni.
 * **`js/sandbox_viewer.js`**, **`js/pdf_min.js`** e **`js/pdf_worker_min.js`**: per la consultazione isolata dei PDF rasterizzati via PDF.js.
 
 ---
 
-### 2. Ciclo di Vita e Inizializzazione (`PanzerSDK`)
+- 2. Ciclo di Vita e Inizializzazione (`PanzerSDK`)
 Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 * **Hook UI PIN (`onPromptPin`)**: per avvio, sblocco o timeout inattività.
 * **Telemetria e Rete**: callback come `onSyncStart`, `onProgress`, `onComplete`, `onError`, `onOnline`, `onOffline`.
@@ -196,7 +201,7 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 
 ---
 
-### 3. Gestione del Caveau: PIN e Passkey (`panzer.vaultManager`)
+- 3. Gestione del Caveau: PIN e Passkey (`panzer.vaultManager`)
 * **Verifica Stato (`checkStatus`)**: verifica la presenza della Master Key in RAM.
 * **Setup, Sblocco e Cambio PIN (`submitPin`, `changePin`)**: derivazione chiave via PBKDF2 (3 tentativi errati attivano la *Tabula Rasa* di IndexedDB e Cache Storage).
 * **Passkey / Biometria (`canUsePrf`, `registerPrfCredential`, `unlockVaultWithFallback`)**: autenticazione WebAuthn con estensione PRF e fallback su PIN.
@@ -204,13 +209,13 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 
 ---
 
-### 4. Sincronizzazione e Purga della Stiva
+- 4. Sincronizzazione e Purga della Stiva
 * **Download Cifrato (`initDB`)**: lettura del manifesto `Res-PA-manifest.json`, controllo forense *DNA Check* e salvataggio in AES-GCM 256-bit.
 * **Azzeramento Volontario (`purgeVault`)**: pulizia di cache, database `PWA_Vault` e chiavi in memoria.
 
 ---
 
-### 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js`)
+- 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js`)
 1. **Generazione Nonce**: creazione del token e montaggio dell'iframe con `sandbox="allow-scripts"`.
 2. **Handshake**: restituzione del `nonce` tramite evento `PANZER_VIEWER_READY`.
 3. **Trasferimento Binario**: invio dei buffer decifrati (`PANZER_RENDER_VIEWER`) via *transferable objects*.
