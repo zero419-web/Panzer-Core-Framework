@@ -84,7 +84,10 @@ export class PanzerVaultManager {
         this._backgroundTimer = null;
         this.sdk = options.sdk || null;
         this._hiddenAt = null;
-
+        
+        /** @private @type {number} Timestamp dell'ultimo rientro in primo piano gestito */
+        this._lastResumeHandledAt = 0;
+        
         // 🔒 Flag attivo quando la sessione viene chiusa/bloccata in background o su riapertura
         this._lockedWhileHidden = false;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
@@ -172,6 +175,94 @@ export class PanzerVaultManager {
         }
     }
 
+        /**
+     * Centralizza il controllo al rientro in primo piano (desktop e mobile),
+     * evitando esecuzioni duplicate quando più eventi scattano ravvicinati.
+     * @param {string} source
+     * @private
+     */
+    _handleForegroundResume(source = 'unknown') {
+        if (this._isChangingPin) return;
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+
+        const now = Date.now();
+        if (now - this._lastResumeHandledAt < 250) return;
+        this._lastResumeHandledAt = now;
+
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+
+        const hiddenStart = this._readHiddenAt() || this._hiddenAt;
+        const elapsedHidden = hiddenStart ? (now - hiddenStart) : 0;
+        this._hiddenAt = null;
+        this._writeHiddenAt(null);
+
+        if (this._lockedWhileHidden || this._hasPersistedLockFlag()) {
+            this._lockedWhileHidden = true;
+            this.handleVisibilityResume();
+            return;
+        }
+
+        if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
+            this._lockedWhileHidden = true;
+            this._setPersistedLockFlag(true);
+            this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+            this._lockForBackground();
+            this.handleVisibilityResume();
+            return;
+        }
+
+        const lastAct = this._readStoredActivity() || this._lastActivity;
+        if (now - lastAct >= this.INACTIVITY_LIMIT_MS) {
+            this._lockForInactivity();
+        }
+    }
+
+    /**
+     * ⚙️👇 Centralizza il controllo al rientro in primo piano (desktop e mobile),
+     * evitando esecuzioni duplicate quando più eventi scattano ravvicinati.
+     * @param {string} [source='unknown']
+     * @private
+     */
+    _handleForegroundResume(source = 'unknown') {
+        if (this._isChangingPin) return;
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+
+        const now = Date.now();
+        if (typeof this._lastResumeHandledAt === 'number' && (now - this._lastResumeHandledAt < 250)) {
+            return;
+        }
+        this._lastResumeHandledAt = now;
+
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+
+        const hiddenStart = this._readHiddenAt() || this._hiddenAt;
+        const elapsedHidden = hiddenStart ? (now - hiddenStart) : 0;
+        this._hiddenAt = null;
+        this._writeHiddenAt(null);
+
+        if (this._lockedWhileHidden || this._hasPersistedLockFlag()) {
+            this._lockedWhileHidden = true;
+            this.handleVisibilityResume();
+            return;
+        }
+
+        if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
+            this._lockedWhileHidden = true;
+            this._setPersistedLockFlag(true);
+            this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+            this._lockForBackground();
+            this.handleVisibilityResume();
+            return;
+        }
+
+        const lastAct = this._readStoredActivity() || this._lastActivity;
+        if (now - lastAct >= this.INACTIVITY_LIMIT_MS) {
+            this._lockForInactivity();
+        }
+    }
+
     /**
      * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente,
      * la permanenza in background (1 minuto, anche con timer congelati su mobile)
@@ -203,13 +294,11 @@ export class PanzerVaultManager {
         this.resetInactivityTimer();
 
         // 👀 Gestisce uscita in background (timer 1 minuto + timestamp persistente per Chrome mobile)
-        // e rientro in primo piano (desktop + mobile)
+        // e rientro in primo piano tramite visibilitychange, pageshow e focus
         document.addEventListener('visibilitychange', () => {
-            // 🔑 Durante il cambio PIN non scatta il blocco automatico per cambio visibilità
             if (this._isChangingPin) return;
 
             if (document.visibilityState === 'hidden') {
-                // ⏳ Registra l'istante di uscita (in RAM e localStorage) e avvia il conto alla rovescia di 1 minuto
                 const now = Date.now();
                 this._hiddenAt = now;
                 this._writeHiddenAt(now);
@@ -219,35 +308,18 @@ export class PanzerVaultManager {
                     this._lockForBackground();
                 }, this.BACKGROUND_LOCK_MS);
             } else if (document.visibilityState === 'visible') {
-                // ☀️ Rientro in primo piano: annulla il timer di background pendente
-                clearTimeout(this._backgroundTimer);
-                this._backgroundTimer = null;
-
-                // ⏱️ Calcola quanto tempo la pagina è rimasta nascosta usando prima il timestamp persistente
-                const hiddenStart = this._readHiddenAt() || this._hiddenAt;
-                const elapsedHidden = hiddenStart ? (Date.now() - hiddenStart) : 0;
-                this._hiddenAt = null;
-                this._writeHiddenAt(null);
-
-                // 🔒 Se era già stata bloccata (in background o su precedente chiusura), forza il rientro di blocco
-                if (this._lockedWhileHidden || this._hasPersistedLockFlag()) {
-                    this._lockedWhileHidden = true;
-                    this.handleVisibilityResume();
-                    return;
-                }
-
-                // ⏱️ Se il tempo in background ha raggiunto o superato il limite, attiva subito la chiusura in background
-                if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
-                    this._lockForBackground();
-                    return;
-                }
-
-                // 🛡️ Controlla anche il limite complessivo di inattività al rientro in primo piano
-                const lastAct = this._readStoredActivity() || this._lastActivity;
-                if (Date.now() - lastAct >= this.INACTIVITY_LIMIT_MS) {
-                    this._lockForInactivity();
-                }
+                this._handleForegroundResume('visibilitychange');
             }
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted || document.visibilityState === 'visible') {
+                this._handleForegroundResume('pageshow');
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            this._handleForegroundResume('focus');
         });
 
         // 📩 Ascolta gli eventi di blocco inviati dal Service Worker
@@ -288,13 +360,15 @@ export class PanzerVaultManager {
 
         if (this._isChangingPin) return;
 
-        // 📝 Accoda il log per la riapertura e marca che la sessione è stata chiusa a scheda nascosta
+        // 📝 Accoda il log per la riapertura e marca la sessione se è stata chiusa a scheda nascosta.
         this._lockedWhileHidden = true;
         this._setPersistedLockFlag(true);
-        this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+        if (!this._pendingReopenLog) {
+            this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+        }
 
-        // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia
-        await this.lockSession();
+        // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia.
+        this.lockSession();
         if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
             this.sdk.onVaultLocked('background_timeout');
         }
