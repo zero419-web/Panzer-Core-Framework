@@ -82,7 +82,11 @@ export class PanzerVaultManager {
         // ⏱️ Blocco automatico dopo 1 minuto in background (scheda/PWA non in primo piano)
         this.BACKGROUND_LOCK_MS = 60 * 1000;
         this._backgroundTimer = null;
+        this.sdk = options.sdk || null;
         this._hiddenAt = null;
+        this._lockedWhileHidden = false;
+        this._pendingReopenLog = null;
+        
 
         /** @private @type {number} Timestamp dell'ultima attività utente */
         this._lastActivity = Date.now();
@@ -200,13 +204,33 @@ export class PanzerVaultManager {
 
         if (this._isChangingPin) return;
 
+        this._lockedWhileHidden = true;
+        this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+        
         // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia
         await this.lockSession();
-        if (this.sdk.onVaultLocked) {
+        if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
             this.sdk.onVaultLocked('background_timeout');
         }
     }
-
+    handleVisibilityResume() {
+        if (this._lockedWhileHidden) {
+            const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+            this._lockedWhileHidden = false;
+            this._pendingReopenLog = null;
+            this.lockSession();
+            if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+                this.sdk.onLogMessage('warn', logMsg);
+            }
+            if (typeof this.onPromptPinCallback === 'function') {
+                this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+            }
+            return true;
+        }
+        return false;
+    }
+    
+    
     /**
      * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
      * @private
@@ -944,7 +968,9 @@ export class PanzerSDK {
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
         this.vaultManager = new PanzerVaultManager(
             () => {
-                this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
+                if (!this.vaultManager || !this.vaultManager._lockedWhileHidden) {
+                    this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
+                }
                 this.onVaultLocked();
             },
             (mode, msg) => {
@@ -952,9 +978,9 @@ export class PanzerSDK {
                     this.onPromptPin(mode, msg);
                 }
             },
-            { lockIdleMs: this.lockIdleMs }
+            { lockIdleMs: this.lockIdleMs, sdk: this }
         );
-        
+
     }
 
     /**

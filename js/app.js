@@ -145,6 +145,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         setTimeout(() => openInSandbox(p.url, p.fileName), 150);
     };
     
+    /**
+     * 👁️🔐 Riallinea il Caveau alla riapertura della scheda in primo piano.
+     * Emette l'eventuale log di bonifica accodato durante la chiusura in background,
+     * chiude eventuali visori attivi e forza la richiesta PIN o Passkey anche se il TTL
+     * nel Service Worker non è ancora scaduto.
+     * @returns {boolean} True se era attiva una chiusura in background gestita al rientro.
+     */
+    const handleForegroundVaultResume = () => {
+        // ☀️ Esegue il riallineamento solo quando il documento è effettivamente visibile
+        if (document.visibilityState !== 'visible') return false;
+        if (!sdk || !sdk.vaultManager || typeof sdk.vaultManager.handleVisibilityResume !== 'function') {
+            return false;
+        }
+
+        // 🔒 Forza chiusura sessione, stampa del log accodato e richiesta PIN/Passkey
+        const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
+        if (wasLockedHidden) {
+            if (typeof closeSandbox === 'function') {
+                closeSandbox();
+            }
+            vaultLockingInProgress = false;
+        }
+        return wasLockedHidden;
+    };
+    
     
     // 🔏 Modale Grafico Unificato per Gestione PIN (Setup, Sblocco, Cambio, Associa PRF)
     const showPinModal = (mode = 'unlock', messageText = 'Inserisci il PIN di sblocco:') => {
@@ -1034,6 +1059,18 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
     window.addEventListener('pagehide', () => { closeSandbox(); });
+
+    /**
+     * 👁️📡 Listener di visibilità della scheda / PWA.
+     * Al ritorno in primo piano verifica se il Caveau era stato chiuso in background
+     * per mostrare il log di bonifica RAM e aprire il modale PIN o Passkey.
+     */
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
+            handleForegroundVaultResume();
+        }
+    });
 
     // 👆 Attività nella cornice del visore (zoom, chiudi): riarma il timer di pulizia.
     sandboxModal.addEventListener('pointerdown', armViewerTimer, { passive: true });
