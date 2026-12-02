@@ -377,7 +377,8 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 ### 🪖 NOVITÀ v7.9.52+ (`🗄️⚠️ Integrità userCache, Resilienza Sync & Hardening Blocker/Key Store`)
 
-- 🪖🪳 ( `🔓🖥️ Pagina di Sblocco Caveau & Resilienza Offline` )
+- 🪖🪳 ( `🔓🖥️ Pagina di Sblocco Caveau & Resilienza Offline` ) :
+   
    - 🔓🖥️ **Pagina di Sblocco del Caveau (`generateUnlockPage`):** <br> Quando una navigazione HTML trova il Caveau bloccato (chiave assente in RAM o sessione scaduta), il Service Worker genera una pagina di sblocco PIN / Passkey PRF con lo stesso aspetto del modale dell'SDK, al posto della risposta `403` "Vault Error". Lo script inline è autorizzato da un **nonce CSP casuale per ogni risposta** (`default-src 'none'`). A sblocco avvenuto imposta `panzer_tab_active` e ricarica la pagina.
   - **A cosa serve:** garantisce l'avvio offline dell'app senza rinunciare alla cifratura di tutti i file, core compresi. Le risorse non HTML restano negate (`403`) finché il Caveau è chiuso.
 
@@ -528,8 +529,8 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 ### 📣 NOVITÀ APP v2.4.3.5 & SDK v2.3.8.3 (`🛡️🔐 Controllo Stato Caveau & Bonifica RAM/PRF`)
 
-- 🔒👁️ NOVITÀ SANDBOX VIEWER v1.0.2.0 (`🚫 Blocco Interazioni`)
-- 🚫🖱️ **Blocco `contextmenu`, `dragstart`, `selectstart` via `addEventListener`:** <br> Gli attributi inline (`oncontextmenu`, `ondragstart`, `onselectstart`) sul `<body>` del `srcdoc` erano bloccati dalla CSP senza effetto. I listener sono ora registrati dentro il visore.
+- 🔒👁️ NOVITÀ SANDBOX VIEWER v1.0.2.0 (`🚫 Blocco Interazioni`) :
+   - 🚫🖱️ **Blocco `contextmenu`, `dragstart`, `selectstart` via `addEventListener`:** <br> Gli attributi inline (`oncontextmenu`, `ondragstart`, `onselectstart`) sul `<body>` del `srcdoc` erano bloccati dalla CSP senza effetto. I listener sono ora registrati dentro il visore.
 
 - 🪳 `app.js` (`🔒👁️ Visore Sandbox Offline`) :
 
