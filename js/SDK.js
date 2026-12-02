@@ -50,7 +50,7 @@
  */
  
 /**
- * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER (v1.2.0)
+ * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER --> v1.2.0
  * Gestisce la sicurezza di livello government-grade della stiva:
  * - Timer di inattività dell'interfaccia (default 10 min, configurabile 1-10 min) con blocco del caveau.
  * - La durata della chiave di sessione è decisa solo dal Service Worker (fissa, non rinnovabile).
@@ -78,19 +78,17 @@ export class PanzerVaultManager {
         this.INACTIVITY_LIMIT_MS = Number.isFinite(reqIdle) && reqIdle > 0
             ? Math.min(Math.max(reqIdle, MIN_IDLE_MS), MAX_IDLE_MS)
             : MAX_IDLE_MS;
-            
+
         // ⏱️ Blocco automatico dopo 1 minuto in background (scheda/PWA non in primo piano)
         this.BACKGROUND_LOCK_MS = 60 * 1000;
         this._backgroundTimer = null;
         this.sdk = options.sdk || null;
         this._hiddenAt = null;
-        
+
         // 🔒 Flag attivo solo quando la sessione viene chiusa mentre la scheda è nascosta
         this._lockedWhileHidden = false;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
-
-        
 
         /** @private @type {number} Timestamp dell'ultima attività utente */
         this._lastActivity = Date.now();
@@ -109,9 +107,10 @@ export class PanzerVaultManager {
 
     /**
      * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente,
-     * la permanenza in background (1 minuto), la chiusura scheda/PWA e i messaggi del Service Worker.
-     * Il ritorno in primo piano blocca il caveau se è scaduto il timer di background (1 min)
-     * oppure se l'inattività ha già superato il limite (i timer possono essere sospesi dal browser in background).
+     * la permanenza in background (1 minuto) e i messaggi del Service Worker.
+     * Il refresh della pagina mantiene attiva la sessione; il rientro in primo piano
+     * blocca il caveau se è scaduto il timer di background (1 min) oppure se l'inattività
+     * ha già superato il limite.
      * @private
      */
     _initListeners() {
@@ -165,25 +164,6 @@ export class PanzerVaultManager {
             }
         });
 
-        // 🚪 Intercetta la chiusura effettiva della scheda/finestra/PWA (ignora bfcache con event.persisted)
-        window.addEventListener('pagehide', (event) => {
-            if (event && event.persisted) return;
-
-            // 📡 Notifica il Service Worker in keepalive per azzerare le chiavi anche in assenza di rete
-            const closeUrl = `${this.sdk.scope || './'}__panzer_close_vault__`;
-            try {
-                if (navigator.sendBeacon) {
-                    navigator.sendBeacon(closeUrl, '');
-                } else {
-                    fetch(closeUrl, { method: 'POST', keepalive: true }).catch(() => {});
-                }
-            } catch (_) {
-                try {
-                    fetch(closeUrl, { method: 'POST', keepalive: true }).catch(() => {});
-                } catch (__){}
-            }
-        });
-
         // 📩 Ascolta gli eventi di blocco inviati dal Service Worker
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.addEventListener('message', (event) => {
@@ -206,25 +186,7 @@ export class PanzerVaultManager {
         clearTimeout(this.inactivityTimer);
         this.inactivityTimer = setTimeout(() => this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
     }
-    
-    // 🔒 Blocca il caveau quando l'app resta non in primo piano per 1 minuto
-    async _lockForBackground() {
-        clearTimeout(this._backgroundTimer);
-        this._backgroundTimer = null;
-        this._hiddenAt = null;
 
-        if (this._isChangingPin) return;
-
-        this._lockedWhileHidden = true;
-        this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
-        
-        // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia
-        await this.lockSession();
-        if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
-            this.sdk.onVaultLocked('background_timeout');
-        }
-    }
-    
     /**
      * 🔒📱💻 Blocca il caveau quando l'app resta in background (cambio scheda o browser in background).
      * Accoda il log da mostrare alla riapertura e azzera la chiave di sessione nel Service Worker.
@@ -273,7 +235,7 @@ export class PanzerVaultManager {
         }
         return true;
     }
-    
+
     /**
      * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
      * @private
@@ -345,7 +307,7 @@ export class PanzerVaultManager {
         navigator.serviceWorker.addEventListener('message', listener);
         navigator.serviceWorker.controller.postMessage({ type: 'CHECK_VAULT_STATUS' });
     }
-    
+
     /**
      * 🛡️ @private Metodo centralizzato di Sanity Check e bonifica IndexedDB/Cache.
      * @returns {Promise<boolean>} - True se la stiva è integra, false se è stata pialata.
@@ -433,7 +395,7 @@ export class PanzerVaultManager {
             [pinBuffer]
         );
     }
-    
+
     /**
      * 🔑🔄 Esegue il cambio del PIN cifrato preservando la Master Key (zero impatto sulla stiva).
      * @param {string} oldPinStr - 🔑 Vecchio PIN in chiaro.
@@ -449,7 +411,7 @@ export class PanzerVaultManager {
             return;
         }
         this._isChangingPin = true;
-        
+
         const enc = new TextEncoder();
         const oldBytes = enc.encode(oldPinStr);
         const newBytes = enc.encode(newPinStr);
@@ -466,7 +428,7 @@ export class PanzerVaultManager {
                     callback({ success: false, error: 'Timeout risposta cambio PIN dal Service-Worker.' });
                 }
             }, 10000);
-            
+
             const listener = (e) => {
                 if (e.data && e.data.type === 'CHANGE_PIN_RESULT') {
                     if (!resolved) {
@@ -484,7 +446,7 @@ export class PanzerVaultManager {
                 type: 'CHANGE_PIN',
                 oldPinBuffer: oldBuffer,
                 newPinBuffer: newBuffer
-            }, [oldBuffer, newBuffer] );
+            }, [oldBuffer, newBuffer]);
             oldBytes.fill(0);
             newBytes.fill(0);
         } else {
@@ -492,12 +454,12 @@ export class PanzerVaultManager {
             callback({ success: false, error: 'Service Worker controller non attivo.' });
         }
     }
-    
+
     /**
      * 🧬🛡️ Verifica se il contesto corrente supporta WebAuthn con estensione PRF.
      * Esegue un controllo sicuro senza eccezioni per consentire il fallback al PIN.
      * @returns {Promise<boolean>}
-    */
+     */
     async canUsePrf() {
         try {
             if (typeof window === 'undefined' || !window.PublicKeyCredential || !navigator?.credentials?.get) {
@@ -512,82 +474,82 @@ export class PanzerVaultManager {
                     return caps.prf;
                 }
             }
-        return true;
+            return true;
         } catch (_) {
-        return false;
+            return false;
         }
     }
-    
+
     /**
      * 🔑🧬 Richiede al Service Worker l'eventuale configurazione PRF salvata nel caveau.
      * @returns {Promise<{enabled: boolean, credentialId: ArrayBuffer|Uint8Array|null, salt: ArrayBuffer|Uint8Array|null}>}
      */
-     async _getPrfConfigFromSW() {
-         const sw = navigator.serviceWorker?.controller;
-         if (!sw) {
-             return { enabled: false, credentialId: null, salt: null };
-         }
-         
-         return await new Promise((resolve) => {
-             const timeoutId = setTimeout(() => {
-                 navigator.serviceWorker.removeEventListener('message', onMsg);
-                 resolve({ enabled: false, credentialId: null, salt: null });
-             }, 2500);
-             
-             const onMsg = (event) => {
-                 if (event.origin && event.origin !== window.location.origin) return;
-                 if (event.data?.type === 'PRF_CONFIG_RESULT') {
-                     clearTimeout(timeoutId);
-                     navigator.serviceWorker.removeEventListener('message', onMsg);
-                     resolve({
-                         enabled: Boolean(event.data.enabled),
-                         credentialId: event.data.credentialId || null,
-                         salt: event.data.salt || null
-                     });
-                 }
-             };
-        navigator.serviceWorker.addEventListener('message', onMsg);
-        sw.postMessage({ type: 'GET_PRF_CONFIG' });
-         });
+    async _getPrfConfigFromSW() {
+        const sw = navigator.serviceWorker?.controller;
+        if (!sw) {
+            return { enabled: false, credentialId: null, salt: null };
+        }
+
+        return await new Promise((resolve) => {
+            const timeoutId = setTimeout(() => {
+                navigator.serviceWorker.removeEventListener('message', onMsg);
+                resolve({ enabled: false, credentialId: null, salt: null });
+            }, 2500);
+
+            const onMsg = (event) => {
+                if (event.origin && event.origin !== window.location.origin) return;
+                if (event.data?.type === 'PRF_CONFIG_RESULT') {
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', onMsg);
+                    resolve({
+                        enabled: Boolean(event.data.enabled),
+                        credentialId: event.data.credentialId || null,
+                        salt: event.data.salt || null
+                    });
+                }
+            };
+            navigator.serviceWorker.addEventListener('message', onMsg);
+            sw.postMessage({ type: 'GET_PRF_CONFIG' });
+        });
     }
-     
-     /**
-      * 📥🧬 Invia al SW il buffer PRF via postMessage con transfer list e attende l'esito.
-      * Azzera il buffer locale in caso di mancata trasferibilità o fallimento.
-      * @param {ArrayBuffer} prfBuffer
-      * @returns {Promise<{success: boolean, fallbackToPin: boolean, error?: string}>}
+
+    /**
+     * 📥🧬 Invia al SW il buffer PRF via postMessage con transfer list e attende l'esito.
+     * Azzera il buffer locale in caso di mancata trasferibilità o fallimento.
+     * @param {ArrayBuffer} prfBuffer
+     * @returns {Promise<{success: boolean, fallbackToPin: boolean, error?: string}>}
      */
-     async _sendPrfUnlockToSW(prfBuffer) {
-         const sw = navigator.serviceWorker?.controller;
-         if (!sw || !(prfBuffer instanceof ArrayBuffer)) {
-             try { if (prfBuffer instanceof ArrayBuffer) new Uint8Array(prfBuffer).fill(0); } catch (_) {}
-             return { success: false, fallbackToPin: true, error: "SW non disponibile" };
-         }
-         
-         return await new Promise((resolve) => {
-             const timeoutId = setTimeout(() => {
-                 navigator.serviceWorker.removeEventListener('message', onMsg);
-                 resolve({ success: false, fallbackToPin: true, error: "Timeout sblocco PRF" });
-             }, 5000);
-             
-             const onMsg = (event) => {
-                 if (event.origin && event.origin !== window.location.origin) return;
-                 if (event.data?.type === 'PRF_UNLOCK_RESULT') {
-                     clearTimeout(timeoutId);
-                     navigator.serviceWorker.removeEventListener('message', onMsg);
-                     resolve({
-                         success: Boolean(event.data.success),
-                         fallbackToPin: event.data.fallbackToPin !== false,
-                         error: event.data.error || null
-                     });
-                 }
-             };
-             
-             navigator.serviceWorker.addEventListener('message', onMsg);
-             sw.postMessage({ type: 'UNLOCK_PRF', prfBuffer }, [prfBuffer]);
-         });
-     }
-     
+    async _sendPrfUnlockToSW(prfBuffer) {
+        const sw = navigator.serviceWorker?.controller;
+        if (!sw || !(prfBuffer instanceof ArrayBuffer)) {
+            try { if (prfBuffer instanceof ArrayBuffer) new Uint8Array(prfBuffer).fill(0); } catch (_) {}
+            return { success: false, fallbackToPin: true, error: "SW non disponibile" };
+        }
+
+        return await new Promise((resolve) => {
+            const timeoutId = setTimeout(() => {
+                navigator.serviceWorker.removeEventListener('message', onMsg);
+                resolve({ success: false, fallbackToPin: true, error: "Timeout sblocco PRF" });
+            }, 5000);
+
+            const onMsg = (event) => {
+                if (event.origin && event.origin !== window.location.origin) return;
+                if (event.data?.type === 'PRF_UNLOCK_RESULT') {
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', onMsg);
+                    resolve({
+                        success: Boolean(event.data.success),
+                        fallbackToPin: event.data.fallbackToPin !== false,
+                        error: event.data.error || null
+                    });
+                }
+            };
+
+            navigator.serviceWorker.addEventListener('message', onMsg);
+            sw.postMessage({ type: 'UNLOCK_PRF', prfBuffer }, [prfBuffer]);
+        });
+    }
+
     /**
      * 🔓🧬🛡️ Tenta lo sblocco del caveau tramite WebAuthn PRF e, in caso di assenza
      * di supporto, annullamento o esito negativo, ripiega automaticamente sul PIN.
@@ -866,13 +828,7 @@ export class PanzerVaultManager {
         clearTimeout(this._backgroundTimer);
         this._backgroundTimer = null;
         this._hiddenAt = null;
-        if (this._boundVisibilityChange) {
-            document.removeEventListener('visibilitychange', this._boundVisibilityChange);
-        }
-        if (this._boundPageHide) {
-            window.removeEventListener('pagehide', this._boundPageHide);
-        }
-        
+
         if (this.inactivityTimer) {
             clearTimeout(this.inactivityTimer);
             this.inactivityTimer = null;
