@@ -1068,7 +1068,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
             // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
-            handleForegroundVaultResume();
+            if (document.visibilityState === 'visible') {
+                handleForegroundVaultResume();
+            }
         }
     });
 
@@ -1316,7 +1318,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
     };
     
-    // 🔎 Controllo iniziale dello stato del Caveau all'avvio
+    /**
+     * 🔎🛡️ Controllo iniziale dello stato del Caveau all'avvio.
+     * Distingue un ricaricamento (`reload`) da una riapertura dopo chiusura scheda/PWA
+     * per evitare chiusure indebite di sessione durante il refresh.
+     */
     let vaultCheckRunning = false;
     const initVaultCheck = () => {
         if (vaultCheckRunning || !sdk || !sdk.vaultManager || typeof sdk.vaultManager.checkStatus !== 'function') {
@@ -1327,15 +1333,22 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         // 🆔 Genera un ID univoco per questo caricamento in RAM (su Chrome mobile il ripristino scheda non riallinea lo stato volatile)
         const currentBootId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         let isFreshReopenAfterClose = false;
+        let isPageReload = false;
 
         try {
+            // 🔄 Rileva se il caricamento corrente deriva da un refresh esplicito della pagina
+            const navEntries = typeof window.performance?.getEntriesByType === 'function'
+                ? window.performance.getEntriesByType('navigation')
+                : [];
+            isPageReload = Array.isArray(navEntries) && navEntries[0]?.type === 'reload';
+
             // 📌 Legge l'ultimo bootId noto per questa scheda/sessione
             const prevBootId = sessionStorage.getItem('panzer_boot_id_v1');
             const prevAliveAt = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0');
             const now = Date.now();
 
-            // 🔄 Se non c'è bootId oppure l'ultimo battito vitale è fermo da > 4s (scheda chiusa/sospesa e riaperta), trattala come riapertura dopo chiusura
-            if (!prevBootId || !prevAliveAt || (now - prevAliveAt) > 4000) {
+            // 🛑 Sul refresh non trattiamo mai il caricamento come riapertura dopo chiusura
+            if (!isPageReload && (!prevBootId || !prevAliveAt || (now - prevAliveAt) > 4000)) {
                 isFreshReopenAfterClose = true;
             }
 
@@ -1343,8 +1356,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             sessionStorage.setItem('panzer_boot_id_v1', currentBootId);
             sessionStorage.setItem('panzer_last_alive_v1', String(now));
         } catch (_) {
-            // 🛡️ In caso di restrizioni storage su mobile, considera comunque prudente verificare il blocco se necessario
-            isFreshReopenAfterClose = true;
+            // 🛡️ In caso di restrizioni storage su mobile, evita blocchi spurii se si tratta di un refresh
+            isFreshReopenAfterClose = !isPageReload;
         }
 
         // 💓 Aggiorna periodicamente il battito vitale finché la scheda è aperta (così sul refresh rapido resta < 4s)

@@ -84,8 +84,12 @@ export class PanzerVaultManager {
         this._backgroundTimer = null;
         this.sdk = options.sdk || null;
         this._hiddenAt = null;
+        
+        // 🔒 Flag attivo solo quando la sessione viene chiusa mentre la scheda è nascosta
         this._lockedWhileHidden = false;
+        // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
+
         
 
         /** @private @type {number} Timestamp dell'ultima attività utente */
@@ -213,23 +217,31 @@ export class PanzerVaultManager {
             this.sdk.onVaultLocked('background_timeout');
         }
     }
-    handleVisibilityResume() {
-        if (this._lockedWhileHidden) {
-            const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
-            this._lockedWhileHidden = false;
-            this._pendingReopenLog = null;
-            this.lockSession();
-            if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
-                this.sdk.onLogMessage('warn', logMsg);
-            }
-            if (typeof this.onPromptPinCallback === 'function') {
-                this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
-            }
-            return true;
-        }
-        return false;
-    }
     
+    /**
+     * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta.
+     * @returns {boolean} True se era stata chiusa mentre era nascosta.
+     */
+    handleVisibilityResume() {
+        // 🛑 Se non c'era chiusura a scheda nascosta (es. normale refresh), non tocca nulla
+        if (!this._lockedWhileHidden) {
+            return false;
+        }
+        const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+        this._lockedWhileHidden = false;
+        this._pendingReopenLog = null;
+
+        // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
+        this.lockSession();
+
+        if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+            this.sdk.onLogMessage('warn', logMsg);
+        }
+        if (typeof this.onPromptPinCallback === 'function') {
+            this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+        }
+        return true;
+    }
     
     /**
      * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
