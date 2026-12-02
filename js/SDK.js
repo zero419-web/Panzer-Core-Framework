@@ -126,7 +126,7 @@ export class PanzerVaultManager {
         });
         this.resetInactivityTimer();
 
-        // 👀 Gestisce uscita in background (timer 1 minuto) e rientro in primo piano
+        // 👀 Gestisce uscita in background (timer 1 minuto) e rientro in primo piano (desktop + mobile)
         document.addEventListener('visibilitychange', () => {
             // 🔑 Durante il cambio PIN non scatta il blocco automatico per cambio visibilità
             if (this._isChangingPin) return;
@@ -143,9 +143,16 @@ export class PanzerVaultManager {
                 clearTimeout(this._backgroundTimer);
                 this._backgroundTimer = null;
 
-                // ⏱️ Se la pagina era già rimasta in background per almeno 1 minuto, blocca subito il caveau
+                // ⏱️ Calcola quanto tempo la pagina è rimasta nascosta (copre sia cambio scheda che Chrome in background su mobile)
                 const elapsedHidden = this._hiddenAt ? (Date.now() - this._hiddenAt) : 0;
                 this._hiddenAt = null;
+
+                // 🔒 Se era già stata bloccata mentre era nascosta (es. timer scattato in background), non rilancia il timer
+                if (this._lockedWhileHidden) {
+                    return;
+                }
+
+                // ⏱️ Se il tempo in background ha raggiunto o superato il limite, attiva subito la chiusura in background
                 if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
                     this._lockForBackground();
                     return;
@@ -219,7 +226,31 @@ export class PanzerVaultManager {
     }
     
     /**
+     * 🔒📱💻 Blocca il caveau quando l'app resta in background (cambio scheda o browser in background).
+     * Accoda il log da mostrare alla riapertura e azzera la chiave di sessione nel Service Worker.
+     * @private
+     */
+    async _lockForBackground() {
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+        this._hiddenAt = null;
+
+        if (this._isChangingPin) return;
+
+        // 📝 Accoda il log per la riapertura e marca che la sessione è stata chiusa a scheda nascosta
+        this._lockedWhileHidden = true;
+        this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+
+        // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia
+        await this.lockSession();
+        if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
+            this.sdk.onVaultLocked('background_timeout');
+        }
+    }
+
+    /**
      * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta.
+     * Emette il log accodato, forza il blocco e apre il modale PIN/Passkey.
      * @returns {boolean} True se era stata chiusa mentre era nascosta.
      */
     handleVisibilityResume() {

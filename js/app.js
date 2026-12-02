@@ -1059,7 +1059,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
     window.addEventListener('pagehide', () => { closeSandbox(); });
-
+    
     /**
      * 👁️📡 Listener di visibilità della scheda / PWA.
      * Al ritorno in primo piano verifica se il Caveau era stato chiuso in background
@@ -1068,9 +1068,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
             // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
-            if (document.visibilityState === 'visible') {
-                handleForegroundVaultResume();
-            }
+            handleForegroundVaultResume();
         }
     });
 
@@ -1320,8 +1318,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     
     /**
      * 🔎🛡️ Controllo iniziale dello stato del Caveau all'avvio.
-     * Distingue un ricaricamento (`reload`) da una riapertura dopo chiusura scheda/PWA
-     * per evitare chiusure indebite di sessione durante il refresh.
+     * Non chiude la sessione né forza il PIN durante un refresh: verifica lo stato
+     * reale del Caveau e apre il modale solo se configurato e bloccato (o in setup iniziale).
      */
     let vaultCheckRunning = false;
     const initVaultCheck = () => {
@@ -1330,108 +1328,41 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
         vaultCheckRunning = true;
 
-        // 🆔 Genera un ID univoco per questo caricamento in RAM (su Chrome mobile il ripristino scheda non riallinea lo stato volatile)
-        const currentBootId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        let isFreshReopenAfterClose = false;
-        let isPageReload = false;
-
         try {
-            // 🔄 Rileva se il caricamento corrente deriva da un refresh esplicito della pagina
-            const navEntries = typeof window.performance?.getEntriesByType === 'function'
-                ? window.performance.getEntriesByType('navigation')
-                : [];
-            isPageReload = Array.isArray(navEntries) && navEntries[0]?.type === 'reload';
-
-            // 📌 Legge l'ultimo bootId noto per questa scheda/sessione
-            const prevBootId = sessionStorage.getItem('panzer_boot_id_v1');
-            const prevAliveAt = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0');
-            const now = Date.now();
-
-            // 🛑 Sul refresh non trattiamo mai il caricamento come riapertura dopo chiusura
-            if (!isPageReload && (!prevBootId || !prevAliveAt || (now - prevAliveAt) > 4000)) {
-                isFreshReopenAfterClose = true;
-            }
-
-            // ✍️ Aggiorna subito il bootId e il battito vitale della sessione corrente
-            sessionStorage.setItem('panzer_boot_id_v1', currentBootId);
-            sessionStorage.setItem('panzer_last_alive_v1', String(now));
-        } catch (_) {
-            // 🛡️ In caso di restrizioni storage su mobile, evita blocchi spurii se si tratta di un refresh
-            isFreshReopenAfterClose = !isPageReload;
-        }
-
-        // 💓 Aggiorna periodicamente il battito vitale finché la scheda è aperta (così sul refresh rapido resta < 4s)
-        const heartbeatTimer = setInterval(() => {
-            try {
-                if (document.visibilityState === 'visible') {
-                    sessionStorage.setItem('panzer_last_alive_v1', String(Date.now()));
-                }
-            } catch (_) {}
-        }, 1500);
-
-        const runStatusCheck = () => {
-            try {
-                sdk.vaultManager.checkStatus((status) => {
-                    vaultCheckRunning = false;
-                    logToTerminal('vault', `🛡️ Stato Caveau all'avvio -> Configurato: ${status.configured}, Sbloccato: ${status.unlocked}`);
-
-                    let everSynced = false;
-                    try {
-                        everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
-                    } catch (_) {
-                        everSynced = false;
-                    }
-
-                    // 🔒 Se era stata chiusa la scheda/PWA e il caveau è configurato, forza il blocco e mostra PIN / Passkey
-                    if (isFreshReopenAfterClose && status.configured) {
-                        logToTerminal('warn', '🔒 Scheda/PWA chiusa e riaperta: sessione bloccata, richiesta PIN o Passkey.');
-                        if (typeof closeViewer === 'function') {
-                            try { closeViewer(); } catch (_) {}
-                        }
-                        showPinModal('unlock', '🔒🔑 Scheda o PWA riaperta. Inserisci il PIN o usa Passkey:');
-                        return;
-                    }
-
-                    // SE IL CAVEAU È CONFIGURATO MA NON SBLOCCATO
-                    if (status.configured && !status.unlocked) {
-                        logToTerminal('warn', '🔒 Caveau bloccato. Richiesta sblocco PIN.');
-                        showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
-                    }
-                    // SE NON È CONFIGURATO
-                    else if (!status.configured) {
-                        if (everSynced) {
-                            showPinModal('unlock', '🔒 Caveau protetto. Inserisci il PIN per sbloccare:');
-                        } else {
-                            showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
-                        }
-                    }
-                    // SE È GIÀ SBLOCCATO MA NON HA MAI FATTO IL SYNC
-                    else if (status.unlocked && !everSynced) {
-                        logToTerminal('warn', '⚠️ Caveau sbloccato, ma stiva non sincronizzata.');
-                    }
-                    else {
-                        logToTerminal('success', '🟢 Caveau sbloccato e stiva pronta.');
-                    }
-                });
-            } catch (_) {
+            sdk.vaultManager.checkStatus((status) => {
                 vaultCheckRunning = false;
-                clearInterval(heartbeatTimer);
-            }
-        };
+                logToTerminal('vault', `🛡️ Stato Caveau all'avvio -> Configurato: ${status.configured}, Sbloccato: ${status.unlocked}`);
 
-        // 🧹 Se è una riapertura dopo chiusura scheda/PWA, blocca prima la sessione con flag attivo per evitare gare con il manifest delle risorse.
-        if (isFreshReopenAfterClose && typeof sdk.vaultManager.lockSession === 'function') {
-            vaultLockingInProgress = true;
-            Promise.resolve()
-                .then(() => sdk.vaultManager.lockSession())
-                .catch(() => {})
-                .finally(() => {
-                    // 🟢 Blocco completato.
-                    vaultLockingInProgress = false;
-                    runStatusCheck();
-                });
-        } else {
-            runStatusCheck();
+                let everSynced = false;
+                try {
+                    everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
+                } catch (_) {
+                    everSynced = false;
+                }
+
+                // 🔒 SE IL CAVEAU È CONFIGURATO MA NON SBLOCCATO
+                if (status.configured && !status.unlocked) {
+                    logToTerminal('warn', '🔒 Caveau bloccato. Richiesta sblocco PIN.');
+                    showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
+                }
+                // 🆕 SE NON È CONFIGURATO
+                else if (!status.configured) {
+                    if (everSynced) {
+                        showPinModal('unlock', '🔒 Caveau protetto. Inserisci il PIN per sbloccare:');
+                    } else {
+                        showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
+                    }
+                }
+                // ⚠️ SE È GIÀ SBLOCCATO MA NON HA MAI FATTO IL SYNC
+                else if (status.unlocked && !everSynced) {
+                    logToTerminal('warn', '⚠️ Caveau sbloccato, ma stiva non sincronizzata.');
+                }
+                else {
+                    logToTerminal('success', '🟢 Caveau sbloccato e stiva pronta.');
+                }
+            });
+        } catch (_) {
+            vaultCheckRunning = false;
         }
     };
 
