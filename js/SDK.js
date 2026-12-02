@@ -1525,35 +1525,40 @@ export class PanzerSDK {
             return;
         }
 
+        // ⏱️ Controlla prima la finestra di 60 minuti così non avvia timer/listener inutili se già verificato
+        const savedPoint = localStorage.getItem('pwa_check_point');
+        const now = Date.now();
+
+        if (savedPoint !== null) {
+            const diffMinutes = (now - parseInt(savedPoint, 10)) / (1000 * 60);
+            if (diffMinutes > 60) return;
+        } else {
+            try {
+                localStorage.setItem('pwa_check_point', String(now));
+            } catch (e) {}
+        }
+
         const pwaEventRace = new Promise((resolve) => {
             const timer = setTimeout(() => {
                 if (this._boundBeforeInstallPrompt) {
                     window.removeEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+                    this._boundBeforeInstallPrompt = null;
                 }
                 resolve(false);
             }, timeoutMs);
 
             this._boundBeforeInstallPrompt = (e) => {
                 clearTimeout(timer);
-                window.removeEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+                if (this._boundBeforeInstallPrompt) {
+                    window.removeEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+                    this._boundBeforeInstallPrompt = null;
+                }
                 e.preventDefault();
                 window.deferredPrompt = e;
                 resolve(true);
             };
             window.addEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
         });
-
-        const savedPoint = localStorage.getItem('pwa_check_point');
-        const now = Date.now();
-
-        if (savedPoint !== null) {
-            const diffMinutes = (now - parseInt(savedPoint)) / (1000 * 60);
-            if (diffMinutes > 60) return;
-        } else {
-            try {
-                localStorage.setItem('pwa_check_point', now);
-            } catch (e) {}
-        }
 
         let installEventTriggered = await pwaEventRace;
         const PWAisInstall = localStorage.getItem('pwa_app_Isinstall');
@@ -1562,7 +1567,11 @@ export class PanzerSDK {
             if (!PWAisInstall) {
                 if (!window.matchMedia('(display-mode: standalone)').matches) {
                     this.onLogMessage('warn', "🛡️ SDK: ✅🕵️ Rilevata modalità Incognito / Sandbox su Chromium.");
-                    setTimeout(() => {
+                    // ⏳ Fallback di 3s prima di attivare il blocker.
+                    if (this._incognitoBlockerTimer) {
+                        clearTimeout(this._incognitoBlockerTimer);
+                    }
+                    this._incognitoBlockerTimer = setTimeout(() => {
                         this._showIncognitoBlocker();
                     }, 3000);
                 }
@@ -1581,4 +1590,5 @@ export class PanzerSDK {
     _showIncognitoBlocker() {
         this._renderModalBlocker(this.incognitoBlocker);
     }
+
 }

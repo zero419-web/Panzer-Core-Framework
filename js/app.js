@@ -360,6 +360,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                         if (res && res.success) {
                             logToTerminal('success', '🔓✅ Caveau creato e sbloccato correttamente.');
+                            // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
+flushPendingManifestLoad();
 
                             const canPrf = sdk.vaultManager && typeof sdk.vaultManager.canUsePrf === 'function'
                                 ? await sdk.vaultManager.canUsePrf()
@@ -531,6 +533,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (res && res.success) {
                         closeModalCleanly();
                         logToTerminal('success', '🔓✅ Caveau sbloccato correttamente.');
+                        // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
+flushPendingManifestLoad();
                         resumePendingOpen();
                     } else {
                         if (res && res.wiped) {
@@ -1229,6 +1233,52 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         });
     }
     
+    // 🚦 Flag di coordinamento per evitare richieste premature mentre la riapertura blocca il caveau
+    let vaultLockingInProgress = false;
+    let pendingManifestLoad = false;
+    let runProtectedManifestLoader = null;
+
+    // 📦 Esegue il caricamento di Res-PA-manifest.json solo quando il caveau non è bloccato in fase di riapertura
+    const loadProtectedManifestSafe = (loaderFn) => {
+        if (typeof loaderFn === 'function') {
+            runProtectedManifestLoader = loaderFn;
+        }
+
+        // ⏳ Se il blocco all'avvio è in corso, accoda il caricamento ed evita il 403 iniziale
+        if (vaultLockingInProgress) {
+            pendingManifestLoad = true;
+            return;
+        }
+
+        if (!sdk || !sdk.vaultManager || typeof sdk.vaultManager.checkStatus !== 'function') {
+            if (typeof runProtectedManifestLoader === 'function') {
+                pendingManifestLoad = false;
+                runProtectedManifestLoader();
+            }
+            return;
+        }
+
+        sdk.vaultManager.checkStatus((status) => {
+            if (status && status.configured && !status.unlocked) {
+                // 🔒 Caveau ancora bloccato: rimanda il caricamento a dopo PIN/Passkey
+                pendingManifestLoad = true;
+                return;
+            }
+            pendingManifestLoad = false;
+            if (typeof runProtectedManifestLoader === 'function') {
+                runProtectedManifestLoader();
+            }
+        });
+    };
+
+    // 🔓 Richiama questo helper appena il caveau viene sbloccato con PIN o Passkey
+    const flushPendingManifestLoad = () => {
+        if (pendingManifestLoad && typeof runProtectedManifestLoader === 'function') {
+            pendingManifestLoad = false;
+            runProtectedManifestLoader();
+        }
+    };
+    
     // 🔎 Controllo iniziale dello stato del Caveau all'avvio
     let vaultCheckRunning = false;
     const initVaultCheck = () => {
@@ -1319,12 +1369,17 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
         };
 
-        // 🧹 Se è una riapertura dopo chiusura scheda/PWA, azzera prima la sessione nel SDK/SW
+        // 🧹 Se è una riapertura dopo chiusura scheda/PWA, blocca prima la sessione con flag attivo per evitare gare con il manifest delle risorse.
         if (isFreshReopenAfterClose && typeof sdk.vaultManager.lockSession === 'function') {
+            vaultLockingInProgress = true;
             Promise.resolve()
                 .then(() => sdk.vaultManager.lockSession())
                 .catch(() => {})
-                .finally(() => runStatusCheck());
+                .finally(() => {
+                    // 🟢 Blocco completato.
+                    vaultLockingInProgress = false;
+                    runStatusCheck();
+                });
         } else {
             runStatusCheck();
         }
@@ -1483,33 +1538,39 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         logToTerminal('vault', `🔎🗄️ Ispezione stiva aggiornata: ${filteredAssets.length} risorse visualizzate via DocumentFragment.`);
     };
 
-    try {
-        logToTerminal('info', `📥📜🛒 Recupero file [ ${getDefined_Manifest_Assets} ] ...`);
-        const res = await fetch(getDefined_Manifest_Assets);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // 📦 Carica il manifesto protetto solo quando il caveau non è bloccato in fase di riapertura
+    loadProtectedManifestSafe(() => {
+        // 🔄 Esegue una funzione asincrona interna per mantenere intatto l'await sul fetch del manifesto
+        (async () => {
+            try {
+                logToTerminal('info', `📥📜🛒 Recupero file [ ${getDefined_Manifest_Assets} ] ...`);
+                const res = await fetch(getDefined_Manifest_Assets);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-        const deepFreeze = (obj) => {
-            Object.getOwnPropertyNames(obj).forEach(name => {
-                const prop = obj[name];
-                if (prop && typeof prop === 'object') deepFreeze(prop);
-            });
-            return Object.freeze(obj);
-        };
-        manifestCache = deepFreeze(await res.json());
+                const deepFreeze = (obj) => {
+                    Object.getOwnPropertyNames(obj).forEach(name => {
+                        const prop = obj[name];
+                        if (prop && typeof prop === 'object') deepFreeze(prop);
+                    });
+                    return Object.freeze(obj);
+                };
+                manifestCache = deepFreeze(await res.json());
 
-        logToTerminal('success', `✅📜🛒 Manifesto caricato: ${manifestCache.ente} (v${manifestCache.version})`);
-        
-        totalCombinedCount = new Set([...getDefinedCoreAssets(), ...manifestCache.assets.map(a => a.url)]).size;
-        const includeCore = toggleCoreAssets ? toggleCoreAssets.checked : true;
-        const grandTotal = includeCore ? totalCombinedCount : (manifestCache?.assets?.length || 0);
-        metricTotal.textContent = grandTotal;
-        setStatusBadge('⚡🪫 Inattivo', 'badge-init');
-        renderStorageTable();
+                logToTerminal('success', `✅📜🛒 Manifesto caricato: ${manifestCache.ente} (v${manifestCache.version})`);
 
-    } catch (err) {
-        logToTerminal('error', `❌ Errore caricamento, 📜🛒 ${getDefined_Manifest_Assets} : ${err.message}`);
-        setStatusBadge('🚨📜🛒 Errore Manifesto', 'badge-error');
-    }
+                totalCombinedCount = new Set([...getDefinedCoreAssets(), ...manifestCache.assets.map(a => a.url)]).size;
+                const includeCore = toggleCoreAssets ? toggleCoreAssets.checked : true;
+                const grandTotal = includeCore ? totalCombinedCount : (manifestCache?.assets?.length || 0);
+                metricTotal.textContent = grandTotal;
+                setStatusBadge('⚡🪫 Inattivo', 'badge-init');
+                renderStorageTable();
+
+            } catch (err) {
+                logToTerminal('error', `❌ Errore caricamento, 📜🛒 ${getDefined_Manifest_Assets} : ${err.message}`);
+                setStatusBadge('🚨📜🛒 Errore Manifesto', 'badge-error');
+            }
+        })();
+    });
 
     btnSync.addEventListener('click', () => {
         if (syncDebounceTimer) {
