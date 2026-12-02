@@ -2619,18 +2619,36 @@ self.addEventListener('fetch', (event) => {
     // Isola lo scope della richiesta, valida metodo/schema telematico ed esegue il check di Same-Origin.
 	const url = new URL(event.request.url);
 	const cleanPath = normalize(url.pathname);
-    try {
-        // 🪨️ HARDENING: Schema ( http/https ), Metodi ( GET/HEAD/POST ) ed Origine Stretta
-		const currentScheme = url.protocol.toLowerCase();
-		const currentMethod = event.request.method.toUpperCase();
-		const allowedSchemes = CONFIG.ALLOWED_SCHEMES.map(s => s.toLowerCase());
-		const allowedMethods = CONFIG.ALLOWED_METHODS.map(m => m.toUpperCase());
-		if ( !allowedSchemes.includes(currentScheme) ||
-			 !allowedMethods.includes(currentMethod) ||
-			 url.origin !== self.location.origin
-		   ) {
-			return; // ⏩ Delegato direttamente al browser
-		}
+        try {
+            // 🪨️ HARDENING: Schema ( http/https ), Metodi ( GET/HEAD/POST ) ed Origine Stretta
+            const currentScheme = url.protocol.toLowerCase();
+            const currentMethod = event.request.method.toUpperCase();
+            const allowedSchemes = CONFIG.ALLOWED_SCHEMES.map(s => s.toLowerCase());
+            const allowedMethods = CONFIG.ALLOWED_METHODS.map(m => m.toUpperCase());
+            if ( !allowedSchemes.includes(currentScheme) ||
+             !allowedMethods.includes(currentMethod) ||
+             url.origin !== self.location.origin
+             ) {
+                 return; // ⏩ Delegato direttamente al browser
+        }
+
+        // 🛑 Intercetta il segnale di chiusura scheda/PWA inviato in keepalive (funziona anche offline)
+        if (url.pathname.endsWith('__panzer_close_vault__') && currentMethod === 'POST') {
+            event.respondWith((async () => {
+                // 🧹 Azzera la chiave di cifratura volatile in RAM e forza un nuovo controllo caveau
+                encryptionKey = null;
+                lastVaultCheck = 0;
+
+                // 🗄️ Svuota la chiave di sessione persistita per impedire il riutilizzo dopo la chiusura
+                try {
+                    await sessionKeyStore.clear();
+                } catch (_) {}
+
+                // ✅ Risponde in locale con 204 No Content senza toccare la rete
+                return new Response(null, { status: 204 });
+            })());
+            return;
+        }
     } catch (e) {
         return; // 🛑 Blocco difensivo in caso di URL telematico corrotto o non parsabile
     }
