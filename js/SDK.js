@@ -50,7 +50,7 @@
  */
  
 /**
- * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER --> v1.2.0
+ * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER ( v1.2.1 )
  * Gestisce la sicurezza di livello government-grade della stiva:
  * - Timer di inattività dell'interfaccia (default 10 min, configurabile 1-10 min) con blocco del caveau.
  * - La durata della chiave di sessione è decisa solo dal Service Worker (fissa, non rinnovabile).
@@ -85,13 +85,20 @@ export class PanzerVaultManager {
         this.sdk = options.sdk || null;
         this._hiddenAt = null;
 
-        // 🔒 Flag attivo solo quando la sessione viene chiusa mentre la scheda è nascosta
+        // 🔒 Flag attivo quando la sessione viene chiusa/bloccata in background o su riapertura
         this._lockedWhileHidden = false;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
 
+        // 🗂️ Chiavi persistenti leggere (solo timestamp e flag di stato, mai chiavi o dati sensibili)
+        this._storageKeys = {
+            hiddenAt: 'panzer_hidden_at_v1',
+            lockedState: 'panzer_vault_locked_v1',
+            lastActivity: 'panzer_last_activity_v1'
+        };
+
         /** @private @type {number} Timestamp dell'ultima attività utente */
-        this._lastActivity = Date.now();
+        this._lastActivity = this._readStoredActivity() || Date.now();
 
         /** @private @type {Function|undefined} */
         this.onLockCallback = onLockCallback;
@@ -105,12 +112,70 @@ export class PanzerVaultManager {
         this._initListeners();
     }
 
+    /** @private */
+    _readStoredActivity() {
+        try {
+            const raw = localStorage.getItem(this._storageKeys.lastActivity);
+            const num = Number(raw);
+            return Number.isFinite(num) && num > 0 ? num : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** @private */
+    _writeStoredActivity(ts) {
+        try {
+            localStorage.setItem(this._storageKeys.lastActivity, String(ts));
+        } catch (_) {}
+    }
+
+    /** @private */
+    _readHiddenAt() {
+        try {
+            const raw = localStorage.getItem(this._storageKeys.hiddenAt);
+            const num = Number(raw);
+            return Number.isFinite(num) && num > 0 ? num : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** @private */
+    _writeHiddenAt(ts) {
+        try {
+            if (ts && Number.isFinite(ts)) {
+                localStorage.setItem(this._storageKeys.hiddenAt, String(ts));
+            } else {
+                localStorage.removeItem(this._storageKeys.hiddenAt);
+            }
+        } catch (_) {}
+    }
+
+    /** @private */
+    _setPersistedLockFlag(locked) {
+        try {
+            if (locked) {
+                localStorage.setItem(this._storageKeys.lockedState, '1');
+            } else {
+                localStorage.removeItem(this._storageKeys.lockedState);
+            }
+        } catch (_) {}
+    }
+
+    /** @private */
+    _hasPersistedLockFlag() {
+        try {
+            return localStorage.getItem(this._storageKeys.lockedState) === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
     /**
      * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente,
-     * la permanenza in background (1 minuto) e i messaggi del Service Worker.
-     * Il refresh della pagina mantiene attiva la sessione; il rientro in primo piano
-     * blocca il caveau se è scaduto il timer di background (1 min) oppure se l'inattività
-     * ha già superato il limite.
+     * la permanenza in background (1 minuto, anche con timer congelati su mobile)
+     * e i messaggi del Service Worker.
      * @private
      */
     _initListeners() {
@@ -119,20 +184,36 @@ export class PanzerVaultManager {
             sessionStorage.setItem('panzer_tab_session_v1', '1');
         } catch (_) {}
 
+        // 🔎 Se era stato impostato un blocco persistente prima di chiudere/ricaricare la scheda,
+        // verifica subito all'avvio se il tempo in background era già scaduto
+        const persistedHiddenAt = this._readHiddenAt();
+        if (persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) {
+            this._lockedWhileHidden = true;
+            this._setPersistedLockFlag(true);
+            this._writeHiddenAt(null);
+            queueMicrotask(() => this._lockForBackground());
+        } else if (this._hasPersistedLockFlag()) {
+            this._lockedWhileHidden = true;
+        }
+
         // 🖱️ Resetta il timer di inattività su interazioni dirette dell'utente
         ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(evt => {
             window.addEventListener(evt, () => this.resetInactivityTimer(), { passive: true });
         });
         this.resetInactivityTimer();
 
-        // 👀 Gestisce uscita in background (timer 1 minuto) e rientro in primo piano (desktop + mobile)
+        // 👀 Gestisce uscita in background (timer 1 minuto + timestamp persistente per Chrome mobile)
+        // e rientro in primo piano (desktop + mobile)
         document.addEventListener('visibilitychange', () => {
             // 🔑 Durante il cambio PIN non scatta il blocco automatico per cambio visibilità
             if (this._isChangingPin) return;
 
             if (document.visibilityState === 'hidden') {
-                // ⏳ Registra l'istante di uscita e avvia il conto alla rovescia di 1 minuto in background
-                this._hiddenAt = Date.now();
+                // ⏳ Registra l'istante di uscita (in RAM e localStorage) e avvia il conto alla rovescia di 1 minuto
+                const now = Date.now();
+                this._hiddenAt = now;
+                this._writeHiddenAt(now);
+
                 clearTimeout(this._backgroundTimer);
                 this._backgroundTimer = setTimeout(() => {
                     this._lockForBackground();
@@ -142,12 +223,16 @@ export class PanzerVaultManager {
                 clearTimeout(this._backgroundTimer);
                 this._backgroundTimer = null;
 
-                // ⏱️ Calcola quanto tempo la pagina è rimasta nascosta (copre sia cambio scheda che Chrome in background su mobile)
-                const elapsedHidden = this._hiddenAt ? (Date.now() - this._hiddenAt) : 0;
+                // ⏱️ Calcola quanto tempo la pagina è rimasta nascosta usando prima il timestamp persistente
+                const hiddenStart = this._readHiddenAt() || this._hiddenAt;
+                const elapsedHidden = hiddenStart ? (Date.now() - hiddenStart) : 0;
                 this._hiddenAt = null;
+                this._writeHiddenAt(null);
 
-                // 🔒 Se era già stata bloccata mentre era nascosta (es. timer scattato in background), non rilancia il timer
-                if (this._lockedWhileHidden) {
+                // 🔒 Se era già stata bloccata (in background o su precedente chiusura), forza il rientro di blocco
+                if (this._lockedWhileHidden || this._hasPersistedLockFlag()) {
+                    this._lockedWhileHidden = true;
+                    this.handleVisibilityResume();
                     return;
                 }
 
@@ -158,7 +243,8 @@ export class PanzerVaultManager {
                 }
 
                 // 🛡️ Controlla anche il limite complessivo di inattività al rientro in primo piano
-                if (Date.now() - this._lastActivity >= this.INACTIVITY_LIMIT_MS) {
+                const lastAct = this._readStoredActivity() || this._lastActivity;
+                if (Date.now() - lastAct >= this.INACTIVITY_LIMIT_MS) {
                     this._lockForInactivity();
                 }
             }
@@ -169,6 +255,7 @@ export class PanzerVaultManager {
             navigator.serviceWorker.addEventListener('message', (event) => {
                 if (!event.data) return;
                 if (event.data.type === 'VAULT_LOCKED') {
+                    this._setPersistedLockFlag(true);
                     if (this.onLockCallback) this.onLockCallback();
                 }
             });
@@ -183,6 +270,7 @@ export class PanzerVaultManager {
         const now = Date.now();
         if (this.inactivityTimer && now - this._lastActivity < 1000) return; // throttle 1 s
         this._lastActivity = now;
+        this._writeStoredActivity(now);
         clearTimeout(this.inactivityTimer);
         this.inactivityTimer = setTimeout(() => this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
     }
@@ -196,11 +284,13 @@ export class PanzerVaultManager {
         clearTimeout(this._backgroundTimer);
         this._backgroundTimer = null;
         this._hiddenAt = null;
+        this._writeHiddenAt(null);
 
         if (this._isChangingPin) return;
 
         // 📝 Accoda il log per la riapertura e marca che la sessione è stata chiusa a scheda nascosta
         this._lockedWhileHidden = true;
+        this._setPersistedLockFlag(true);
         this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
 
         // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia
@@ -211,13 +301,13 @@ export class PanzerVaultManager {
     }
 
     /**
-     * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta.
-     * Emette il log accodato, forza il blocco e apre il modale PIN/Passkey.
-     * @returns {boolean} True se era stata chiusa mentre era nascosta.
+     * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
+     * o su riapertura con stato di blocco persistente.
+     * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
      */
     handleVisibilityResume() {
-        // 🛑 Se non c'era chiusura a scheda nascosta (es. normale refresh), non tocca nulla
-        if (!this._lockedWhileHidden) {
+        const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag();
+        if (!wasLocked) {
             return false;
         }
         const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
@@ -241,6 +331,7 @@ export class PanzerVaultManager {
      * @private
      */
     _lockForInactivity() {
+        this._setPersistedLockFlag(true);
         this.lockSession();
         const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
         if (this.onPromptPinCallback) {
@@ -328,6 +419,8 @@ export class PanzerVaultManager {
             sessionStorage.removeItem('panzer_active_session');
             localStorage.removeItem('panzer_has_ever_synced');
             localStorage.removeItem('panzer_vault_synced');
+            this._setPersistedLockFlag(false);
+            this._writeHiddenAt(null);
             try {
                 const keys = await caches.keys();
                 await Promise.all(keys.map(key => caches.delete(key)));
@@ -383,7 +476,12 @@ export class PanzerVaultManager {
                     resolved = true;
                     clearTimeout(timeoutId);
                     navigator.serviceWorker.removeEventListener('message', listener);
-                    if (e.data.success) this.resetInactivityTimer();
+                    if (e.data.success) {
+                        this._lockedWhileHidden = false;
+                        this._setPersistedLockFlag(false);
+                        this._writeHiddenAt(null);
+                        this.resetInactivityTimer();
+                    }
                     callback(e.data);
                 }
             }
@@ -602,6 +700,9 @@ export class PanzerVaultManager {
                             prfOutputCopy = null;
 
                             if (swRes.success) {
+                                this._lockedWhileHidden = false;
+                                this._setPersistedLockFlag(false);
+                                this._writeHiddenAt(null);
                                 this.resetInactivityTimer();
                                 return true;
                             }
