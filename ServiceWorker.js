@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.52+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.53+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -82,8 +82,8 @@ const BASE_PATH = self.location.pathname.replace(/[^\/]+$/, "").replace(/\/+/g, 
 let globalAbortController = new AbortController();
 const CONFIG = {
     ROOT: BASE_PATH,
-        cacheName:      'PA_PANZER_ENGINE_v7.9.52',
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.52',
+        cacheName:      'PA_PANZER_ENGINE_v7.9.53',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.53',
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	MAX_PATH_LENGTH: 400,
     ALLOWED_SCHEMES: [
@@ -1422,9 +1422,20 @@ self.addEventListener('message', (event) => {
         }
 
         if (eventDataSnapshot.type === 'CHECK_VAULT_STATUS') {
-            if (encryptionKey === null) {
-                await getStoredKey();
+            if (encryptionKey !== null) {
+                // ⏳ La sessione è Scaduta? Blocca e bonifica.
+                const activeSession = await sessionKeyStore.get();
+                if (!activeSession) {
+                    encryptionKey = null;
+                    lastVaultCheck = 0;
+                    try {
+                        await sessionKeyStore.clear();
+                    } catch (_) {}
+                }
+            } else {
+                await getStoredKey(); // ripristino dalla sessione se ancora valida...
             }
+            
             const hasKey = encryptionKey !== null;
             let db = null;
             let isConfigured = false;
@@ -1440,9 +1451,13 @@ self.addEventListener('message', (event) => {
             } catch (_) {
                 isConfigured = false;
             } finally {
-                if (db) { try { db.close(); } catch (_) {} }
+                if (db) { 
+                    try { 
+                        db.close();
+                    } catch (_) {}
+                }
             }
-
+            
             event.source?.postMessage({
                 type: 'VAULT_STATUS_RESULT',
                 unlocked: hasKey,
@@ -3523,18 +3538,25 @@ const verifyVaultIntegrity = async () => {
     if (encryptionKey === null) {
         await getStoredKey(); // ripristina sessione se non scaduta !
     }
-    if (encryptionKey !== null) {
-        const activeSession = await sessionKeyStore.get();
-        if (!activeSession) {
-            encryptionKey = null;
-            lastVaultCheck = 0;
-            return false;
-        }
-        if (now - lastVaultCheck < CHECK_INTERVAL) return true;
+    if (encryptionKey === null) {
+        lastVaultCheck = 0;
+        try {
+            await sessionKeyStore.clear();
+        } catch (_) {}
+        return false;
     }
+    const activeSession = await sessionKeyStore.get();
+    if (!activeSession) {
+        encryptionKey = null;
+        lastVaultCheck = 0;
+        try {
+            await sessionKeyStore.clear();
+        } catch (_) {}
+        return false;
+    }
+    if (now - lastVaultCheck < CHECK_INTERVAL) return true;
     // 🛡️ CONTROLLO ADATTIVO ANTI-CONCORRENZA
     if (isCanaryLock) {
-        if (encryptionKey !== null) return true;
         const inizioInseguimento = Date.now();
         const TIMEOUT_GUARDIA_MS = 8000;
         // Ciclo finché il primo thread non finisce e rilascia il lock
@@ -3553,12 +3575,12 @@ const verifyVaultIntegrity = async () => {
     try {
         await deepVaultValidation();
         lastVaultCheck = Date.now();
-        isCanaryLock = false;
         return true;
     } catch (err) {
-        isCanaryLock = false;
         console.warn("🗄🐺️⚠️ SW: Validazione temporaneamente fallita: ", err.message);
         return false;
+    } finally {
+        isCanaryLock = false;
     }
 };
 Object.freeze(verifyVaultIntegrity);
