@@ -229,10 +229,10 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 <h1 align="center">🏗️ PANZER SDK & CORE FRAMEWORK</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.8.3-1f4e79" alt="SDK Badge">
-  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.3.5-2563eb" alt="App Badge">
-  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.2.0-6d28d9" alt="Sandbox Viewer Badge">
-  <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.52+-4f4f00" alt="Core Badge">
+  <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.9.0-1f4e79" alt="SDK Badge">
+  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.4.0-2563eb" alt="App Badge">
+  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.3.0-6d28d9" alt="Sandbox Viewer Badge">
+  <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.53+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/PoC-📱_PWA_x_PA-af0000" alt="PoC Badge">
   <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
 </p>
@@ -256,7 +256,7 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 
 ## 🚀 Obiettivi del Progetto
 
-- 🌀 **Proof of Concept (PoC):** <br> Architettura software sovrana per **Progressive Web App (📲 PWA)** basata sul **⚙️🪖 Core Panzer v7.9.52+**, il client **PanzerSDK v2.3.8.3**, il visore isolato **Sandbox Viewer v1.0.2.0** e la Dashboard **App Controller v2.4.3.5**, progettata in modalità *🔐 Zero-Trust*.
+- 🌀 **Proof of Concept (PoC):** <br> Architettura software sovrana per **Progressive Web App (📲 PWA)** basata sul **⚙️🪖 Core Panzer v7.9.53+**, il client **PanzerSDK v2.3.9.0**, il visore isolato **Sandbox Viewer v1.0.3.0** e la Dashboard **App Controller v2.4.4.0**, progettata in modalità *🔐 Zero-Trust*.
 
 - 🏛️ **Conformità Istituzionale:** <br> Il sistema garantisce **massima resilienza informatica**, continuità operativa *offline-first*, consultazione protetta di atti e documenti della **Pubblica Amministrazione (PA)**, nel pieno rispetto delle linee guida tecniche 📑 **AgID** e del **📜 Codice dell'Amministrazione Digitale (CAD)** per il riuso (*🇪🇺 EUPL v1.2*).
 
@@ -268,11 +268,11 @@ Gestisce i percorsi, i `coreAssets` e le callback di interfaccia:
 
 ## 🛠️ Architettura e Caratteristiche Principali
 
-Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.52+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.8.3` / `app.js` `v2.4.3.5`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.2.0`)** per la visualizzazione protetta in `iframe`.
+Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.53+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.0` / `app.js` `v2.4.4.0`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per la visualizzazione protetta in `iframe`.
 
 <br>
 
-### 🔹 1. Core Engine ( `ServiceWorker.js` - v7.9.52+ )
+### 🔹 1. Core Engine ( `ServiceWorker.js` - v7.9.53+ )
 
 - **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`):** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`100.000 iterazioni PBKDF2, SHA-256`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale).
 
@@ -288,13 +288,13 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🛡️📴 Offline Bunker Mode, Canary Loopback & Emergency Wipe:** <br> Verifica tramite test canarino (`CONFIG.vaultCanaryText`), tolleranza ai fallimenti temporanei e, in caso di violazione confermata o 3 tentativi errati di PIN, attivazione della distruzione totale (*Tabula Rasa ☢️*): azzeramento chiavi in RAM, cancellazione di `Cache Storage` e `indexedDB.deleteDatabase("PWA_Vault")`.
 
-- **🔀📡 Architettura di Instradamento & Security Headers (`injectSecurityHeaders`):** <br> Instradamento compartimentato su `mainCache` (`Bunker` cifrato) e `userCache` (`Magazzino` con TTL e impronta vincolata a contesto/salt), con iniezione automatica delle intestazioni HTTP difensive (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `X-XSS-Protection`).
+- **🔀📡 Architettura di Instradamento & Security Headers (`injectSecurityHeaders`):** <br> Instradamento compartimentato su `mainCache` (`Bunker` cifrato) e `userCache` (`Magazzino` con TTL e impronta vincolata a contesto/salt), con iniezione automatica delle intestazioni HTTP difensivi (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `X-XSS-Protection`).
 
 - **✉️↔️📬 Canale IPC PostMessage Hardened:** <br> Origin guard (`event.origin === self.origin`), lista esplicita dei comandi autorizzati (`INIT_DB`, `LOCK_VAULT`, `SUBMIT_PIN`, `CHANGE_PIN`, `CHECK_VAULT_STATUS`, `GET_PRF_CONFIG`, `UNLOCK_PRF`, `REGISTER_PRF`), `validateAndSanitizeAssetPath` (anti-SSRF e anti-path traversal), limite `MAX_ALLOWED_ASSETS = 500` e `universalScanner` (`MAX_NODES_LIMIT = 999`, profondità max 12).
 
 <br>
 
-### 🔹 2. Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.8.3, `app.js` v2.4.3.5 & `js/sandbox_viewer.js` v1.0.2.0 )
+### 🔹 2. Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.0 & `js/sandbox_viewer.js` v1.0.3.0 )
 
 - **🔏🛡️ PanzerVaultManager & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti con auto-lock della RAM, controllo di sessione per scheda (`panzer_tab_active`), modale grafico unificato (`showPinModal`) per `setup`, `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio o dopo refresh.
 
@@ -304,7 +304,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🐺 Watchdog Anti-Incognito ❌🕵️:** <br> Rilevamento selettivo della navigazione in incognito o sandbox restrittive sui motori Chromium/Blink con timeout adattivo.
 
-- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) "con script letto dal contesto principale e incorporato come data: URL", handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), trasferimento tramite `ArrayBuffer`, rendering rasterizzato delle pagine PDF tramite `pdfjsLib`, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
+- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), trasferimento tramite `ArrayBuffer`, rendering rasterizzato delle pagine PDF tramite `pdfjsLib`, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
 
 - **❄️ Immutabilità & Hardening Client:** <br> Sigillatura delle configurazioni e del manifesto in memoria (`Object.freeze` / `deepFreeze`), sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
 
@@ -371,7 +371,15 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.52+ )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.53+ )</strong></summary>
+
+<br>
+
+### 🪖 NOVITÀ v7.9.53+ (`🛡️🔏 Allineamento Stato Blocco Caveau & Rilevamento Blocco Post-Reset`)
+
+- 🔓🛡️ **Allineamento Stato Blocco Caveau in `verifyVaultIntegrity` (`ServiceWorker.js`):** <br> Aggiornata la verifica di integrità del caveau affinché rilevi in modo coerente sia l'assenza della chiave (`!encryptionKey`) sia la presenza di un marker esplicito di blocco (`vaultLocked` / stato bloccato), evitando che una sessione bloccata o invalidata risulti erroneamente sbloccata durante il controllo di integrità.
+
+- 🧹🔐 **Pulizia Stato Blocco su Reset / Wipe & Riapertura Caveau:** <br> Allineato l'azzeramento del flag di blocco (`vaultLocked = false`) e delle chiavi in memoria durante il reset/purga o la riapertura del caveau, impedendo stati residui incoerenti tra `ServiceWorker.js` e il client SDK/App.
 
 <br>
 
@@ -523,7 +531,23 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.8.3 ), SANDBOX VIEWER ( v1.0.2.0 ) & DASHBOARD APP ( v2.4.3.5 )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.0 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.4.0 )</strong></summary>
+
+<br>
+
+### 📣 NOVITÀ APP v2.4.4.0, SANDBOX VIEWER v1.0.3.0 & SDK v2.3.9.0 (`🔒🛡️ Blocco Immediate/Post-Wipe, Hardening Visore & Sincronizzazione Sessione`)
+
+- 🔒👁️ **SANDBOX VIEWER v1.0.3.0 (`🛡️ Bonifica Risorse & Isolamento Eventi`):**
+  - 🧹 **Bonifica Completa Risorse e Buffer alla Chiusura (`PANZER_CLEAR_VIEWER`):** Rafforzata la pulizia dei contenitori DOM e il rilascio/azzeramento dei riferimenti binari (`Uint8Array.fill(0)`) prima di svuotare la vista del visore.
+  - 🔒 **Controllo Rigoroso Origine e Nonce:** Mantenuta la verifica stringente su `event.source === window.parent`, `event.origin` e `nonce` di sessione su ogni messaggio (`PANZER_RENDER_VIEWER`, `PANZER_CLEAR_VIEWER`), con segnalazione esplicita di errore (`PANZER_VIEWER_ERR`) in caso di payload non valido.
+
+- 🪳 **APP v2.4.4.0 (`🔒🛡️ Sincronizzazione Stato Caveau, Sblocco & Watchdog`):**
+  - 🔐 **Gestione Allineata dello Stato Caveau / Blocco:** Aggiornato il coordinamento tra stato del caveau, apertura del modale PIN/Passkey e ciclo di vita della sessione all'avvio e al cambio stato del Service Worker (`controllerchange` / `pageshow`), evitando aperture duplicate o stalli quando il caveau risulta bloccato.
+  - 🐺 **Allineamento Watchdog Stiva & Risincronizzazione:** Perfezionata la reazione della Dashboard ai controlli di integrità su `PWA_Vault` e `Cache Storage`, mantenendo coerenti i badge di stato, i log e i flussi di ripristino/risincronizzazione.
+
+- 🔑🧬 **SDK v2.3.9.0 (`🛡️ Hardening Bridge IPC, Sessione & Fallback PRF`):**
+  - 🔄 **Allineamento Comandi IPC e Stato Caveau:** Aggiornato il bridge di `PanzerVaultManager` per gestire con maggiore precisione gli esiti di `CHECK_VAULT_STATUS`, `SUBMIT_PIN`, `CHANGE_PIN`, `LOCK_VAULT`, `UNLOCK_PRF` e `REGISTER_PRF` senza lasciare stati pendenti o chiavi/buffer non bonificati in caso di errore o annullamento.
+  - 🧹 **Bonifica Buffer Sensibili nei Percorsi di Errore/Fallback:** Rafforzato l'azzeramento preventivo (`fill(0)`) dei buffer PIN/PRF e dei dati temporanei nei blocchi `finally` e nei percorsi di fallback.
 
 <br>
 
