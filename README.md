@@ -151,10 +151,9 @@ npx serve .
 ---
 
 - 🛠️ 4. Configurazione Server in Produzione ( **Apache & Nginx** )
+</br> ⚙️ Configurazioni consigliate per Apache e Nginx:
 
-  - ⚙️ Configurazioni consigliate per Apache e Nginx:
-
-     - 🪶 Apache 2.4+ ( `.htaccess` )
+   - 🪶 Apache 2.4+ ( `.htaccess` )
 ```apache
 <IfModule mod_headers.c>
     <FilesMatch "ServiceWorker\.js$">
@@ -167,7 +166,7 @@ npx serve .
     </FilesMatch>
 </IfModule>
 ```
-    - ⚡ Nginx ( Blocco `server` ) 
+   - ⚡ Nginx ( Blocco `server` ) 
 ```nginx
 location = /ServiceWorker.js {
     add_header Service-Worker-Allowed "/";
