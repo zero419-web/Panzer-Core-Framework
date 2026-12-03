@@ -57,7 +57,7 @@
 
 | 💡 **Per RTD e CISO** |
 | :--- |
-| Questo repository dimostra come ottenere resilienza offline, cifratura client-side e protezione *Zero-Trust* utilizzando esclusivamente standard nativi del browser nel **Core Engine e nell'SDK** (**Zero-Dependency**, con la sola integrazione isolata di *PDF.js* per il rendering rasterizzato nel visore sandbox), riducendo al minimo i rischi di *supply chain* e azzerando i costi di licenza. |
+| Questo repository dimostra come ottenere resilienza offline, cifratura client-side e protezione *Zero-Trust* utilizzando esclusivamente standard nativi del browser nel **Core Engine e nell'SDK** ( **Zero-Dependency**, con la sola integrazione isolata di *PDF.js* per il rendering rasterizzato nel visore sandbox ), riducendo al minimo i rischi di *supply chain* e azzerando i costi di licenza. |
 
 | 🏛️ **Contesto d'Adozione (`Piccoli Comuni & Scudo di Emergenza` 🛡️)** |
 | :--- |
@@ -75,9 +75,10 @@
 | **Indipendenza & Supply Chain** | ⚠️ Spesso legata a framework e pacchetti esterni | ✅ **Zero-Dependency nel Core/SDK** (Vanilla JS + PDF.js isolato) | ❌ Codice proprietario chiuso (*Vendor Lock-in*) |
 | **Costo Licenze & Riuso PA** | 🟢 Variabile | 🟢 **Gratuito — Riuso PA ( 🇪🇺 EUPL v1.2 / Art. 69 CAD )** | 🔴 Canoni annuali per singolo dispositivo/utente |
 
-* **ℹ️💡 Nota per RUP, RTD e CISO :** *Panzer-Core-Framework* non sostituisce un sistema **MDM** completo nella gestione hardware del dispositivo (es. policy di sistema operativo, blocco fotocamera o installazione pacchetti OS), ma **pareggia le garanzie di sicurezza sul perimetro applicativo e documentale**, *offrendo un presidio tattico immediato a costo zero per gli Enti Locali.* 🏛️
+* **ℹ️💡 Nota per RUP, RTD e CISO :** *Panzer-Core-Framework* non sostituisce un sistema **MDM** completo nella gestione hardware del dispositivo ( es. `policy di sistema operativo, blocco fotocamera o installazione pacchetti OS` ), ma **pareggia le garanzie di sicurezza sul perimetro applicativo e documentale**, *offrendo un presidio tattico immediato a costo zero per gli Enti Locali.* 🏛️
 
 </details>
+<br>
 
 <details>
 <summary><strong>📐 Espandi Diagramma Architetturale (Flusso Zero-Trust)</strong></summary>
