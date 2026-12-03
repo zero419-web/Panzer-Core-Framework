@@ -175,49 +175,6 @@ export class PanzerVaultManager {
         }
     }
 
-        /**
-     * Centralizza il controllo al rientro in primo piano (desktop e mobile),
-     * evitando esecuzioni duplicate quando più eventi scattano ravvicinati.
-     * @param {string} source
-     * @private
-     */
-    _handleForegroundResume(source = 'unknown') {
-        if (this._isChangingPin) return;
-        if (document.visibilityState && document.visibilityState !== 'visible') return;
-
-        const now = Date.now();
-        if (now - this._lastResumeHandledAt < 250) return;
-        this._lastResumeHandledAt = now;
-
-        clearTimeout(this._backgroundTimer);
-        this._backgroundTimer = null;
-
-        const hiddenStart = this._readHiddenAt() || this._hiddenAt;
-        const elapsedHidden = hiddenStart ? (now - hiddenStart) : 0;
-        this._hiddenAt = null;
-        this._writeHiddenAt(null);
-
-        if (this._lockedWhileHidden || this._hasPersistedLockFlag()) {
-            this._lockedWhileHidden = true;
-            this.handleVisibilityResume();
-            return;
-        }
-
-        if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
-            this._lockedWhileHidden = true;
-            this._setPersistedLockFlag(true);
-            this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
-            this._lockForBackground();
-            this.handleVisibilityResume();
-            return;
-        }
-
-        const lastAct = this._readStoredActivity() || this._lastActivity;
-        if (now - lastAct >= this.INACTIVITY_LIMIT_MS) {
-            this._lockForInactivity();
-        }
-    }
-
     /**
      * ⚙️👇 Centralizza il controllo al rientro in primo piano (desktop e mobile),
      * evitando esecuzioni duplicate quando più eventi scattano ravvicinati.
@@ -375,6 +332,41 @@ export class PanzerVaultManager {
     }
 
     /**
+     * 🔍 Verifica presso il Service Worker se il caveau è già sbloccato prima di aprire il modale PIN.
+     * Ricicla `checkStatus()` per evitare richieste duplicate offline o al rientro.
+     * @param {string} mode - Modalità ('unlock' o 'setup')
+     * @param {string} message - Messaggio da mostrare se il caveau risulta effettivamente bloccato
+     * @param {Function|null} [customPromptFn=null] - Callback opzionale alternativa a `this.onPromptPinCallback`
+     * @returns {Promise<boolean>} True se il caveau era già sbloccato (modale saltato), false altrimenti.
+     * @private
+     */
+    async _promptUnlockIfLocked(mode, message, customPromptFn = null) {
+        if (mode === 'unlock') {
+            const status = await new Promise((resolve) => {
+                if (!('serviceWorker' in navigator)) {
+                    resolve({ configured: false, unlocked: false });
+                    return;
+                }
+                this.checkStatus((res) => resolve(res || { configured: false, unlocked: false }));
+            });
+
+            if (status && status.unlocked) {
+                this._lockedWhileHidden = false;
+                this._setPersistedLockFlag(false);
+                this._writeHiddenAt(null);
+                this.resetInactivityTimer();
+                return true;
+            }
+        }
+
+        const promptFn = typeof customPromptFn === 'function' ? customPromptFn : this.onPromptPinCallback;
+        if (typeof promptFn === 'function') {
+            await promptFn(mode, message);
+        }
+        return false;
+    }
+
+    /**
      * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
      * o su riapertura con stato di blocco persistente.
      * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
@@ -394,9 +386,7 @@ export class PanzerVaultManager {
         if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
             this.sdk.onLogMessage('warn', logMsg);
         }
-        if (typeof this.onPromptPinCallback === 'function') {
-            this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
-        }
+        void this._promptUnlockIfLocked('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
         return true;
     }
 
@@ -408,9 +398,7 @@ export class PanzerVaultManager {
         this._setPersistedLockFlag(true);
         this.lockSession();
         const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
-        if (this.onPromptPinCallback) {
-            this.onPromptPinCallback('unlock', `🔒 Sessione bloccata per inattività (${mins} min). Inserisci il PIN o usa Passkey:`);
-        }
+        void this._promptUnlockIfLocked('unlock', `🔒 Sessione bloccata per inattività (${mins} min). Inserisci il PIN o usa Passkey:`);
     }
 
     /**
@@ -795,11 +783,7 @@ export class PanzerVaultManager {
             }
         }
 
-        const fallbackFn = typeof onPinFallback === 'function' ? onPinFallback : this.onPromptPinCallback;
-        if (typeof fallbackFn === 'function') {
-            await fallbackFn('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:');
-        }
-        return false;
+        return await this._promptUnlockIfLocked('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:', onPinFallback);
     }
 
     /**
