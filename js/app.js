@@ -213,14 +213,111 @@ document.addEventListener('DOMContentLoaded', async () => {
             pinModal.style.display = 'none';
         };
 
-        const makePinInput = (id, placeholder, marginBottom = '12px') => {
+        const validateNonTrivialPinUI = (pinStr) => {
+            if (typeof pinStr !== 'string' || pinStr.length < 16 || pinStr.length > 32) {
+                return '⚠️🔢 Il PIN deve essere compreso tra 16 e 32 caratteri.';
+            }
+            const chars = Array.from(pinStr);
+            const lower = pinStr.toLowerCase();
+            if (new Set(chars).size < 6) {
+                return '⚠️ PIN troppo banale: usa almeno 6 caratteri differenti.';
+            }
+            const freq = new Map();
+            for (let i = 0; i < chars.length; i++) {
+                freq.set(chars[i], (freq.get(chars[i]) || 0) + 1);
+            }
+            let entropy = 0;
+            for (const c of freq.values()) {
+                const p = c / chars.length;
+                entropy -= p * Math.log2(p);
+            }
+            if (entropy < 2.35) {
+                return '⚠️ PIN troppo prevedibile: aumenta la varietà dei caratteri.';
+            }
+            let ascRun = 1;
+            let descRun = 1;
+            let maxRun = 1;
+            for (let i = 1; i < chars.length; i++) {
+                const diff = chars[i].codePointAt(0) - chars[i - 1].codePointAt(0);
+                if (diff === 1) {
+                    ascRun++;
+                    descRun = 1;
+                } else if (diff === -1) {
+                    descRun++;
+                    ascRun = 1;
+                } else {
+                    ascRun = 1;
+                    descRun = 1;
+                }
+                if (ascRun > maxRun) maxRun = ascRun;
+                if (descRun > maxRun) maxRun = descRun;
+            }
+            if (maxRun >= 6) {
+                return '⚠️ PIN troppo banale: evita sequenze continue o invertite.';
+            }
+            for (let patLen = 1; patLen <= Math.floor(chars.length / 2); patLen++) {
+                const unit = chars.slice(0, patLen).join('');
+                const repeated = unit.repeat(Math.ceil(chars.length / patLen)).slice(0, chars.length);
+                if (repeated === pinStr) {
+                    return '⚠️ PIN troppo banale: evita blocchi o sequenze ripetute.';
+                }
+            }
+            for (let blockLen = 3; blockLen <= 8; blockLen++) {
+                for (let i = 0; i <= chars.length - (blockLen * 2); i++) {
+                    const b1 = chars.slice(i, i + blockLen).join('');
+                    const b2 = chars.slice(i + blockLen, i + (blockLen * 2)).join('');
+                    if (b1 === b2) {
+                        return '⚠️ PIN troppo banale: evita ripetizioni di blocchi.';
+                    }
+                }
+            }
+            const weakTokens = [
+                'password', 'passphrase', 'admin', 'administrator', 'root', 'qwerty',
+                'azerty', 'qwertz', 'letmein', 'welcome', 'changeme', 'default',
+                'secret', 'vault', 'caveau', 'panzer', 'bunker', '1234567890',
+                '0987654321', 'abcdefgh', 'zyxwvuts', 'iloveyou', 'monkey', 'dragon'
+            ];
+            const compact = lower.replace(/[^a-z0-9]/g, '');
+            for (let i = 0; i < weakTokens.length; i++) {
+                const tok = weakTokens[i];
+                if (lower.includes(tok) || compact.includes(tok)) {
+                    return '⚠️ PIN troppo banale: evita parole o sequenze comuni.';
+                }
+            }
+            return null;
+        };
+
+        const makePinRow = (id, placeholder, autocompleteValue, marginBottom = '12px') => {
+            const row = document.createElement('div');
+            row.style.cssText = `display: flex; gap: 8px; align-items: center; margin-bottom: ${marginBottom};`;
+
             const inp = document.createElement('input');
             inp.type = 'password';
             inp.id = id;
+            inp.name = id;
             inp.placeholder = placeholder;
+            inp.minLength = 16;
             inp.maxLength = 32;
-            inp.style.cssText = `width: 100%; padding: 12px; box-sizing: border-box; background: #0f172a; border: 1px solid #64748b; color: #fff; font-size: 1.1rem; border-radius: 6px; text-align: center; letter-spacing: 4px; margin-bottom: ${marginBottom};`;
-            return inp;
+            inp.autocomplete = autocompleteValue;
+            inp.spellcheck = false;
+            inp.autocapitalize = 'off';
+            inp.style.cssText = 'flex: 1; width: auto; padding: 12px; box-sizing: border-box; background: #0f172a; border: 1px solid #64748b; color: #fff; font-size: 1.05rem; border-radius: 6px; text-align: center; letter-spacing: 3px; margin-bottom: 0;';
+
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.title = 'Svuota campo';
+            clearBtn.setAttribute('aria-label', 'Svuota campo');
+            clearBtn.style.cssText = 'padding: 12px 14px; background: #334155; color: #f8fafc; border: 1px solid #64748b; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; line-height: 1;';
+            clearBtn.textContent = '✕';
+            clearBtn.addEventListener('click', () => {
+                inp.value = '';
+                setModalFeedback(messageText, '#cbd5e1');
+                inp.focus();
+            });
+
+            row.appendChild(inp);
+            row.appendChild(clearBtn);
+            return row;
         };
 
         const buildPinCardFragment = () => {
@@ -258,16 +355,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             let buttonText = 'Sblocca Caveau';
 
             if (mode === 'setup') {
-                card.appendChild(makePinInput('pa-pin-1', 'Crea PIN (16-32 caratteri)', '12px'));
-                card.appendChild(makePinInput('pa-pin-2', 'Conferma PIN', '16px'));
+                card.appendChild(makePinRow('pa-pin-1', 'Crea PIN (16-32 caratteri)', 'new-password', '12px'));
+                card.appendChild(makePinRow('pa-pin-2', 'Conferma PIN', 'new-password', '16px'));
                 buttonText = 'Crea Caveau Cifrato';
             } else if (mode === 'change') {
-                card.appendChild(makePinInput('pa-pin-old', 'Vecchio PIN', '12px'));
-                card.appendChild(makePinInput('pa-pin-1', 'Nuovo PIN', '12px'));
-                card.appendChild(makePinInput('pa-pin-2', 'Conferma Nuovo PIN', '16px'));
+                card.appendChild(makePinRow('pa-pin-old', 'Vecchio PIN', 'current-password', '12px'));
+                card.appendChild(makePinRow('pa-pin-1', 'Nuovo PIN', 'new-password', '12px'));
+                card.appendChild(makePinRow('pa-pin-2', 'Conferma Nuovo PIN', 'new-password', '16px'));
                 buttonText = 'Aggiorna PIN';
             } else if (mode === 'register-prf') {
-                card.appendChild(makePinInput('pa-pin-1', 'Inserisci PIN corrente', '12px'));
+                card.appendChild(makePinRow('pa-pin-1', 'Inserisci PIN corrente', 'current-password', '12px'));
                 const cancelBtn = document.createElement('button');
                 cancelBtn.type = 'button';
                 cancelBtn.id = 'pa-pin-cancel-btn';
@@ -276,7 +373,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 card.appendChild(cancelBtn);
                 buttonText = '🧬 Associa Passkey / Biometria';
             } else {
-                card.appendChild(makePinInput('pa-pin-1', 'Inserisci PIN', '12px'));
+                card.appendChild(makePinRow('pa-pin-1', 'Inserisci PIN', 'current-password', '12px'));
                 const prfBtn = document.createElement('button');
                 prfBtn.type = 'button';
                 prfBtn.id = 'pa-prf-unlock-btn';
@@ -356,11 +453,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (mode === 'setup' || mode === 'change') {
                 const p1El = document.getElementById('pa-pin-1');
                 const p2El = document.getElementById('pa-pin-2');
-                const p1Val = p1El.value.trim();
-                const p2Val = p2El.value.trim();
+                const p1Val = p1El.value;
+                const p2Val = p2El.value;
 
-                if (p1Val.length < 16 || p1Val.length > 32) {
-                    setModalFeedback('⚠️🔢 Il PIN deve essere compreso tra 16 e 32 caratteri.', '#fbbf24');
+                const strengthErr = validateNonTrivialPinUI(p1Val);
+                if (strengthErr) {
+                    setModalFeedback(strengthErr, '#fbbf24');
                     if (p1El) p1El.focus();
                     return;
                 }
@@ -478,7 +576,7 @@ flushPendingManifestLoad();
                     });
                 } else {
                     const oldEl = document.getElementById('pa-pin-old');
-                    const oldVal = oldEl ? oldEl.value.trim() : '';
+                    const oldVal = oldEl ? oldEl.value : '';
 
                     if (!oldVal || oldVal.length < 16 || oldVal.length > 32) {
                         setModalFeedback('⚠️🔢 Il vecchio PIN deve essere tra 16 e 32 caratteri.', '#fbbf24');
@@ -512,7 +610,7 @@ flushPendingManifestLoad();
                     });
                 }
             } else if (mode === 'register-prf') {
-                const pinVal = pin1Input.value.trim();
+                const pinVal = pin1Input.value;
                 if (pinVal.length < 16 || pinVal.length > 32) {
                     setModalFeedback('⚠️🔢 Inserisci un PIN valido (16-32 caratteri).', '#fbbf24');
                     if (pin1Input) pin1Input.focus();
@@ -540,7 +638,7 @@ flushPendingManifestLoad();
                     }
                 });
             } else {
-                const pinVal = pin1Input.value.trim();
+                const pinVal = pin1Input.value;
                 if (pinVal.length < 16 || pinVal.length > 32) {
                     setModalFeedback('⚠️🔢 Inserisci un PIN valido (16-32 caratteri).', '#fbbf24');
                     if (pin1Input) pin1Input.focus();

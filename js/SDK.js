@@ -57,6 +57,95 @@
  * - Key Wrapping tramite IPC e bonifica attiva della memoria.
  * - Bridge di comunicazione asincrono con il Service Worker.
  */
+/**
+ * 🛡️ Verifica lato client/SDK la non banalità di un nuovo PIN / passphrase (16-32 caratteri)
+ * senza trattenere riferimenti non necessari.
+ * @param {string} pinStr
+ * @returns {string|null} Messaggio di errore se banale/non valido, oppure null se valido.
+ */
+const validateNonTrivialPinString = (pinStr) => {
+    if (typeof pinStr !== 'string' || pinStr.length < 16 || pinStr.length > 32) {
+        return 'PIN non valido: deve essere compreso tra 16 e 32 caratteri.';
+    }
+
+    const chars = Array.from(pinStr);
+    const lower = pinStr.toLowerCase();
+
+    const uniqueChars = new Set(chars);
+    if (uniqueChars.size < 6) {
+        return 'PIN troppo banale: usa almeno 6 caratteri differenti.';
+    }
+
+    const freqMap = new Map();
+    for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        freqMap.set(ch, (freqMap.get(ch) || 0) + 1);
+    }
+    let entropy = 0;
+    for (const count of freqMap.values()) {
+        const p = count / chars.length;
+        entropy -= p * Math.log2(p);
+    }
+    if (entropy < 2.35) {
+        return 'PIN troppo prevedibile: aumenta la varietà dei caratteri.';
+    }
+
+    let ascRun = 1;
+    let descRun = 1;
+    let maxRun = 1;
+    for (let i = 1; i < chars.length; i++) {
+        const diff = chars[i].codePointAt(0) - chars[i - 1].codePointAt(0);
+        if (diff === 1) {
+            ascRun++;
+            descRun = 1;
+        } else if (diff === -1) {
+            descRun++;
+            ascRun = 1;
+        } else {
+            ascRun = 1;
+            descRun = 1;
+        }
+        if (ascRun > maxRun) maxRun = ascRun;
+        if (descRun > maxRun) maxRun = descRun;
+    }
+    if (maxRun >= 6) {
+        return 'PIN troppo banale: evita sequenze continue o invertite.';
+    }
+
+    for (let patLen = 1; patLen <= Math.floor(chars.length / 2); patLen++) {
+        const unit = chars.slice(0, patLen).join("");
+        const repeated = unit.repeat(Math.ceil(chars.length / patLen)).slice(0, chars.length);
+        if (repeated === pinStr) {
+            return 'PIN troppo banale: evita blocchi o sequenze ripetute.';
+        }
+    }
+    for (let blockLen = 3; blockLen <= 8; blockLen++) {
+        for (let i = 0; i <= chars.length - (blockLen * 2); i++) {
+            const b1 = chars.slice(i, i + blockLen).join("");
+            const b2 = chars.slice(i + blockLen, i + (blockLen * 2)).join("");
+            if (b1 === b2) {
+                return 'PIN troppo banale: evita ripetizioni di blocchi.';
+            }
+        }
+    }
+
+    const weakTokens = [
+        "password", "passphrase", "admin", "administrator", "root", "qwerty",
+        "azerty", "qwertz", "letmein", "welcome", "changeme", "default",
+        "secret", "vault", "caveau", "panzer", "bunker", "1234567890",
+        "0987654321", "abcdefgh", "zyxwvuts", "iloveyou", "monkey", "dragon"
+    ];
+    const compact = lower.replace(/[^a-z0-9]/g, "");
+    for (let i = 0; i < weakTokens.length; i++) {
+        const token = weakTokens[i];
+        if (lower.includes(token) || compact.includes(token)) {
+            return 'PIN troppo banale: evita parole o sequenze comuni.';
+        }
+    }
+
+    return null;
+};
+
 export class PanzerVaultManager {
     /**
      * 🏗️ Inizializza il gestore della sessione e dei timer di sicurezza del Vault.
@@ -552,6 +641,13 @@ export class PanzerVaultManager {
             safeCallback({ success: false, error: 'PIN non valido: deve essere compreso tra 16 e 32 caratteri.' });
             return;
         }
+        if (normalizedMode === 'setup') {
+            const strengthErr = validateNonTrivialPinString(pinString);
+            if (strengthErr) {
+                safeCallback({ success: false, error: strengthErr });
+                return;
+            }
+        }
 
         if (normalizedMode === 'unlock') {
             const isIntact = await this._verifyVaultIntegrity();
@@ -631,6 +727,15 @@ export class PanzerVaultManager {
             typeof newPinStr !== 'string' || newPinStr.length < 16 || newPinStr.length > 32
         ) {
             safeCallback({ success: false, error: 'PIN non valido: vecchio e nuovo PIN devono essere tra 16 e 32 caratteri.' });
+            return;
+        }
+        const newPinStrengthErr = validateNonTrivialPinString(newPinStr);
+        if (newPinStrengthErr) {
+            safeCallback({ success: false, error: newPinStrengthErr });
+            return;
+        }
+        if (oldPinStr === newPinStr) {
+            safeCallback({ success: false, error: 'Il nuovo PIN deve essere diverso da quello attuale.' });
             return;
         }
 
