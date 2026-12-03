@@ -82,6 +82,16 @@
 | :--- |
 | Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file e autodistruzione locale (*Tabula Rasa*).<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete) a budget zero, documentabile in sede di valutazione d'impatto (DPIA / GDPR) e adeguamento alle misure di sicurezza NIS2.* |
 
+
+| 🎯 Ambito Operativo | ⚙️ Cosa Configurare ( 👨‍💻 `Istruttore Informatico / Reparto IT` ) | ✅ Controllo / Verifica Rapida |
+| :--- | :--- | :--- |
+| **📱 Blocco Dispositivo / App** | Attivare la modalità chiosco / blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows) sui terminali di servizio. | L'operatore non può uscire dalla PWA o modificare le impostazioni di sistema senza credenziali del dispositivo. |
+| **📍 Recupero e Wipe Hardware** | Associare l'account istituzionale del dispositivo ai servizi nativi di localizzazione e blocco remoto del sistema operativo (*Trova il mio dispositivo*). | La funzione di individuazione o blocco/ripristino del terminale risulta attiva e verificata prima della consegna. |
+| **🔐 Accesso al Caveau (`Panzer`)** | Impostare l'accesso tramite **PIN** e/o **Passkey / WebAuthn PRF** e verificare che la PWA giri in **HTTPS** (o `localhost` in test) fuori dalla navigazione in incognito. | All'avvio viene richiesto PIN o Passkey e il caveau non resta sbloccato in incognito o su origine non sicura. |
+| **⏱️ Inattività e Background** | Verificare il blocco automatico in background dopo **60 secondi** (anche su Chrome mobile) e il timer di inattività configurato nell'app. | Dopo oltre 60s in background o al superamento del timeout di inattività, la sessione viene chiusa e richiede il ri-sblocco. |
+| **📄 Consultazione Atti e Cache** | Far aprire i documenti sensibili tramite il **Visore Sandbox** e verificare il manifesto (`Res-PA-manifest.json`), i controlli di integrità e la purga/wipe in caso di anomalie. | I file vengono renderizzati nell'iframe isolato e, in caso di manomissione o purga, i dati locali vengono azzerati. |
+| **🛡️ Hardening e Audit** | Eseguire i test in ambiente di collaudo e applicare le misure di blindatura/telemetria previste per l'esercizio in produzione. | Nessun dato sensibile o log superfluo esposto e comportamento coerente offline e in rete degradata (*Lie-Fi*). |
+
 </details>
 <br>
 
