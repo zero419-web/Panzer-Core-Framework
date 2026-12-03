@@ -90,6 +90,11 @@ export class PanzerVaultManager {
         
         // 🔒 Flag attivo quando la sessione viene chiusa/bloccata in background o su riapertura
         this._lockedWhileHidden = false;
+        // 👁️ True solo dopo che questa istanza di pagina è realmente passata in background (visibilityState === 'hidden')
+        this._wentHiddenInSession = false;
+        // 🛡️ Guardia anti-concorrenza per evitare doppi modali PIN/Passkey simultanei (es. SW/App + SDK)
+        this._isUnlockPromptActive = false;
+        this._lastUnlockCompletedAt = 0;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
 
@@ -199,7 +204,7 @@ export class PanzerVaultManager {
         this._hiddenAt = null;
         this._writeHiddenAt(null);
 
-        if (this._lockedWhileHidden || this._hasPersistedLockFlag()) {
+        if (this._wentHiddenInSession && (this._lockedWhileHidden || this._hasPersistedLockFlag())) {
             this._lockedWhileHidden = true;
             this.handleVisibilityResume();
             return;
@@ -233,15 +238,12 @@ export class PanzerVaultManager {
         } catch (_) {}
 
         // 🔎 Se era stato impostato un blocco persistente prima di chiudere/ricaricare la scheda,
-        // verifica subito all'avvio se il tempo in background era già scaduto
+        // verifica subito all'avvio se il tempo in background era già scaduto e allinea il SW senza duplicare il prompt di boot
         const persistedHiddenAt = this._readHiddenAt();
         if (persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) {
-            this._lockedWhileHidden = true;
             this._setPersistedLockFlag(true);
             this._writeHiddenAt(null);
-            queueMicrotask(() => this._lockForBackground());
-        } else if (this._hasPersistedLockFlag()) {
-            this._lockedWhileHidden = true;
+            queueMicrotask(() => this.lockSession());
         }
 
         // 🖱️ Resetta il timer di inattività su interazioni dirette dell'utente
@@ -256,6 +258,7 @@ export class PanzerVaultManager {
             if (this._isChangingPin) return;
 
             if (document.visibilityState === 'hidden') {
+                this._wentHiddenInSession = true;
                 const now = Date.now();
                 this._hiddenAt = now;
                 this._writeHiddenAt(now);
@@ -342,6 +345,11 @@ export class PanzerVaultManager {
      */
     async _promptUnlockIfLocked(mode, message, customPromptFn = null) {
         if (mode === 'unlock') {
+            // 🛡️ Se un prompt di sblocco è già attivo o lo sblocco è appena avvenuto, non aprire un secondo modale
+            if (this._isUnlockPromptActive || (Date.now() - this._lastUnlockCompletedAt < 2000)) {
+                return true;
+            }
+
             const status = await new Promise((resolve) => {
                 if (!('serviceWorker' in navigator)) {
                     resolve({ configured: false, unlocked: false });
@@ -361,7 +369,12 @@ export class PanzerVaultManager {
 
         const promptFn = typeof customPromptFn === 'function' ? customPromptFn : this.onPromptPinCallback;
         if (typeof promptFn === 'function') {
-            await promptFn(mode, message);
+            this._isUnlockPromptActive = true;
+            try {
+                await promptFn(mode, message);
+            } finally {
+                this._isUnlockPromptActive = false;
+            }
         }
         return false;
     }
@@ -542,6 +555,8 @@ export class PanzerVaultManager {
                         this._lockedWhileHidden = false;
                         this._setPersistedLockFlag(false);
                         this._writeHiddenAt(null);
+                        this._isUnlockPromptActive = false;
+                        this._lastUnlockCompletedAt = Date.now();
                         this.resetInactivityTimer();
                     }
                     callback(e.data);
@@ -717,6 +732,10 @@ export class PanzerVaultManager {
      * @returns {Promise<boolean>}
      */
     async unlockVaultWithFallback(onPinFallback = null) {
+        if (this._isUnlockPromptActive || (Date.now() - this._lastUnlockCompletedAt < 2000)) {
+            return true;
+        }
+        this._isUnlockPromptActive = true;
         let prfOutputCopy = null;
         try {
             const supported = await this.canUsePrf();
@@ -765,6 +784,8 @@ export class PanzerVaultManager {
                                 this._lockedWhileHidden = false;
                                 this._setPersistedLockFlag(false);
                                 this._writeHiddenAt(null);
+                                this._isUnlockPromptActive = false;
+                                this._lastUnlockCompletedAt = Date.now();
                                 this.resetInactivityTimer();
                                 return true;
                             }
@@ -783,6 +804,7 @@ export class PanzerVaultManager {
             }
         }
 
+        this._isUnlockPromptActive = false;
         return await this._promptUnlockIfLocked('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:', onPinFallback);
     }
 
