@@ -362,6 +362,29 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 <details>
+<summary><b>🧠 Paradigma Architetturale: Dal Proxy Web al Micro-Kernel Zero-Trust</b></summary>
+
+<br>
+
+🔹 Nello sviluppo web tradizionale, il **Service Worker** viene impiegato come un semplice proxy passivo per velocizzare il caricamento delle pagine ( *caching* ) e garantire la lettura offline di risorse pubbliche. 
+
+**⚙️🪖 Panzer-Core-Framework** ribalta questo paradigma sfruttando l'isolamento nativo del thread Worker (privo di accesso diretto al DOM) per trasformarlo in una vera e propria **🔐 Enclave Crittografica ( `Micro-Kernel di Sicurezza` )** separata dall'interfaccia utente.
+
+| Dimensione Operativa | 🌐 Uso Standard (Web / PWA Classica) | ⚙️🪖 Uso in Panzer-Core ( *Enclave Zero-Trust* ) |
+| :--- | :--- | :--- |
+| **🏗️ Ruolo Architetturale** | ⚠️ **Proxy di performance:** Ottimizza la banda e serve asset statici offline. | ✅ **Servizio Privilegiato di Sistema:** Agisce come un *daemon* isolato che media ogni accesso a rete, disco e crittografia. |
+| **✉️ Modello di Fiducia ( IPC )** | ❌ **Fiducia condivisa:** UI e Worker operano sullo stesso perimetro di sicurezza. | ✅ **Separazione dei privilegi:** La UI (`app.js`) non tocca mai le chiavi; dialoga col SW solo via `postMessage` blindato (*Origin Guard*, *Path Sanitizer* e *Nonce*). |
+| **🗄️ Gestione dello Storage** | ❌ **Cache in chiaro:** Salva file HTML/JS/JSON/PDF non cifrati su disco 💾. | ✅ **Caveau Cifrato (`PWA_Vault`):** Cifra i dati a riposo in **AES-GCM 256-bit** e li decifra al volo solo in RAM a sessione sbloccata. |
+| **🔬🧬 Integrità dei File** | ❌ **Pass-through cieco:** Si fida dei file scaricati o presenti nella cache locale. | ✅ **SW Forensics ( `isValidBlob`):** Analizza i *Magic Bytes* (🤯 Testa, 👣 Coda, 🪵 Corpo ) anti-*polyglot* e verifica le firme contestuali (`X-PWA-Hash`). |
+| **📡 Gestione Errori & Rete** | ⚠️ **Fallback passivo:** Mostra un avviso offline se cade la connessione. | ✅ **Difesa Attiva & *Tabula Rasa* ☢️:** Gestisce reti *Lie-Fi* 🤥🛜, inietta header difensivi (`CSP`, `DENY`) ed esegue il wipe atomico in caso di manomissione. |
+| **⏳🔑 Ciclo di Vita Worker** | ⚠️ **Effimero:** Terminato dal browser dopo ~30s di inattività. | ✅ **Persistenza Controllata:** Mantiene lo stato di sblocco tramite `sessionKeyStore` cifrato con TTL (10 min) e bonifica RAM (`.fill(0)`). |
+
+> **💡🛡️ Perché questo isolamento è critico ( `Difesa contro XSS` ):** Anche qualora uno script esterno riuscisse a compromettere il DOM dell'interfaccia grafica, **non avrebbe accesso diretto alla Master Key né ai file decifrati a riposo**, poiché il perimetro crittografico risiede nel contesto isolato del Service Worker.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔹 1. Espandi Core Engine ( `ServiceWorker.js` - v7.9.53+ )</strong></summary>
 <br>
 
