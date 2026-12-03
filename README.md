@@ -46,13 +46,13 @@
 <summary><strong>👇 Espandi i Casi Duso...</strong></summary>
 <br>
 
-* **🚓 Polizia Locale e Sicurezza Urbana:** Consultazione protetta di ordinanze, targhe, planimetrie e atti su tablet di pattuglia con blocco rapido (PIN/Biometria) e auto-distruzione dei dati in caso di smarrimento o furto del dispositivo.
-  
-* **🏕 Protezione Civile ed Emergenze:** Continuità operativa garantita in assenza totale di rete (*Bunker Mode*) o su reti mobili degradate (*Lie-Fi*) in aree terremotate, alluvionate o zone d'ombra.
+* **🚓 Polizia Locale :** Consultazione protetta di atti e planimetrie su tablet con cancellazione rapida dei dati (*Tabula Rasa*).
 
-* **🏥 Sanità Territoriale e Assistenza Domiciliare:** Accesso cifrato a protocolli e documentazione clinica presso il domicilio del paziente senza esporre dati sensibili sulla memoria locale del browser.
+* **🏕 Protezione Civile :** Funzionamento garantito in assenza di rete (*Bunker Mode*) o in zone di crisi (*Lie-Fi*).
 
-* **🌿 Controlli Ambientali, Tecnici e Cantieri:** Apertura sicura di allegati PDF, perizie e foto tramite **Visore Sandbox isolato**, proteggendo il terminale da file corrotti o malevoli anche fuori dalla rete intranet dell'ente.
+* **🏥 Sanità Territoriale :** Accesso cifrato a protocolli e documentazione senza archiviazione di file in chiaro sul dispositivo.
+
+* **🌿 Controlli Ambientali :** Apertura sicura di documenti tramite **Visore Sandbox isolato** contro file malevoli.
 
 | 💡 **Per RTD e CISO** |
 | :--- |
