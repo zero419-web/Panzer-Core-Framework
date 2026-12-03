@@ -1614,6 +1614,14 @@ self.addEventListener('message', (event) => {
             const oldPinBytes = new Uint8Array(oldBuffer);
             const newPinBytes = new Uint8Array(newBuffer);
 
+            // 🛑 CONTROLLO: Lunghezza nuovo PIN obbligatoria tra 16 e 32 caratteri
+            if (newPinBytes.length < 16 || newPinBytes.length > 32) {
+                oldPinBytes.fill(0);
+                newPinBytes.fill(0);
+                event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: "Il nuovo PIN deve essere compreso tra 16 e 32 caratteri." });
+                return;
+            }
+
             // 🛑 CONTROLLO: Se i PIN sono identici, blocca subito
             if (oldPinBytes.length === newPinBytes.length) {
                 let identical = true;
@@ -1692,17 +1700,20 @@ self.addEventListener('message', (event) => {
                 newWrappedKey.set(newIv);
                 newWrappedKey.set(new Uint8Array(newCiphertext), newIv.length);
 
-                // 3️⃣ Scrittura sicura nello store
+                // 3️⃣ Scrittura sicura nello store e azzeramento contatore tentativi falliti
                 await new Promise((res, rej) => {
                     const tx = db.transaction("keys", "readwrite");
                     const store = tx.objectStore("keys");
                     store.put(newWrappedKey, "wrapped_master_key");
                     store.put(newSalt, "vault_salt");
+                    store.put(0, "failed_pin_attempts");
 
                     tx.oncomplete = () => res();
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
                 });
+
+                failedPinAttempts = 0;
 
                 // 4️⃣ AGGIORNAMENTO CHIAVE IN RAM:
                 encryptionKey = await crypto.subtle.importKey(
@@ -4753,7 +4764,7 @@ const generateUnlockPage = () => {
 
   var go=function(){
     var v=p.value.trim();
-    if(v.length<4){fail('⚠️🔢 Inserisci un PIN valido (min 4 cifre).','#fbbf24');return;}
+    if(v.length<16||v.length>32){fail('⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).','#fbbf24');return;}
     var sw=getSW();
     if(!sw){fail('⚠️ Controller non attivo. Ricarica la pagina.','#fbbf24');return;}
     p.value='';b.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica PIN...';
@@ -4789,7 +4800,7 @@ const generateUnlockPage = () => {
   navigator.serviceWorker.addEventListener('controllerchange',ask);
 })();`;
 
-    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><input id="p" type="password" maxlength="8" placeholder="Inserisci PIN" autocomplete="off"><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><input id="p" type="password" maxlength="32" placeholder="Inserisci PIN (16-32 caratteri)" autocomplete="off"><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
 
     return new Response(html, {
         status: 200,
