@@ -545,26 +545,39 @@ export class PanzerVaultManager {
      * @param {Function} callback - 📞 Callback di risposta con il risultato dell'operazione.
      */
     async submitPin(pinString, mode = 'setup', callback) {
-        if (mode === 'unlock') {
+        const safeCallback = typeof callback === 'function' ? callback : () => {};
+        const normalizedMode = mode === 'unlock' ? 'unlock' : 'setup';
+
+        if (typeof pinString !== 'string' || pinString.length < 16 || pinString.length > 32) {
+            safeCallback({ success: false, error: 'PIN non valido: deve essere compreso tra 16 e 32 caratteri.' });
+            return;
+        }
+
+        if (normalizedMode === 'unlock') {
             const isIntact = await this._verifyVaultIntegrity();
             if (!isIntact) {
-                callback({ success: false, error: 'Stiva compromessa o eliminata. Ricaricamento in corso...' });
+                safeCallback({ success: false, error: 'Stiva compromessa o eliminata. Ricaricamento in corso...' });
                 setTimeout(() => window.location.reload(), 1500);
                 return;
             }
         }
+
         const enc = new TextEncoder();
-        const pinBuffer = enc.encode(pinString).buffer;
+        const pinBytes = enc.encode(pinString);
+        const pinBuffer = pinBytes.buffer.slice(0);
+        pinBytes.fill(0);
 
         if (!('serviceWorker' in navigator)) {
-            callback({ success: false, error: 'Service Worker non supportato dal browser.' });
+            try { new Uint8Array(pinBuffer).fill(0); } catch (_) {}
+            safeCallback({ success: false, error: 'Service Worker non supportato dal browser.' });
             return;
         }
 
         await navigator.serviceWorker.ready;
 
         if (!navigator.serviceWorker.controller) {
-            callback({ success: false, error: 'Controller Service Worker non ancora attivo. Ricarica la pagina.' });
+            try { new Uint8Array(pinBuffer).fill(0); } catch (_) {}
+            safeCallback({ success: false, error: 'Controller Service Worker non ancora attivo. Ricarica la pagina.' });
             return;
         }
 
@@ -573,11 +586,12 @@ export class PanzerVaultManager {
             if (!resolved) {
                 resolved = true;
                 navigator.serviceWorker.removeEventListener('message', listener);
-                callback({ success: false, error: 'Timeout risposta dal Service-Worker.' });
+                safeCallback({ success: false, error: 'Timeout risposta dal Service-Worker.' });
             }
         }, 10000);
 
         const listener = (e) => {
+            if (e.origin && e.origin !== window.location.origin) return;
             if (e.data && e.data.type === 'PIN_RESULT') {
                 if (!resolved) {
                     resolved = true;
@@ -591,14 +605,14 @@ export class PanzerVaultManager {
                         this._lastUnlockCompletedAt = Date.now();
                         this.resetInactivityTimer();
                     }
-                    callback(e.data);
+                    safeCallback(e.data);
                 }
             }
         };
 
         navigator.serviceWorker.addEventListener('message', listener);
         navigator.serviceWorker.controller.postMessage(
-            { type: 'SUBMIT_PIN', pinBuffer, mode },
+            { type: 'SUBMIT_PIN', pinBuffer, mode: normalizedMode },
             [pinBuffer]
         );
     }
@@ -610,10 +624,20 @@ export class PanzerVaultManager {
      * @param {Function} callback - 📞 Callback di risposta con l'esito del cambio.
      */
     async changePin(oldPinStr, newPinStr, callback) {
+        const safeCallback = typeof callback === 'function' ? callback : () => {};
+
+        if (
+            typeof oldPinStr !== 'string' || oldPinStr.length < 16 || oldPinStr.length > 32 ||
+            typeof newPinStr !== 'string' || newPinStr.length < 16 || newPinStr.length > 32
+        ) {
+            safeCallback({ success: false, error: 'PIN non valido: vecchio e nuovo PIN devono essere tra 16 e 32 caratteri.' });
+            return;
+        }
+
         const isIntact = await this._verifyVaultIntegrity();
         if (!isIntact) {
             this._isChangingPin = false;
-            callback({ success: false, error: 'Stiva non trovata o compromessa. Ricaricamento in corso...' });
+            safeCallback({ success: false, error: 'Stiva non trovata o compromessa. Ricaricamento in corso...' });
             setTimeout(() => window.location.reload(), 1500);
             return;
         }
@@ -622,8 +646,10 @@ export class PanzerVaultManager {
         const enc = new TextEncoder();
         const oldBytes = enc.encode(oldPinStr);
         const newBytes = enc.encode(newPinStr);
-        const oldBuffer = oldBytes.buffer;
-        const newBuffer = newBytes.buffer;
+        const oldBuffer = oldBytes.buffer.slice(0);
+        const newBuffer = newBytes.buffer.slice(0);
+        oldBytes.fill(0);
+        newBytes.fill(0);
 
         if (navigator.serviceWorker && navigator.serviceWorker.controller) {
             let resolved = false;
@@ -632,18 +658,26 @@ export class PanzerVaultManager {
                     resolved = true;
                     this._isChangingPin = false;
                     navigator.serviceWorker.removeEventListener('message', listener);
-                    callback({ success: false, error: 'Timeout risposta cambio PIN dal Service-Worker.' });
+                    safeCallback({ success: false, error: 'Timeout risposta cambio PIN dal Service-Worker.' });
                 }
             }, 10000);
 
             const listener = (e) => {
+                if (e.origin && e.origin !== window.location.origin) return;
                 if (e.data && e.data.type === 'CHANGE_PIN_RESULT') {
                     if (!resolved) {
                         resolved = true;
                         clearTimeout(timeoutId);
                         this._isChangingPin = false;
                         navigator.serviceWorker.removeEventListener('message', listener);
-                        callback(e.data);
+                        if (e.data.success) {
+                            this._lockedWhileHidden = false;
+                            this._setPersistedLockFlag(false);
+                            this._writeHiddenAt(null);
+                            this._lastUnlockCompletedAt = Date.now();
+                            this.resetInactivityTimer();
+                        }
+                        safeCallback(e.data);
                     }
                 }
             };
@@ -654,11 +688,11 @@ export class PanzerVaultManager {
                 oldPinBuffer: oldBuffer,
                 newPinBuffer: newBuffer
             }, [oldBuffer, newBuffer]);
-            oldBytes.fill(0);
-            newBytes.fill(0);
         } else {
             this._isChangingPin = false;
-            callback({ success: false, error: 'Service Worker controller non attivo.' });
+            try { new Uint8Array(oldBuffer).fill(0); } catch (_) {}
+            try { new Uint8Array(newBuffer).fill(0); } catch (_) {}
+            safeCallback({ success: false, error: 'Service Worker controller non attivo.' });
         }
     }
 
@@ -884,9 +918,11 @@ export class PanzerVaultManager {
                 return { success: false, error: 'Service Worker controller non attivo.' };
             }
 
+            this._isChangingPin = true;
             const enc = new TextEncoder();
             pinBytes = enc.encode(pinString);
             const pinBuffer = pinBytes.buffer.slice(0);
+            pinBytes.fill(0);
 
             prfSalt = crypto.getRandomValues(new Uint8Array(32));
             challenge = crypto.getRandomValues(new Uint8Array(32));
@@ -1036,6 +1072,7 @@ export class PanzerVaultManager {
                 error: `[${errName}] ${errMsg} (host: ${window.location.hostname})`
             };
         } finally {
+            this._isChangingPin = false;
             try { if (pinBytes) pinBytes.fill(0); } catch (_) {}
             try { if (prfSalt) prfSalt.fill(0); } catch (_) {}
             try { if (challenge) challenge.fill(0); } catch (_) {}

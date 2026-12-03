@@ -218,7 +218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             inp.type = 'password';
             inp.id = id;
             inp.placeholder = placeholder;
-            inp.maxLength = 8;
+            inp.maxLength = 32;
             inp.style.cssText = `width: 100%; padding: 12px; box-sizing: border-box; background: #0f172a; border: 1px solid #64748b; color: #fff; font-size: 1.1rem; border-radius: 6px; text-align: center; letter-spacing: 4px; margin-bottom: ${marginBottom};`;
             return inp;
         };
@@ -258,7 +258,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             let buttonText = 'Sblocca Caveau';
 
             if (mode === 'setup') {
-                card.appendChild(makePinInput('pa-pin-1', 'Crea PIN (min 4 cifre)', '12px'));
+                card.appendChild(makePinInput('pa-pin-1', 'Crea PIN (16-32 caratteri)', '12px'));
                 card.appendChild(makePinInput('pa-pin-2', 'Conferma PIN', '16px'));
                 buttonText = 'Crea Caveau Cifrato';
             } else if (mode === 'change') {
@@ -359,8 +359,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const p1Val = p1El.value.trim();
                 const p2Val = p2El.value.trim();
 
-                if (p1Val.length < 4) {
-                    setModalFeedback('⚠️🔢 Il PIN deve essere di almeno 4 cifre.', '#fbbf24');
+                if (p1Val.length < 16 || p1Val.length > 32) {
+                    setModalFeedback('⚠️🔢 Il PIN deve essere compreso tra 16 e 32 caratteri.', '#fbbf24');
                     if (p1El) p1El.focus();
                     return;
                 }
@@ -480,8 +480,8 @@ flushPendingManifestLoad();
                     const oldEl = document.getElementById('pa-pin-old');
                     const oldVal = oldEl ? oldEl.value.trim() : '';
 
-                    if (!oldVal || oldVal.length < 4) {
-                        setModalFeedback('⚠️🔢 Inserisci il vecchio PIN.', '#fbbf24');
+                    if (!oldVal || oldVal.length < 16 || oldVal.length > 32) {
+                        setModalFeedback('⚠️🔢 Il vecchio PIN deve essere tra 16 e 32 caratteri.', '#fbbf24');
                         if (oldEl) oldEl.focus();
                         return;
                     }
@@ -513,8 +513,8 @@ flushPendingManifestLoad();
                 }
             } else if (mode === 'register-prf') {
                 const pinVal = pin1Input.value.trim();
-                if (pinVal.length < 4) {
-                    setModalFeedback('⚠️🔢 Inserisci un PIN valido (min 4 cifre).', '#fbbf24');
+                if (pinVal.length < 16 || pinVal.length > 32) {
+                    setModalFeedback('⚠️🔢 Inserisci un PIN valido (16-32 caratteri).', '#fbbf24');
                     if (pin1Input) pin1Input.focus();
                     return;
                 }
@@ -541,8 +541,8 @@ flushPendingManifestLoad();
                 });
             } else {
                 const pinVal = pin1Input.value.trim();
-                if (pinVal.length < 4) {
-                    setModalFeedback('⚠️🔢 Inserisci un PIN valido (min 4 cifre).', '#fbbf24');
+                if (pinVal.length < 16 || pinVal.length > 32) {
+                    setModalFeedback('⚠️🔢 Inserisci un PIN valido (16-32 caratteri).', '#fbbf24');
                     if (pin1Input) pin1Input.focus();
                     return;
                 }
