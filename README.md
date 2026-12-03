@@ -309,40 +309,39 @@ location ~* \.(webmanifest|js)$ {
 
 ## 🚀 Obiettivi del Progetto
 
-
 <details>
-<summary><strong>📈🫆 Impatto sull'Asticella della Sicurezza :</strong></summary>
+<summary><strong>🛡️ Matrice di Copertura Difensiva e Mitigazione del Rischio</strong></summary>
 <br>
-   
-  * ℹ️ L'adozione integrale del **⚙️🪖 Core Panzer v7.x+** e delle sue estensioni **Zero-Trust** ( 👉🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B) ) trasforma radicalmente il profilo di rischio di una Web App / PWA istituzionale, elevando la postura difensiva del **🌡️ +350% ~ +400%** rispetto allo standard web tradizionale e portando l'indice di protezione perimetrale da **2/10 a 9/10** ( il massimo teorico raggiungibile in ambiente browser *Zero-Dependency* ).
 
-* 📊 Indice Difensiva ( Scala 1–10 ) :
+* ℹ️ L'adozione del **⚙️ Core Panzer v7.9.53+** e dei relativi moduli estendibili **Zero-Trust** (vedi [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B)) trasforma il profilo di sicurezza di una Progressive Web App istituzionale. Il sistema passa da un modello passivo (dati salvati in chiaro nella cache standard del browser) a un'architettura di **difesa attiva lato client** su 5 vettori critici, realizzata interamente con API native W3C (*Zero-Dependency*).
 
-   * 🌐 **Web App / PWA Standard:** `■■□□□□□□□□` **2 / 10** *( Dati salvati in chiaro, fiducia cieca nel disco locale, zero protezione della RAM ).*
+* 📊 **Copertura del Perimetro Applicativo (Ambiente Browser):**
+  * 🌐 **Web App / PWA Standard:** `■■□□□□□□□□` **Base** *(Dati in chiaro su Cache/IndexedDB, assenza di controllo d'integrità locale e persistenza in memoria).*
+  * ⚙️ **Panzer-Core (Operativo):** `■■■■■■■□□□` **Avanzato** *(Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey, SW Forensics e Visore Sandbox isolato).*
+  * 🧩 **Panzer-Core + Moduli Estendibili (Cap. 7):** `■■■■■■■■■□` **Massimo Teorico Browser** *(Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale).*
 
-   * ⚙️🪖 **Panzer-Core + Estensioni Zero-Trust :** `■■■■■■■■■□` **9 / 10** * ( Difesa attiva su 5 vettori critici con bonifica forense in tempo reale ).*
-
-| Vettore di Minaccia 🎯 | Web App Standard 🌐 | Panzer-Core + Estensioni ⚙️🪖🧞 | Salto di Sicurezza 🚀 |
+| Vettore di Minaccia | Web App / PWA Standard | Panzer-Core + Moduli Estendibili | Livello di Mitigazione |
 | :--- | :--- | :--- | :--- |
-| **💾 Dati a Riposo (Offline)** | ❌ Dati in chiaro su Cache/IndexedDB | ✅ **AES-GCM 256-bit** + **Geofencing AAD** (vincolo GPS crittografico) | **+400%** *(Inviolabile fuori perimetro)* |
-| **🧠 Memoria Volatile (RAM)** | ❌ Payload esposti fino al Garbage Collector | ✅ **Zeroization Perentoria** (`.fill(0)`) nel blocco `finally` + *Anti-Profiling* | **+350%** *(Stop a Memory Scraping)* |
-| **📡 Transito & Sync di Rete** | ⚠️ Chiavi di sessione statiche / vulnerabilità *Lie-Fi* | ✅🧞 **Trans-Cifratura Effimera** (chiavi server monouso) + **P2P WebRTC** locale | **+300%** *(Zero-Trust End-to-End)* |
-| **📸🧞 Esfiltrazione Visiva** | ❌ Nessuna difesa da foto o screenshot | ✅ **Steganografia LSB** nei pixel + Overlay *Self-Healing* + Blackout al `blur` | **+400%** *(Tracciabilità forense 🫆)* |
-| **🏚🧞 Applicativi Legacy PA** | ❌ Esposti a XSS e *Vendor Lock-In* | ✅ **Iniezione Passiva SW** + CSP Dynamic Nonce + *Honeypot Canary* | **+350%** *(Blindatura a costo zero)* |
+| **💾 Dati a Riposo (Offline)** | ❌ Dati in chiaro su Cache / IndexedDB | ✅ **AES-GCM 256-bit** (`PWA_Vault`) + **Geofencing AAD** *(estensione Cap. 7)* | **Elevato** *(Inaccessibile a caveau chiuso o fuori perimetro)* |
+| **🧠 Memoria Volatile (RAM)** | ❌ Buffer esposti fino al Garbage Collector | ✅ **Zeroization esplicita** (`.fill(0)`) nel blocco `finally` + *Anti-Profiling* | **Medio-Alto** *(Riduzione finestra di esposizione in RAM)* |
+| **📡 Transito & Sync di Rete** | ⚠️ Token statici / vulnerabilità a reti *Lie-Fi* | ✅ **Profilazione dinamica RTT** + **Trans-cifratura effimera** e **P2P WebRTC** *(Cap. 7)* | **Elevato** *(Resilienza offline e protezione end-to-end)* |
+| **📸 Esfiltrazione Visiva** | ❌ Nessuna tracciabilità su foto o screenshot | ✅ **Visore Sandbox rasterizzato** + **Steganografia LSB** e *Overlay Self-Healing* *(Cap. 7)* | **Elevato** *(Isolamento exploit e tracciabilità forense)* |
+| **🏛 Applicativi Legacy PA** | ❌ Esposti a XSS e *Vendor Lock-In* | ✅ **Iniezione passiva SW** + CSP Nonce dinamico + *Honeypot Canary* *(Cap. 7)* | **Medio-Alto** *(Mitigazione perimetrale senza toccare il server)* |
 
-> **🛡 Nota Architetturale sull'ultimo 10% ( Il limite fisico del Browser ) :**  
-> Il punteggio di **9/10** rappresenta il tetto massimo raggiungibile operando esclusivamente con standard web nativi ( *Vanilla JS* ) senza agenti proprietari sul sistema operativo. Il restante **1/10** riguarda esclusivamente la compromissione a monte dell'OS/Hardware (es. *keylogger* a livello kernel o firmware pre-boot ).
+> **ℹ️ Nota Architetturale sui Limiti del Contesto Browser:**  
+> L'architettura raggiunge il massimo livello di protezione ottenibile operando esclusivamente tramite standard web nativi (*Vanilla JS*) senza l'installazione di agenti proprietari sul sistema operativo. Resta esclusa dal perimetro di difesa qualsiasi compromissione a monte dell'OS o dell'hardware (es. *keylogger* a livello kernel, malware con privilegi amministrativi o firmware compromessi).
 
 </details>
+
 <details>
-<summary><strong>🎯 Espandi Obiettivi e Allineamento Normativo / Tecnico</strong></summary>
+<summary><strong>🎯 Obiettivi del Progetto e Conformità Normativa</strong></summary>
 <br>
 
-- 🌀 **Proof of Concept (PoC):** <br> Architettura software sovrana per **Progressive Web App (📲 PWA)** basata sul **⚙️🪖 Core Panzer v7.9.53+**, il client **PanzerSDK v2.3.9.0**, il visore isolato **Sandbox Viewer v1.0.3.0** e la Dashboard **App Controller v2.4.4.0**, progettata in modalità *🔐 Zero-Trust*.
+- 🌀 **Proof of Concept (PoC) Operativo:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.53+**, il client **PanzerSDK v2.3.9.0**, il visore isolato **Sandbox Viewer v1.0.3.0** e la Dashboard **App Controller v2.4.4.0**, progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
 
-- 🏛️ **Conformità Istituzionale:** <br> Il sistema garantisce **massima resilienza informatica**, continuità operativa *offline-first*, consultazione protetta di atti e documenti della **Pubblica Amministrazione (PA)**, nel pieno rispetto delle linee guida tecniche 📑 **AgID** e del **📜 Codice dell'Amministrazione Digitale (CAD)** per il riuso (*🇪🇺 EUPL v1.2*).
+- 🏛️ **Allineamento Normativo e Riuso PA:** <br> Garantisce continuità operativa *offline-first* e consultazione protetta di atti e documenti per gli operatori della **Pubblica Amministrazione** sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli). Il codice è rilasciato sotto licenza europea **EUPL v1.2** ed è strutturato secondo le linee guida tecniche **AgID** e l'**Art. 69 del Codice dell'Amministrazione Digitale (CAD)** per il riuso del software.
 
-- ⚙️ **Difesa Attiva & Tolleranza ai Guasti:** <br> Implementa strategie avanzate di computazione asincrona isolata, crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`) o Passkey (`WebAuthn PRF` + `HKDF-SHA256`) e tolleranza ai guasti di tipo militare. Garantisce che i dati sensibili rimangano protetti anche su reti degradate (*Lie-Fi 🤥🛜*) o assenti. In caso di manomissione o *data breach* sul file system locale del client, vengono attivate contromisure distruttive di sicurezza e risincronizzazione.
+- ⚙️ **Crittografia Nativa e Tolleranza ai Guasti:** <br> Implementa crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`, 100.000 iterazioni) o Passkey/Biometria (`WebAuthn PRF` + `HKDF-SHA256`), oltre all'ispezione binaria preventiva dei file (*SW Forensics*). Assicura l'operatività anche in assenza totale di rete (*Bunker Mode*) o su connettività degradata (*Lie-Fi*), attivando procedure automatiche di blocco e bonifica dei dati locali (*Tabula Rasa*) in caso di manomissione rilevata o tentativi ripetuti di accesso non autorizzato.
 
 </details>
 <br>
