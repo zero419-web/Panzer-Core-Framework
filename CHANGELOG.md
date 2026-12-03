@@ -369,15 +369,19 @@
 
 <br>
 
-- 🔑🧬 **SDK v2.3.9.0 (`⏱️🛡️ Background Lock 60s su Chrome Mobile, Refresh Sicuro, Bridge IPC & Fallback PRF`):**
+- 🔑🧬 **SDK v2.3.9.0 (`⏱️🛡️ Background Lock 60s su Chrome Mobile, Refresh Sicuro, Bridge IPC, Anti-Doppio Prompt PIN/Passkey & Fallback PRF`):**
 
   <br>
 
-  - ⏱️ **Blocco in Background Dopo 60s su Desktop e Mobile (`_initListeners`, `_handleForegroundResume`, `_lockForBackground`):** Rimossa la chiusura distruttiva su `pagehide` durante i normali refresh; introdotti il timestamp persistente in `localStorage` (`panzer_hidden_at_v1`, `panzer_vault_locked_v1`) e la combinazione `visibilitychange` + `pageshow` + `focus` con guardia anti-duplicato (`_lastResumeHandledAt`) per rilevare il rientro dopo almeno 60 secondi anche quando Chrome mobile congela i timer JS, attivando il blocco già al primo rientro.
+  - 🪳⏱️ **Blocco in Background Dopo 60s su Desktop e Mobile (`_initListeners`, `_handleForegroundResume`, `_lockForBackground`):** Rimossa la chiusura distruttiva su `pagehide` durante i normali refresh; introdotti il timestamp persistente in `localStorage` (`panzer_hidden_at_v1`, `panzer_vault_locked_v1`) e la combinazione `visibilitychange` + `pageshow` + `focus` con guardia anti-duplicato (`_lastResumeHandledAt`) e tracciamento reale dell'uscita in background (`_wentHiddenInSession`, `_lastHiddenAt`) per rilevare il rientro dopo almeno 60 secondi anche quando Chrome mobile congela i timer JS, attivando il blocco già al primo rientro.
 
   <br>
 
-  - 🔄 **Allineamento Comandi IPC e Stato Caveau:** Aggiornato il bridge di `PanzerVaultManager` per gestire con maggiore precisione gli esiti di `CHECK_VAULT_STATUS`, `SUBMIT_PIN`, `CHANGE_PIN`, `LOCK_VAULT`, `UNLOCK_PRF` e `REGISTER_PRF` senza lasciare stati pendenti o chiavi/buffer non bonificati in caso di errore o annullamento.
+  - 🪳🛡️ **Prevenzione Doppio Prompt PIN/Passkey Offline e al Rientro (`_promptUnlockIfLocked`, `_activeUnlockPromise`):** Introdotto un controllo preventivo sullo stato reale del caveau (`checkStatus`) e sullo sblocco appena completato (`_lastUnlockCompletedAt` vs `_lastHiddenAt`), abbinato a una guardia *single-flight* (`_isUnlockPromptActive`, `_activeUnlockPromise`) e al dispatcher centralizzato su `onPromptPin`, impedendo richieste duplicate o ri-blocchi accidentali tra Service Worker, `PanzerVaultManager` e UI dell'app (inclusa la gestione silenziosa dell'inattività a scheda nascosta).
+
+  <br>
+
+  - 🔄 **Allineamento Comandi IPC e Stato Caveau:** Aggiornato il bridge di `PanzerVaultManager` per gestire con maggiore precisione gli esiti di `CHECK_VAULT_STATUS`, `SUBMIT_PIN`, `CHANGE_PIN`, `LOCK_VAULT`, `UNLOCK_PRF` e `REGISTER_PRF` senza lasciare stati pendenti o chiavi/buffer non bonificati in caso di errore o annullamento, eliminando anche definizioni duplicate interne.
 
   <br>
 
