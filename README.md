@@ -313,15 +313,15 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🛡️ Matrice di Copertura Difensiva e Mitigazione del Rischio</strong></summary>
 <br>
 
-* ℹ️ L'adozione del **⚙️ Core Panzer v7.9.53+** e dei relativi moduli estendibili **Zero-Trust** (vedi 🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B)) trasforma il profilo di sicurezza di una Progressive Web App istituzionale. Il sistema passa da un modello passivo (dati salvati in chiaro nella cache standard del browser) a un'architettura di **difesa attiva lato client** su 5 vettori critici, realizzata interamente con API native W3C (*Zero-Dependency*).
+* ℹ️ L'adozione del **⚙️ Core Panzer v7.9.53+** e dei relativi moduli estendibili **Zero-Trust** (vedi 🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B)) trasforma il profilo di sicurezza di una Progressive Web App istituzionale. Il sistema passa da un modello passivo ( *dati salvati in chiaro nella cache standard del browser* ) a un'architettura di **difesa attiva lato client** su 5 vettori critici, realizzata interamente con API native W3C (*Zero-Dependency*).
 
-* 📊 **Copertura del Perimetro Applicativo (Ambiente Browser):**
+* 📊 **Copertura del Perimetro Applicativo ( Ambiente Browser ) :**
 
-  * 🌐 **Web App / PWA Standard:** `■■□□□□□□□□` **Base** *(Dati in chiaro su Cache/IndexedDB, assenza di controllo d'integrità locale e persistenza in memoria).*
+  * 🌐 **Web App / PWA Standard :** `■■□□□□□□□□` **Base** *( Dati in chiaro su Cache/IndexedDB, assenza di controllo d'integrità locale e persistenza in memoria ).*
 
-  * ⚙️ **Panzer-Core (Operativo):** `■■■■■■■□□□` **Avanzato** *(Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey, SW Forensics e Visore Sandbox isolato).*
+  * ⚙️ **Panzer-Core ( Operativo ) :** `■■■■■■■□□□` **Avanzato** *( Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey, SW Forensics e Visore Sandbox isolato ).*
 
-  * 🧩 **Panzer-Core + Moduli Estendibili (Cap. 7):** `■■■■■■■■■□` **Massimo Teorico Browser** *(Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale).*
+  * 🧩 **Panzer-Core + Moduli Estendibili (Cap. 7):** `■■■■■■■■■□` **Massimo Teorico Browser** *( Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale ).*
 
 | Vettore di Minaccia | Web App / PWA Standard | Panzer-Core + Moduli Estendibili | Livello di Mitigazione |
 | :--- | :--- | :--- | :--- |
@@ -368,7 +368,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 🔹 Nello sviluppo web tradizionale, il **Service Worker** viene impiegato come un semplice proxy passivo per velocizzare il caricamento delle pagine ( *caching* ) e garantire la lettura offline di risorse pubbliche. 
 
-**⚙️🪖 Panzer-Core-Framework** ribalta questo paradigma sfruttando l'isolamento nativo del thread Worker (privo di accesso diretto al DOM) per trasformarlo in una vera e propria **🔐 Enclave Crittografica ( `Micro-Kernel di Sicurezza` )** separata dall'interfaccia utente.
+**⚙️🪖 Panzer-Core-Framework** ribalta questo paradigma sfruttando l'isolamento nativo del thread Worker ( `privo di accesso diretto al DOM` ) per trasformarlo in una vera e propria **🔐 Enclave Crittografica ( `Micro-Kernel di Sicurezza` )** separata dall'interfaccia utente.
 
 | Dimensione Operativa | 🌐 Uso Standard (Web / PWA Classica) | ⚙️🪖 Uso in Panzer-Core ( *Enclave Zero-Trust* ) |
 | :--- | :--- | :--- |
