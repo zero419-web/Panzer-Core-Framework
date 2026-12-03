@@ -54,9 +54,10 @@
 
 * **🌿 Controlli Ambientali :** Apertura sicura di documenti tramite **Visore Sandbox isolato** contro file malevoli.
 
+
 | 💡 **Per RTD e CISO** |
 | :--- |
-| Questo repository dimostra come ottenere resilienza offline, cifratura client-side e protezione *Zero-Trust* utilizzando esclusivamente standard nativi del browser (**Zero-Dependency**), azzerando i rischi legati a librerie di terze parti e i costi di licenza. |
+| Questo repository dimostra come ottenere resilienza offline, cifratura client-side e protezione *Zero-Trust* utilizzando esclusivamente standard nativi del browser nel **Core Engine e nell'SDK** (**Zero-Dependency**, con la sola integrazione isolata di *PDF.js* per il rendering rasterizzato nel visore sandbox), riducendo al minimo i rischi di *supply chain* e azzerando i costi di licenza. |
 
 | 🏛️ **Contesto d'Adozione (`Piccoli Comuni & Scudo di Emergenza` 🛡️)** |
 | :--- |
@@ -70,12 +71,11 @@
 | **Autenticazione & Sblocco** | ⚠️ Token di sessione standard | ✅ **PIN (PBKDF2)** + **Passkey/Biometria (WebAuthn PRF)** | ✅ SSO / Biometria / Certificati MDM |
 | **Difesa da Manomissione Locale** | ❌ Nessuna ( fiducia cieca nel disco 💾 ) | ✅ **Firma contestuale (`X-PWA-Hash`)**, Canary & *Thermal Shield* | ✅ Controlli di integrità / Jailbreak-Root detection |
 | **Apertura Documenti Sensibili** | ⚠️ Viewer nativo del browser (rischio exploit) | ✅ **SW Forensics** + **Sandbox `iframe` opaco** rasterizzato | ✅ Viewer isolato proprietario / CDR |
-| **Reazione a Furto / Inattività** | ❌ Sessione persistente | ✅ **Auto-lock (60s)**, zero-out RAM e **Wipe atomico ( *Tabula Rasa* ☢️💣 )** | ✅ Remote Wipe / Blocco selettivo app |
-| **Indipendenza & Supply Chain** | ⚠️ Spesso legata a framework e pacchetti esterni | ✅ **Zero-Dependency** (100% Vanilla JS nativo) | ❌ Codice proprietario chiuso (*Vendor Lock-in*) |
+| **Reazione a Inattività / Accessi Forzati** | ❌ Sessione persistente | ✅ **Auto-lock (60s)**, zero-out RAM e **Wipe locale atomico ( *Tabula Rasa* ☢️💣 )** | ✅ Remote Wipe / Blocco selettivo app |
+| **Indipendenza & Supply Chain** | ⚠️ Spesso legata a framework e pacchetti esterni | ✅ **Zero-Dependency nel Core/SDK** (Vanilla JS + PDF.js isolato) | ❌ Codice proprietario chiuso (*Vendor Lock-in*) |
 | **Costo Licenze & Riuso PA** | 🟢 Variabile | 🟢 **Gratuito — Riuso PA ( 🇪🇺 EUPL v1.2 / Art. 69 CAD )** | 🔴 Canoni annuali per singolo dispositivo/utente |
 
 * **ℹ️💡 Nota per RUP, RTD e CISO :** *Panzer-Core-Framework* non sostituisce un sistema **MDM** completo nella gestione hardware del dispositivo (es. policy di sistema operativo, blocco fotocamera o installazione pacchetti OS), ma **pareggia le garanzie di sicurezza sul perimetro applicativo e documentale**, *offrendo un presidio tattico immediato a costo zero per gli Enti Locali.* 🏛️
-
 
 </details>
 
