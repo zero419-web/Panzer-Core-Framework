@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.53+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.55+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -1602,6 +1602,7 @@ self.addEventListener('message', (event) => {
             return;
         }
 
+        // 📟 Cambio del PIN utente.
         if (eventDataSnapshot.type === 'CHANGE_PIN') {
             const oldBuffer = eventDataSnapshot.oldPinBuffer;
             const newBuffer = eventDataSnapshot.newPinBuffer;
@@ -1628,6 +1629,9 @@ self.addEventListener('message', (event) => {
             }
 
             let db = null;
+            let rawKeyBytes = null;
+            let newCiphertext = null;
+            let newWrappedKey = null;
 
             try {
                 db = await openVaultDB();
@@ -1638,10 +1642,10 @@ self.addEventListener('message', (event) => {
                     const store = tx.objectStore("keys");
                     const req1 = store.get("wrapped_master_key");
                     const req2 = store.get("vault_salt");
-                    
+
                     req1.onsuccess = () => { wrappedKey = req1.result; };
                     req2.onsuccess = () => { salt = req2.result; };
-                    
+
                     tx.oncomplete = () => res();
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
@@ -1649,29 +1653,42 @@ self.addEventListener('message', (event) => {
 
                 if (!wrappedKey || !salt) throw new Error("VAULT_NOT_CONFIGURED");
 
-                const cleanWrappedKey = wrappedKey instanceof ArrayBuffer ? new Uint8Array(wrappedKey) : new Uint8Array(wrappedKey);
-                const cleanSalt = salt instanceof ArrayBuffer ? new Uint8Array(salt) : new Uint8Array(salt);
+                const cleanWrappedKey = wrappedKey instanceof ArrayBuffer
+                    ? new Uint8Array(wrappedKey)
+                    : ArrayBuffer.isView(wrappedKey)
+                        ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
+                        : new Uint8Array(wrappedKey);
+
+                const cleanSalt = salt instanceof ArrayBuffer
+                    ? new Uint8Array(salt)
+                    : ArrayBuffer.isView(salt)
+                        ? new Uint8Array(salt.buffer, salt.byteOffset, salt.byteLength)
+                        : new Uint8Array(salt);
+
+                if (cleanWrappedKey.byteLength <= 12) {
+                    throw new Error("INVALID_WRAPPED_KEY");
+                }
 
                 // 1️⃣ Deriviamo la KEY del VECCHIO PIN per decifrare i byte grezzi della Master Key
                 const oldKek = await deriveKeyFromPinBytes(oldPinBytes, cleanSalt);
                 const iv = cleanWrappedKey.subarray(0, 12);
                 const ciphertext = cleanWrappedKey.subarray(12);
 
-                const rawKeyBytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, oldKek, ciphertext);
+                rawKeyBytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, oldKek, ciphertext);
 
                 // 2️⃣ Deriviamo la KEY del NUOVO PIN e cifriamo i byte per il salvataggio
                 const newSalt = crypto.getRandomValues(new Uint8Array(16));
                 const newKek = await deriveKeyFromPinBytes(newPinBytes, newSalt);
                 const newIv = crypto.getRandomValues(new Uint8Array(12));
 
-                const newCiphertext = await crypto.subtle.encrypt(
+                newCiphertext = await crypto.subtle.encrypt(
                     { name: "AES-GCM", iv: newIv },
                     newKek,
                     rawKeyBytes
                 );
 
                 // Assembla il nuovo pacchetto unificato [12B IV + Ciphertext]
-                const newWrappedKey = new Uint8Array(newIv.length + newCiphertext.byteLength);
+                newWrappedKey = new Uint8Array(newIv.length + newCiphertext.byteLength);
                 newWrappedKey.set(newIv);
                 newWrappedKey.set(new Uint8Array(newCiphertext), newIv.length);
 
@@ -1681,13 +1698,13 @@ self.addEventListener('message', (event) => {
                     const store = tx.objectStore("keys");
                     store.put(newWrappedKey, "wrapped_master_key");
                     store.put(newSalt, "vault_salt");
-                    
+
                     tx.oncomplete = () => res();
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
                 });
 
-                // 4️⃣  AGGIORNAMENTO CHIAVE IN RAM:
+                // 4️⃣ AGGIORNAMENTO CHIAVE IN RAM:
                 encryptionKey = await crypto.subtle.importKey(
                     "raw",
                     rawKeyBytes,
@@ -1697,9 +1714,6 @@ self.addEventListener('message', (event) => {
                 );
                 await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawKeyBytes);
 
-                // Bonifica immediata dei byte grezzi temporanei in RAM
-                new Uint8Array(rawKeyBytes).fill(0);
-
                 event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: true });
                 console.info("🔑🔄 SW: PIN cambiato con successo !");
             } catch (err) {
@@ -1707,13 +1721,25 @@ self.addEventListener('message', (event) => {
                 console.error(`❌🔑 SW Errore Cambio PIN: ${errorMsg}`);
                 event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: errorMsg });
             } finally {
+                if (rawKeyBytes instanceof ArrayBuffer) {
+                    try { new Uint8Array(rawKeyBytes).fill(0); } catch (_) {}
+                    rawKeyBytes = null;
+                }
+                if (newCiphertext instanceof ArrayBuffer) {
+                    try { new Uint8Array(newCiphertext).fill(0); } catch (_) {}
+                    newCiphertext = null;
+                }
+                if (newWrappedKey instanceof Uint8Array) {
+                    try { newWrappedKey.fill(0); } catch (_) {}
+                    newWrappedKey = null;
+                }
                 if (db) { try { db.close(); } catch (_) {} }
                 try { oldPinBytes.fill(0); } catch (_) {}
                 try { newPinBytes.fill(0); } catch (_) {}
             }
             return;
         }
-        
+
         // 🔐🧬 Lettura configurazione WebAuthn PRF dal caveau (senza esporre chiavi)
         if (eventDataSnapshot.type === 'GET_PRF_CONFIG') {
             let db = null;
@@ -2961,22 +2987,28 @@ self.addEventListener('fetch', (event) => {
                 let buffer = null;
                 let decrypted = null;
                 let exactBuffer = null;
+                let plainBytesView = null;
+
                 try {
-					//await waitTillIdle(50);
                     const isOk = await verifyVaultIntegrity();
                     if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
+
                     buffer = await cached.clone().arrayBuffer();
                     decrypted = await decryptBuffer(buffer);
-					if (decrypted) {
-	                    const detectedContentType = cached.headers.get('Content-Type') || '';
-	                    const dotIdx = finalPath.lastIndexOf('.');
-	                    const ext = dotIdx !== -1 ? finalPath.substring(dotIdx + 1).toLowerCase() : '';
-	                    
-	                    const decryptedBytes = new Uint8Array(decrypted);
-	                    exactBuffer = decryptedBytes.buffer.slice(
-	                        decryptedBytes.byteOffset, 
-	                        decryptedBytes.byteOffset + decryptedBytes.byteLength
-	                    );
+                    buffer = null;
+
+                    if (decrypted && decrypted.byteLength > 0) {
+                        const detectedContentType = cached.headers.get('Content-Type') || '';
+                        const dotIdx = finalPath.lastIndexOf('.');
+                        const ext = dotIdx !== -1 ? finalPath.substring(dotIdx + 1).toLowerCase() : '';
+
+                        const decryptedBytes = new Uint8Array(decrypted);
+                        exactBuffer = decryptedBytes.buffer.slice(
+                            decryptedBytes.byteOffset,
+                            decryptedBytes.byteOffset + decryptedBytes.byteLength
+                        );
+                        decryptedBytes.fill(0);
+                        decrypted = null;
 
                         // 🛡️ DNA CHECK FORENSE POST-DECRITTAZIONE SUL PLAINTEXT
                         const decryptedBlob = new Blob([exactBuffer], { type: detectedContentType });
@@ -2985,57 +3017,44 @@ self.addEventListener('fetch', (event) => {
                             throw new Error("VAULT_PLAINTEXT_DNA_CORRUPTED");
                         }
 
-	                    const secureHeaders = new Headers({
-	                        'Content-Type': detectedContentType,
-	                        'X-PWA-Source': 'Bunker-Decrypted', 
-	                        'Content-Length': exactBuffer.byteLength.toString(),
-	                        'Cache-Control': 'private, no-cache, max-age=0',
-	                        'Pragma': 'no-cache',
-	                        'Expires': '0'
-	                    });
-	                    if (ext && CONFIG.extExlPHr.includes(ext)) {
-	                        secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${ext}"`);
-	                    }
-	
-	                    const outResponse = new Response(exactBuffer, { status: 200, headers: secureHeaders });
-						new Uint8Array(buffer).fill(0);
-						new Uint8Array(exactBuffer).fill(0);
-	                    new Uint8Array(decrypted).fill(0);
-	                    decrypted = null;
-	                    exactBuffer = null;
-	                    buffer = null;
-						console.info(`💾🛡️ SW: Risorsa estratta dal, ${targetCache}\nURL : ${finalPath}\n🛡️🧹 SW: Bonifica RAM eseguita.`);
-						// 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-                return injectSecurityHeaders( outResponse );
-					}
-                } catch (err) {
-                    	// 🪝🛡️⏱️ INNESTO TEMPORALE SU FALLIMENTO DECRITTAZIONE (PREVIENE TIMING ATTACKS SULLE CHIAVI)
-					if (typeof injectTimingNoise === 'function') await injectTimingNoise(startFetchTime, 150);
-					 // 🧼 BONIFICA DI EMERGENZA RAM:
-					 if (exactBuffer instanceof ArrayBuffer) {
-					     new Uint8Array(exactBuffer).fill(0);
-                     }
-                    if (buffer instanceof ArrayBuffer) {
-                        new Uint8Array(buffer).fill(0);
-                    }
-                    if (decrypted instanceof ArrayBuffer) {
-                        new Uint8Array(decrypted).fill(0);
-                    }
-                    decrypted = null;
-                    exactBuffer = null;
-                    buffer = null;
+                        plainBytesView = new Uint8Array(exactBuffer);
+                        const safePayloadBlob = new Blob([plainBytesView], { type: detectedContentType });
+                        plainBytesView.fill(0);
+                        plainBytesView = null;
+                        exactBuffer = null;
 
-					// 🏴‍☠️ ACCECAMENTO: Rimozione totale delle tracce crittografiche dall'oggetto errore
-					const cleanDecryptErr = {};
-					const isVaultError = err && err.message === 'VAULT_LOCKED_NO_KEY';
-					Object.defineProperties(cleanDecryptErr, {
-						name: { value: "CryptoShieldError", enumerable: true },
-						message: { value: isVaultError ? "VAULT_LOCKED_NO_KEY" : "Decryption integrity violation", enumerable: true },
-						stack: { value: undefined, configurable: false, writable: false, enumerable: false }
-					});
-					Object.freeze(cleanDecryptErr);
-                    console.error(`❌🔑 SW: Decrittazione fallita per :\n ${finalPath}`);
-                    
+                        const secureHeaders = new Headers({
+                            'Content-Type': detectedContentType,
+                            'X-PWA-Source': 'Bunker-Decrypted',
+                            'Content-Length': safePayloadBlob.size.toString(),
+                            'Cache-Control': 'private, no-cache, max-age=0',
+                            'Pragma': 'no-cache',
+                            'Expires': '0'
+                        });
+                        if (ext && CONFIG.extExlPHr.includes(ext)) {
+                            secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${ext}"`);
+                        }
+
+                        const outResponse = new Response(safePayloadBlob, { status: 200, headers: secureHeaders });
+                        console.info(`💾🛡️ SW: Risorsa estratta dal, ${targetCache}\nURL : ${finalPath}\n🛡️🧹 SW: Bonifica RAM eseguita.`);
+                        return injectSecurityHeaders(outResponse);
+                    }
+
+                    throw new Error("VAULT_PLAINTEXT_EMPTY");
+                } catch (err) {
+                    const isVaultError = err && err.message === 'VAULT_LOCKED_NO_KEY';
+                    // 🪝🛡️⏱️ INNESTO TEMPORALE SU FALLIMENTO DECRITTAZIONE (PREVIENE TIMING ATTACKS SULLE CHIAVI)
+                    if (typeof injectTimingNoise === 'function') {
+                        await injectTimingNoise(startFetchTime, isVaultError ? 150 : 120);
+                    }
+
+                    // 🏴‍☠️ ACCECAMENTO: Rimozione totale delle tracce crittografiche dall'oggetto errore
+                    const cleanDecryptErr = createCleanError(
+                        "CryptoShieldError",
+                        isVaultError ? "VAULT_LOCKED_NO_KEY" : "Decryption integrity violation"
+                    );
+                    console.error(`❌🔑 SW: Decrittazione fallita per :\n ${finalPath}`, cleanDecryptErr);
+
                     if (isVaultError) {
                         // 🚧🔐 Errore temporaneo: caveau bloccato o chiave assente. Nessuna cancellazione della risorsa.
                         // 🖥️ Navigazione HTML: il SW genera la pagina di sblocco (PIN / Passkey) al posto dell'errore.
@@ -3044,21 +3063,43 @@ self.addEventListener('fetch', (event) => {
                             return generateUnlockPage();
                         }
                         return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
-                    } else {
-                        // 🗑️ Errore strutturale/corruzione accertata: la risorsa viene eliminata dalla cache.
-                        let deletedMain = false;
-                        try {
-                            deletedMain = await mainCache.delete(finalPath, { ignoreSearch: true });
-                        } catch (_) {
-                            deletedMain = false;
-                        }
-                        if (deletedMain) {
-                            console.log(`⚠️🧹 SW: Risorsa Corrotta nel ( 🛡️ Bunker )\n✅ eliminata correttamente: ${finalPath}`);
-                            if (isHTML) return await generateErrorPage(globalPlaceholderBlob, url.pathname);
-                            return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
-                        }
                     }
-                    throw cleanDecryptErr; // Rilancia l'errore sterilizzato
+
+                    // 🗑️ Errore strutturale/corruzione accertata: la risorsa viene eliminata dalla cache.
+                    let deletedMain = false;
+                    try {
+                        deletedMain = await mainCache.delete(finalPath, { ignoreSearch: true });
+                    } catch (_) {
+                        deletedMain = false;
+                    }
+                    if (deletedMain) {
+                        console.log(`⚠️🧹 SW: Risorsa Corrotta nel ( 🛡️ Bunker )\n✅ eliminata correttamente: ${finalPath}`);
+                    }
+                    if (isHTML) {
+                        return await generateErrorPage(globalPlaceholderBlob, url.pathname);
+                    }
+                    return new Response(null, {
+                        status: deletedMain ? 404 : 500,
+                        statusText: deletedMain ? "Resource Corrupted & Deleted" : "Vault Decryption Error"
+                    });
+                } finally {
+                    // 🧼 BONIFICA GARANTITA RAM:
+                    if (plainBytesView instanceof Uint8Array) {
+                        try { plainBytesView.fill(0); } catch (_) {}
+                        plainBytesView = null;
+                    }
+                    if (exactBuffer instanceof ArrayBuffer) {
+                        try { new Uint8Array(exactBuffer).fill(0); } catch (_) {}
+                        exactBuffer = null;
+                    }
+                    if (decrypted instanceof ArrayBuffer) {
+                        try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                        decrypted = null;
+                    }
+                    if (buffer instanceof ArrayBuffer) {
+                        try { new Uint8Array(buffer).fill(0); } catch (_) {}
+                        buffer = null;
+                    }
                 }
             } else {
                 try {
@@ -3084,14 +3125,23 @@ self.addEventListener('fetch', (event) => {
                             try {
                                 await userCache.delete(finalPath, { ignoreSearch: true });
                             } catch (_) {}
+                            if (isHTML) {
+                                return await generateErrorPage(globalPlaceholderBlob, url.pathname);
+                            }
                             return new Response(null, { status: 404, statusText: "Resource Tampered & Deleted" });
                         }
                     } else {
+                        if (!isVaultUnlocked && storedHash) {
+                            console.info(`🧬⏳ SW: Impronta X-PWA-Hash presente ma caveau bloccato; ripiego su DNA check per: ${finalPath}`);
+                        }
                         const check = await isValidBlob(blob, mimeType, 0, false, globalAbortController?.signal);
                         if (!check.valid) {
                             try {
                                 await userCache.delete(finalPath, { ignoreSearch: true });
                             } catch (_) {}
+                            if (isHTML) {
+                                return await generateErrorPage(globalPlaceholderBlob, url.pathname);
+                            }
                             return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
                         }
                     }
@@ -3113,7 +3163,7 @@ self.addEventListener('fetch', (event) => {
 			const isImageRequest = (contentsType.includes('image/') && !isHTML) || imgRegex.test(finalPath);
 			
 		    if (isImageRequest && dotIdx > 0) {
-    const basePath = finalPath.substring(0, dotIdx);
+                const basePath = finalPath.substring(0, dotIdx);
 
 		        for (let variantExt of CONFIG.extensions) {
 		            altPath = basePath + '.' + variantExt;
@@ -3121,6 +3171,7 @@ self.addEventListener('fetch', (event) => {
                     let buffer = null;
                     let decrypted = null;
                     let exactBufferIMG = null;
+                    let plainImgView = null;
                     try {
                         const fromMain = await mainCache.match(altPath, { ignoreSearch: true });
                         const fromUser = fromMain ? null : await userCache.match(altPath, { ignoreSearch: true });
@@ -3129,22 +3180,37 @@ self.addEventListener('fetch', (event) => {
                             const contentTypeIMG = altCached.headers.get('Content-Type') || '';
                             if (contentTypeIMG.includes('image/')) {
                                 console.info(`🛸🎯 SW Recovery: Trovata variante :\n ${altPath}`);
-								altCached_Find = true;
+                                altCached_Find = true;
                                 if (altCached.headers.get('X-PWA-Encrypted') === 'true') {
+                                    const isAltOk = await verifyVaultIntegrity();
+                                    if (!isAltOk || !encryptionKey) {
+                                        altCached_Find = false;
+                                        continue;
+                                    }
                                     buffer = await altCached.clone().arrayBuffer();
                                     decrypted = await decryptBuffer(buffer);
-                                    if (decrypted) {
+                                    buffer = null;
+                                    if (decrypted && decrypted.byteLength > 0) {
                                         const variantExtLower = variantExt.toLowerCase();
-                                        
+
                                         const decryptedBytesIMG = new Uint8Array(decrypted);
                                         exactBufferIMG = decryptedBytesIMG.buffer.slice(
-                                            decryptedBytesIMG.byteOffset, 
+                                            decryptedBytesIMG.byteOffset,
                                             decryptedBytesIMG.byteOffset + decryptedBytesIMG.byteLength
                                         );
+                                        decryptedBytesIMG.fill(0);
+                                        decrypted = null;
+
+                                        plainImgView = new Uint8Array(exactBufferIMG);
+                                        const safeImgBlob = new Blob([plainImgView], { type: contentTypeIMG || 'image/png' });
+                                        plainImgView.fill(0);
+                                        plainImgView = null;
+                                        exactBufferIMG = null;
+
                                         const secureHeaders = new Headers({
                                             'Content-Type': contentTypeIMG,
-                                            'X-PWA-Source': 'Bunker-Decrypted', 
-                                            'Content-Length': exactBufferIMG.byteLength.toString(),
+                                            'X-PWA-Source': 'Bunker-Decrypted',
+                                            'Content-Length': safeImgBlob.size.toString(),
                                             'Cache-Control': 'private, no-cache, max-age=0',
                                             'Pragma': 'no-cache',
                                             'Expires': '0'
@@ -3152,14 +3218,10 @@ self.addEventListener('fetch', (event) => {
                                         if (CONFIG.extExlPHr.includes(variantExtLower)) {
                                             secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${variantExtLower}"`);
                                         }
-                        
-                                        const variantResponse = new Response(exactBufferIMG, { status: 200, headers: secureHeaders });
-                                        new Uint8Array(buffer).fill(0);
-                                        new Uint8Array(exactBufferIMG).fill(0);
-                                        new Uint8Array(decrypted).fill(0);
-                                        decrypted = null;
-                                       	// 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-                                       	return injectSecurityHeaders(variantResponse);
+
+                                        const variantResponse = new Response(safeImgBlob, { status: 200, headers: secureHeaders });
+                                        // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
+                                        return injectSecurityHeaders(variantResponse);
                                     }
                                 } else if (fromUser) {
                                     const altBlob = await altCached.clone().blob();
@@ -3197,24 +3259,31 @@ self.addEventListener('fetch', (event) => {
                                         }
                                     }
                                 }
-		                        // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-		                        return injectSecurityHeaders( altCached.clone() );
+                                // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
+                                return injectSecurityHeaders( altCached.clone() );
                             }
                         }
                     } catch (decryptErr) { // 🔇
-                    	// 🧼 BONIFICA DI EMERGENZA RAM:
-                    	if (exactBufferIMG instanceof ArrayBuffer) {
-                    	    new Uint8Array(exactBufferIMG).fill(0);
-                    	}
-                    	if (buffer instanceof ArrayBuffer) {
-                    	    new Uint8Array(buffer).fill(0);
-                    	}
-                    	if (decrypted instanceof ArrayBuffer) {
-                    	    new Uint8Array(decrypted).fill(0);
-                    	}
-                    	decrypted = null;
                         altCached_Find = false;
-						continue;
+                        continue;
+                    } finally {
+                        // 🧼 BONIFICA GARANTITA RAM:
+                        if (plainImgView instanceof Uint8Array) {
+                            try { plainImgView.fill(0); } catch (_) {}
+                            plainImgView = null;
+                        }
+                        if (exactBufferIMG instanceof ArrayBuffer) {
+                            try { new Uint8Array(exactBufferIMG).fill(0); } catch (_) {}
+                            exactBufferIMG = null;
+                        }
+                        if (buffer instanceof ArrayBuffer) {
+                            try { new Uint8Array(buffer).fill(0); } catch (_) {}
+                            buffer = null;
+                        }
+                        if (decrypted instanceof ArrayBuffer) {
+                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                            decrypted = null;
+                        }
                     }
 		        }
 		    }
@@ -3230,24 +3299,35 @@ self.addEventListener('fetch', (event) => {
 			        let bufferP = null;
 			        let decryptedP = null;
 			        let exactBufferP = null;
-			         try {
+			        let plainPlaceholderView = null;
+			        try {
 			            if (globalPlaceholderBlob === null) {
 			                if (placeholder.headers.get('X-PWA-Encrypted') === 'true') {
+			                    const isPhOk = await verifyVaultIntegrity();
+			                    if (isPhOk && encryptionKey) {
 			                        bufferP = await placeholder.clone().arrayBuffer();
 			                        decryptedP = await decryptBuffer(bufferP);
-			                        
-	                            if (decryptedP && decryptedP.byteLength > 0) {
-	                                const decryptedBytesP = new Uint8Array(decryptedP);
-	                                exactBufferP = decryptedBytesP.buffer.slice(
-                                            decryptedBytesP.byteOffset, 
-                                            decryptedBytesP.byteOffset + decryptedBytesP.byteLength
-                                        );
-	                                globalPlaceholderBlob = new Blob([exactBufferP], { type: placeholder.headers.get('Content-Type') || 'image/png' });
-	                                new Uint8Array(bufferP).fill(0);
-	                                new Uint8Array(exactBufferP).fill(0);
-	                                new Uint8Array(decryptedP).fill(0);
-	                                decryptedP = null;
-	                            }
+			                        bufferP = null;
+
+			                        if (decryptedP && decryptedP.byteLength > 0) {
+			                            const decryptedBytesP = new Uint8Array(decryptedP);
+			                            exactBufferP = decryptedBytesP.buffer.slice(
+			                                decryptedBytesP.byteOffset,
+			                                decryptedBytesP.byteOffset + decryptedBytesP.byteLength
+			                            );
+			                            decryptedBytesP.fill(0);
+			                            decryptedP = null;
+
+			                            plainPlaceholderView = new Uint8Array(exactBufferP);
+			                            globalPlaceholderBlob = new Blob(
+			                                [plainPlaceholderView],
+			                                { type: placeholder.headers.get('Content-Type') || 'image/png' }
+			                            );
+			                            plainPlaceholderView.fill(0);
+			                            plainPlaceholderView = null;
+			                            exactBufferP = null;
+			                        }
+			                    }
 							} else {
 		                        globalPlaceholderBlob = await placeholder.clone().blob();
 		                    }
@@ -3260,22 +3340,27 @@ self.addEventListener('fetch', (event) => {
 			                        'Content-Type': placeholder.headers.get('Content-Type') || 'image/png',
 			                        'Content-Length': globalPlaceholderBlob.size.toString(),
 			                        'X-PWA-Source': 'Bunker-Placeholder'
-                    }
+                                }
 			                });
 			            }
 			        } catch (err) { // 🔇
-			            //console.error("❌ SW: Errore decriptazione placeholder: ", err);
 			            // 🧼 BONIFICA DI EMERGENZA RAM:
+			            if (plainPlaceholderView instanceof Uint8Array) {
+			                try { plainPlaceholderView.fill(0); } catch (_) {}
+			                plainPlaceholderView = null;
+			            }
 			            if (exactBufferP instanceof ArrayBuffer) {
-			                new Uint8Array(exactBufferP).fill(0);
+			                try { new Uint8Array(exactBufferP).fill(0); } catch (_) {}
+			                exactBufferP = null;
 			            }
 			            if (bufferP instanceof ArrayBuffer) {
-			                new Uint8Array(bufferP).fill(0);
+			                try { new Uint8Array(bufferP).fill(0); } catch (_) {}
+			                bufferP = null;
 			            }
 			            if (decryptedP instanceof ArrayBuffer) {
-			                new Uint8Array(decryptedP).fill(0);
+			                try { new Uint8Array(decryptedP).fill(0); } catch (_) {}
+			                decryptedP = null;
 			            }
-                    decryptedP = null;
 			        }
 			    }
 				// 🎯 FALLBACK DI EMERGENZA.
@@ -3295,23 +3380,30 @@ self.addEventListener('fetch', (event) => {
 		        console.info(`📦❌ SW: Recupero fallito per: ${finalPath}`);
 		    }
 		    if ( isCoreAsset && !isNewInstallation ) {
-		        if (await checkRealOnline('fetch')) {
-		            console.log(`📡❌ SW CORE: Rete off-line per risorsa critica :\n ${finalPath}`);
-		            CoreAssets_Destroy_Caches();
+		        const isOnlineCore = await checkRealOnline('fetch');
+		        if (isOnlineCore) {
+		            console.info(`⚠️📡 SW CORE: Risorsa critica non recuperabile con rete attiva:\n ${finalPath}`);
+		            await CoreAssets_Destroy_Caches();
+		        } else {
+		            console.info(`📡❌ SW CORE: Rete off-line per risorsa critica:\n ${finalPath}`);
 		        }
-	     	}			
+	     	}
 	     	if (isHTML) {
 		        return await generateErrorPage(globalPlaceholderBlob, url.pathname);
 		    }
-		    return new Response(`📡🚫 Resource Off-line :\n ${finalPath}`, {
-		    status: 503,
-		    statusText: 'Service Unavailable',
-		    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-		    });
+		    const fallbackBody = currentMethod === 'HEAD'
+		        ? null
+		        : `📡🚫 Resource Off-line :\n ${finalPath}`;
+		    return injectSecurityHeaders(new Response(fallbackBody, {
+		        status: 503,
+		        statusText: 'Service Unavailable',
+		        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+		    }));
         }
 		
     })());
 });
+
 
 self.addEventListener('online', () => {
     console.info("📡📶 SW: Rete rilevata! Pronto per nuovi comandi.");
@@ -3712,49 +3804,81 @@ Object.freeze(deriveKeyFromPinBytes);
 
 /**
  * 🔑🎁 KEY WRAPPING (Protezione Master Key a Riposo) :
- * Esporta la Master Key in formato grezzo e la cifra simmetricamente tramite AES-GCM (256-bit) 
- * utilizzando la KEK derivata dal PIN dell'utente. Genera un IV (Initialization Vector) casuale da 12 byte.
+ * Esporta la Master Key in formato grezzo e la cifra simmetricamente tramite AES-GCM (256-bit)
+ * utilizzando la KEK derivata dal PIN dell'utente. Genera un IV (Initialization Vector) casuale da 12 byte
+ * e bonifica in RAM i buffer temporanei sensibili al termine dell'operazione.
  * @param {CryptoKey} masterKey - L'istanza originale della Master Key (extractable: false).
  * @param {Uint8Array} pinBytes - Array binario contenente i byte del PIN per la cifratura del pacchetto.
  * @param {Uint8Array} salt - Vettore di salt casuale associato al caveau.
  * @returns {Promise<Uint8Array>} Il pacchetto binario protetto unificato contenente [12B IV + Ciphertext].
  */
 const wrapMasterKey = async (masterKey, pinBytes, salt) => {
-    const kek = await deriveKeyFromPinBytes(pinBytes, salt);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const exportedKey = await crypto.subtle.exportKey("raw", masterKey);
-    const wrapped = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, kek, exportedKey);
-    
-    const combined = new Uint8Array(iv.length + wrapped.byteLength);
-    combined.set(iv);
-    combined.set(new Uint8Array(wrapped), iv.length);
-    return combined;
+    let exportedKey = null;
+    let wrapped = null;
+    try {
+        const kek = await deriveKeyFromPinBytes(pinBytes, salt);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        exportedKey = await crypto.subtle.exportKey("raw", masterKey);
+        wrapped = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, kek, exportedKey);
+
+        const combined = new Uint8Array(iv.length + wrapped.byteLength);
+        combined.set(iv);
+        combined.set(new Uint8Array(wrapped), iv.length);
+        return combined;
+    } finally {
+        if (exportedKey instanceof ArrayBuffer) {
+            try { new Uint8Array(exportedKey).fill(0); } catch (_) {}
+        }
+        if (wrapped instanceof ArrayBuffer) {
+            try { new Uint8Array(wrapped).fill(0); } catch (_) {}
+        }
+        exportedKey = null;
+        wrapped = null;
+    }
 };
 Object.freeze(wrapMasterKey);
 
 /**
  * 🔑📂 KEY UNWRAPPING (Ripristino Master Key in RAM) :
  * Estrae il vettore IV da 12 byte dal pacchetto cifrato e decifra il payload protetto
- * tramite la KEK derivata dal PIN, reimportando la Master Key come oggetto `CryptoKey` non esportabile.
- * @param {Uint8Array} wrappedData - Il pacchetto binario cifrato estratto dalla stiva IndexedDB.
+ * tramite la KEK derivata dal PIN, reimportando la Master Key come oggetto `CryptoKey` non esportabile
+ * e bonificando in RAM i byte decifrati grezzi al termine dell'operazione.
+ * @param {ArrayBuffer|ArrayBufferView} wrappedData - Il pacchetto binario cifrato estratto dalla stiva IndexedDB.
  * @param {Uint8Array} pinBytes - Array binario contenente i byte del PIN digitato dall'utente.
  * @param {Uint8Array} salt - Vettore di salt associato al caveau.
  * @returns {Promise<CryptoKey>} L'istanza rigenerata della Master Key pronta per il caricamento in RAM volatile.
+ * @throws {TypeError} Se wrappedData non è un ArrayBuffer o una vista ArrayBufferView valida.
  */
 const unwrapMasterKey = async (wrappedData, pinBytes, salt) => {
-    const kek = await deriveKeyFromPinBytes(pinBytes, salt);
-    const data = wrappedData instanceof ArrayBuffer ? new Uint8Array(wrappedData) : wrappedData;
-    const iv = data.subarray(0, 12);
-    const ciphertext = data.subarray(12);
-    
-    const unwrappedRaw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, kek, ciphertext);
-    return await crypto.subtle.importKey(
-        "raw",
-        unwrappedRaw,
-        { name: "AES-GCM", length: 256 },
-        false,
-        ["encrypt", "decrypt"]
-    );
+    let unwrappedRaw = null;
+    try {
+        let data = null;
+        if (wrappedData instanceof ArrayBuffer) {
+            data = new Uint8Array(wrappedData);
+        } else if (ArrayBuffer.isView(wrappedData)) {
+            data = new Uint8Array(wrappedData.buffer, wrappedData.byteOffset, wrappedData.byteLength);
+        } else {
+            throw new TypeError("wrappedData deve essere un ArrayBuffer o una vista ArrayBufferView.");
+        }
+
+        const kek = await deriveKeyFromPinBytes(pinBytes, salt);
+        const iv = data.subarray(0, 12);
+        const ciphertext = data.subarray(12);
+
+        unwrappedRaw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, kek, ciphertext);
+        return await crypto.subtle.importKey(
+            "raw",
+            unwrappedRaw,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["encrypt", "decrypt"]
+        );
+    } finally {
+        if (unwrappedRaw instanceof ArrayBuffer) {
+            try { new Uint8Array(unwrappedRaw).fill(0); } catch (_) {}
+        }
+        unwrappedRaw = null;
+    }
 };
 Object.freeze(unwrapMasterKey);
 
@@ -3790,21 +3914,44 @@ Object.freeze(deriveKeyFromPrfBytes);
  * 🛡️🎁 KEY WRAPPING PRF (Protezione Master Key tramite Passkey):
  * Cifra i byte grezzi della Master Key in AES-GCM 256-bit usando la KEK derivata
  * dall'output WebAuthn PRF e un vettore d'inizializzazione (IV) casuale da 12 byte,
- * restituendo un pacchetto binario unificato [12B IV + Ciphertext].
- * @param {ArrayBuffer|Uint8Array} rawMasterBytes - Byte grezzi della Master Key da proteggere.
+ * restituendo un pacchetto binario unificato [12B IV + Ciphertext] e bonificando
+ * in RAM la copia temporanea in chiaro al termine dell'operazione.
+ * @param {ArrayBuffer|ArrayBufferView} rawMasterBytes - Byte grezzi della Master Key da proteggere (ArrayBuffer o vista tipizzata).
  * @param {Uint8Array} prfBytes - Materiale binario grezzo restituito dall'estensione PRF.
  * @param {Uint8Array} prfSalt - Salt crittografico casuale associato al record PRF.
  * @returns {Promise<Uint8Array>} Pacchetto cifrato unificato [12B IV + Ciphertext].
+ * @throws {TypeError} Se rawMasterBytes non è un ArrayBuffer o una vista ArrayBufferView valida.
  */
 const wrapMasterKeyWithPrf = async (rawMasterBytes, prfBytes, prfSalt) => {
-    const kek = await deriveKeyFromPrfBytes(prfBytes, prfSalt);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const plainCopy = new Uint8Array(rawMasterBytes instanceof ArrayBuffer ? rawMasterBytes : rawMasterBytes.buffer);
-    const wrapped = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, kek, plainCopy);
-    const combined = new Uint8Array(iv.length + wrapped.byteLength);
-    combined.set(iv);
-    combined.set(new Uint8Array(wrapped), iv.length);
-    return combined;
+    let plainCopy = null;
+    try {
+        if (rawMasterBytes instanceof ArrayBuffer) {
+            plainCopy = new Uint8Array(rawMasterBytes.slice(0));
+        } else if (ArrayBuffer.isView(rawMasterBytes)) {
+            plainCopy = new Uint8Array(
+                rawMasterBytes.buffer.slice(
+                    rawMasterBytes.byteOffset,
+                    rawMasterBytes.byteOffset + rawMasterBytes.byteLength
+                )
+            );
+        } else {
+            throw new TypeError("rawMasterBytes deve essere un ArrayBuffer o una vista ArrayBufferView.");
+        }
+
+        const kek = await deriveKeyFromPrfBytes(prfBytes, prfSalt);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const wrapped = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, kek, plainCopy);
+
+        const combined = new Uint8Array(iv.length + wrapped.byteLength);
+        combined.set(iv);
+        combined.set(new Uint8Array(wrapped), iv.length);
+        return combined;
+    } finally {
+        if (plainCopy instanceof Uint8Array) {
+            plainCopy.fill(0);
+        }
+        plainCopy = null;
+    }
 };
 Object.freeze(wrapMasterKeyWithPrf);
 
@@ -4020,9 +4167,10 @@ Object.freeze(sessionKeyStore);
 /**
  * 🔑 GESTIONE STORAGE CHIAVI: Estrazione e Clonazione Strutturata (Key Wrapped & PIN Protected).
  * Recupera l'oggetto CryptoKey opaco da IndexedDB tramite sblocco PIN o ripristina la chiave
- * di sessione ancora valida tramite sessionKeyStore.
- * @param {Uint8Array|null} pinBytes - Byte del PIN opzionali per setup o sblocco.
- * @returns {Promise<CryptoKey|null|boolean|string>} L'istanza della chiave simmetrica non esportabile (extractable: false).
+ * di sessione ancora valida tramite sessionKeyStore, bonificando i buffer temporanei
+ * (inclusi quelli del test canarino) in RAM al termine delle operazioni.
+ * @param {Uint8Array|null} [pinBytes=null] - Byte del PIN opzionali per setup o sblocco.
+ * @returns {Promise<CryptoKey|null|boolean|string>} L'istanza della chiave simmetrica non esportabile (extractable: false), oppure `"WIPED"` / `false` / `null`.
  */
 const getStoredKey = async (pinBytes = null) => {
     if (encryptionKey !== null) return encryptionKey;
@@ -4109,6 +4257,11 @@ const getStoredKey = async (pinBytes = null) => {
         const unwrappedRaw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, kek, ciphertext);
 
         let key = null;
+        let buffer = null;
+        let canaryCiphertext = null;
+        let combined = null;
+        let decrypted = null;
+
         try {
             key = await crypto.subtle.importKey(
                 "raw",
@@ -4123,19 +4276,24 @@ const getStoredKey = async (pinBytes = null) => {
             const testBlob = new Blob([canaryText], { type: "text/plain" });
 
             const canaryIv = crypto.getRandomValues(new Uint8Array(12));
-            const buffer = await testBlob.arrayBuffer();
-            const canaryCiphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: canaryIv }, key, buffer);
+            buffer = await testBlob.arrayBuffer();
+            canaryCiphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv: canaryIv }, key, buffer);
             new Uint8Array(buffer).fill(0);
+            buffer = null;
 
-            const combined = new Uint8Array(canaryIv.length + canaryCiphertext.byteLength);
+            combined = new Uint8Array(canaryIv.length + canaryCiphertext.byteLength);
             combined.set(canaryIv);
             combined.set(new Uint8Array(canaryCiphertext), canaryIv.length);
+            new Uint8Array(canaryCiphertext).fill(0);
+            canaryCiphertext = null;
 
-            const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: combined.subarray(0, 12) }, key, combined.subarray(12));
+            decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: combined.subarray(0, 12) }, key, combined.subarray(12));
             combined.fill(0);
+            combined = null;
 
             const decryptedText = new TextDecoder().decode(decrypted);
             new Uint8Array(decrypted).fill(0);
+            decrypted = null;
 
             if (decryptedText !== canaryText) {
                 throw new Error("CANARY_MISMATCH");
@@ -4147,6 +4305,22 @@ const getStoredKey = async (pinBytes = null) => {
             }
             await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, unwrappedRaw);
         } finally {
+            if (buffer instanceof ArrayBuffer) {
+                try { new Uint8Array(buffer).fill(0); } catch (_) {}
+                buffer = null;
+            }
+            if (canaryCiphertext instanceof ArrayBuffer) {
+                try { new Uint8Array(canaryCiphertext).fill(0); } catch (_) {}
+                canaryCiphertext = null;
+            }
+            if (combined instanceof Uint8Array) {
+                try { combined.fill(0); } catch (_) {}
+                combined = null;
+            }
+            if (decrypted instanceof ArrayBuffer) {
+                try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                decrypted = null;
+            }
             try { new Uint8Array(unwrappedRaw).fill(0); } catch (_) {}
         }
 
@@ -4187,7 +4361,7 @@ const getStoredKey = async (pinBytes = null) => {
                             tx.onabort = () => reject(tx.error);
                         };
                         getReq.onerror = () => reject(getReq.error);
-                        tx.onabort = () => reject(tx.error);
+                        tx.onabort = () => reject(getReq.error);
                     } catch (err) {
                         reject(err);
                     }
@@ -4236,7 +4410,7 @@ Object.freeze(getStoredKey);
  */
 const encryptBlob = async (blob) => {
     if (!encryptionKey) {
-       throw new Error("CRYPTO_KEY_UNAVAILABLE_IN_RAM");
+        throw new Error("CRYPTO_KEY_UNAVAILABLE_IN_RAM");
     }
     const iv = crypto.getRandomValues(new Uint8Array(12));
     let buffer = await blob.arrayBuffer();
@@ -4248,7 +4422,7 @@ const encryptBlob = async (blob) => {
             encryptionKey,
             buffer
         );
-		// 🚨 ZERO-TRUST: Sovrascrittura immediata del plaintext in RAM per prevenire Memory Inspection di terze parti.
+        // 🚨 ZERO-TRUST: Sovrascrittura immediata del plaintext in RAM per prevenire Memory Inspection di terze parti.
         new Uint8Array(buffer).fill(0);
         buffer = null;
 
@@ -4257,17 +4431,23 @@ const encryptBlob = async (blob) => {
         combined.set(new Uint8Array(ciphertext), iv.length);
 
         const outBlob = new Blob([combined], { type: blob.type });
-
-        combined.fill(0);
-        combined = null;
-        ciphertext = null;
-
         return outBlob;
     } catch (err) {
         console.error("❌🛡️ SW: Errore durante la cifratura del file.");
-        if (buffer instanceof ArrayBuffer) new Uint8Array(buffer).fill(0);
-        if (combined instanceof Uint8Array) combined.fill(0);
         throw err;
+    } finally {
+        if (buffer instanceof ArrayBuffer) {
+            try { new Uint8Array(buffer).fill(0); } catch (_) {}
+            buffer = null;
+        }
+        if (ciphertext instanceof ArrayBuffer) {
+            try { new Uint8Array(ciphertext).fill(0); } catch (_) {}
+            ciphertext = null;
+        }
+        if (combined instanceof Uint8Array) {
+            try { combined.fill(0); } catch (_) {}
+            combined = null;
+        }
     }
 };
 Object.freeze(encryptBlob);
