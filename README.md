@@ -367,7 +367,7 @@ location ~* \.(webmanifest|js)$ {
 
 - 🏛️ **Allineamento Normativo e Riuso PA:** <br> Garantisce continuità operativa *offline-first* e consultazione protetta di atti e documenti per gli operatori della **Pubblica Amministrazione** sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli). Il codice è rilasciato sotto licenza europea **EUPL v1.2** ed è strutturato secondo le linee guida tecniche **AgID** e l'**Art. 69 del Codice dell'Amministrazione Digitale (CAD)** per il riuso del software.
 
-- ⚙️ **Crittografia Nativa e Tolleranza ai Guasti:** <br> Implementa crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`, 100.000 iterazioni) o Passkey/Biometria (`WebAuthn PRF` + `HKDF-SHA256`), bonifica RAM garantita in `finally` con slicing esatto delle viste e ispezione binaria preventiva dei file (*SW Forensics*). Assicura l'operatività anche in assenza totale di rete (*Bunker Mode*) o su connettività degradata (*Lie-Fi*), attivando procedure automatiche di blocco e bonifica dei dati locali (*Tabula Rasa*) in caso di manomissione rilevata o tentativi ripetuti di accesso non autorizzato.
+- ⚙️ **Crittografia Nativa e Tolleranza ai Guasti:** <br> Implementa crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`, iterazioni modificabile dal CONFIG `PBKDF2_PIN_Interations` con fallback di 100.000 ) o Passkey/Biometria (`WebAuthn PRF` + `HKDF-SHA256`), bonifica RAM garantita in `finally` con slicing esatto delle viste e ispezione binaria preventiva dei file (*SW Forensics*). Assicura l'operatività anche in assenza totale di rete (*Bunker Mode*) o su connettività degradata (*Lie-Fi*), attivando procedure automatiche di blocco e bonifica dei dati locali (*Tabula Rasa*) in caso di manomissione rilevata o tentativi ripetuti di accesso non autorizzato.
 
 </details>
 <br>
@@ -411,7 +411,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <summary><strong>🔹 1. Espandi Core Engine ( `ServiceWorker.js` - v7.9.55+ )</strong></summary>
 <br>
 
-- **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`):** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`100.000 iterazioni PBKDF2, SHA-256`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale), con bonifica RAM garantita in `finally` e slicing esatto delle viste (`byteOffset` / `byteLength`).
+- **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`):** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`CONFIG.PBKDF2_PIN_Interations: 900000, iterazioni PBKDF2, SHA-256`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale), con bonifica RAM garantita in `finally` e slicing esatto delle viste (`byteOffset` / `byteLength`).
 
 - **⏳🔑 Session Key Store con TTL (`sessionKeyStore`):** <br> Stiva temporanea cifrata in IndexedDB con scadenza a 10 minuti (`SESSION_TTL_MS = 600.000 ms`) per preservare in sicurezza la chiave di sessione anche durante la sospensione/ibernazione del Service Worker senza estendere la durata della sessione.
 
