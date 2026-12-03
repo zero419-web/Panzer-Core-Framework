@@ -319,28 +319,35 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🛡️ Matrice di Copertura Difensiva e Mitigazione del Rischio</strong></summary>
 <br>
 
-* ℹ️ L'adozione del **⚙️ Core Panzer v7.9.53+** e dei relativi moduli estendibili **Zero-Trust** (vedi 🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B)) trasforma il profilo di sicurezza di una Progressive Web App istituzionale. Il sistema passa da un modello passivo ( *dati salvati in chiaro nella cache standard del browser* ) a un'architettura di **difesa attiva lato client** su 5 vettori critici, realizzata interamente con API native W3C (*Zero-Dependency*).
+* ℹ️ L'adozione del **⚙️🪖 Core Panzer v7.9.53+** e dei relativi moduli estendibili **Zero-Trust** (vedi 🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B)) trasforma il profilo di sicurezza di una Progressive Web App istituzionale. Il sistema passa da un modello passivo ( *dati salvati in chiaro nella cache standard del browser* ) a un'architettura di **difesa attiva lato client** su 5 vettori critici, realizzata interamente con API native W3C (*Zero-Dependency* nel Core/SDK, con la sola integrazione isolata di *PDF.js* nel visore sandbox).
 
-* 📊 **Copertura del Perimetro Applicativo ( Ambiente Browser ) :**
+* 📊 **Copertura del Perimetro Applicativo ( Ambiente Browser ) e Modello Ibrido :**
 
-  * 🌐 **Web App / PWA Standard :** `■■□□□□□□□□` **Base** *( Dati in chiaro su Cache/IndexedDB, assenza di controllo d'integrità locale e persistenza in memoria ).*
+  * 🌐 **Web App / PWA Standard :** `■■□□□□□□□□` **Base** 
+     * ( *Dati in chiaro su Cache/IndexedDB, assenza di controllo d'integrità locale e persistenza in memoria* ).
 
-  * ⚙️ **Panzer-Core ( Operativo ) :** `■■■■■■■□□□` **Avanzato** *( Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey, SW Forensics e Visore Sandbox isolato ).*
+  * ⚙️ **Panzer-Core ( Operativo ) :** `■■■■■■■□□□` **Avanzato** 
+     * ( *Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey PRF, firma `X-PWA-Hash`, SW Forensics e Visore Sandbox isolato* ).
 
-  * 🧩 **Panzer-Core + Moduli Estendibili (Cap. 7):** `■■■■■■■■■□` **Massimo Teorico Browser** *( Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale ).*
+  * 🧩 **Panzer-Core + Moduli Estendibili ( 🧞 Cap. 7 ):** `■■■■■■■■■□` **Massimo Teorico Browser**
+     * ( *Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale* ).
+
+  * 🔀🛡️ **Modello Ibrido ( `Panzer-Core + OS Nativo Android / Windows` ):** `■■■■■■■■■■` ** Prossimo a MAM/MDM ( `Presidio Operativo & Documentale a Costo Zero` )** 
+     * ( *Abbina caveau cifrato, auto-lock 60s, bonifica RAM e wipe locale di Panzer a funzioni native gratuite del sistema operativo come Trova il mio dispositivo e blocco singola app/chiosco, avvicinandosi molto a un MDM/MAM sul piano operativo e documentale senza canoni di licenza* ).
 
 | Vettore di Minaccia | Web App / PWA Standard | Panzer-Core + Moduli Estendibili | Livello di Mitigazione |
 | :--- | :--- | :--- | :--- |
-| **💾 Dati a Riposo (Offline)** | ❌ Dati in chiaro su Cache / IndexedDB | ✅ **AES-GCM 256-bit** (`PWA_Vault`) + **Geofencing AAD** *(estensione Cap. 7)* | **Elevato** *(Inaccessibile a caveau chiuso o fuori perimetro)* |
-| **🧠 Memoria Volatile (RAM)** | ❌ Buffer esposti fino al Garbage Collector | ✅ **Zeroization esplicita** (`.fill(0)`) nel blocco `finally` + *Anti-Profiling* | **Medio-Alto** *(Riduzione finestra di esposizione in RAM)* |
+| **💾 Dati a Riposo (Offline)** | ❌ Dati in chiaro su Cache / IndexedDB | ✅ **AES-GCM 256-bit** (`PWA_Vault`) con Key Wrapping PIN/PRF, firma `X-PWA-Hash` su `userCache` + **Geofencing AAD** *(estensione Cap. 7)* | **Elevato** *(Inaccessibile a caveau chiuso o fuori perimetro)* |
+| **🧠 Memoria Volatile (RAM)** | ❌ Buffer esposti fino al Garbage Collector | ✅ **Auto-lock (60s)**, **`sessionKeyStore` (TTL 10m)** + **Zeroization esplicita** (`.fill(0)`) nel blocco `finally` + *Anti-Profiling* | **Medio-Alto** *(Riduzione finestra di esposizione in RAM)* |
 | **📡 Transito & Sync di Rete** | ⚠️ Token statici / vulnerabilità a reti *Lie-Fi* | ✅ **Profilazione dinamica RTT** + **Trans-cifratura effimera** e **P2P WebRTC** *(Cap. 7)* | **Elevato** *(Resilienza offline e protezione end-to-end)* |
-| **📸 Esfiltrazione Visiva** | ❌ Nessuna tracciabilità su foto o screenshot | ✅ **Visore Sandbox rasterizzato** + **Steganografia LSB** e *Overlay Self-Healing* *(Cap. 7)* | **Elevato** *(Isolamento exploit e tracciabilità forense)* |
+| **📸 Esfiltrazione Visiva** | ❌ Nessuna tracciabilità su foto o screenshot | ✅ **Visore Sandbox rasterizzato** (`iframe` opaco, zero `innerHTML`, zeroization buffer) + **Steganografia LSB** e *Overlay Self-Healing* *(Cap. 7)* | **Elevato** *(Isolamento exploit e tracciabilità forense)* |
 | **🏛 Applicativi Legacy PA** | ❌ Esposti a XSS e *Vendor Lock-In* | ✅ **Iniezione passiva SW** + CSP Nonce dinamico + *Honeypot Canary* *(Cap. 7)* | **Medio-Alto** *(Mitigazione perimetrale senza toccare il server)* |
 
-> **ℹ️ Nota Architetturale sui Limiti del Contesto Browser:**  
-> L'architettura raggiunge il massimo livello di protezione ottenibile operando esclusivamente tramite standard web nativi (*Vanilla JS*) senza l'installazione di agenti proprietari sul sistema operativo. Resta esclusa dal perimetro di difesa qualsiasi compromissione a monte dell'OS o dell'hardware (es. *keylogger* a livello kernel, malware con privilegi amministrativi o firmware compromessi).
+> **ℹ️ Nota Architetturale sui Limiti del Contesto Browser e sul Modello Ibrido:**  
+> L'architettura raggiunge il massimo livello di protezione ottenibile operando esclusivamente tramite standard web nativi (*Vanilla JS* + *PDF.js* isolato nel visore) senza l'installazione di agenti proprietari sul sistema operativo. In abbinamento alle funzioni native gratuite del sistema operativo (*Modello Ibrido*), il presidio sul campo si avvicina molto a un sistema MDM/MAM per tutela operativa e documentale, fermo restando che resta esclusa dal perimetro di difesa qualsiasi compromissione a monte dell'OS o dell'hardware (es. *keylogger* a livello kernel, malware con privilegi amministrativi o firmware compromessi).
 
 </details>
+<br>
 
 <details>
 <summary><strong>🎯 Obiettivi del Progetto e Conformità Normativa</strong></summary>
