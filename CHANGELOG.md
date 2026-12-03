@@ -1,7 +1,26 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.53+ )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.55+ )</strong></summary>
+
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.55+ (<code>🧹🛡️ Bonifica RAM Garantita, Slicing Viste & Hardening Cache Hit / Fallback</code>)</strong></summary>
+
+<br>
+
+- 🧹🔐 **Bonifica RAM Garantita & Slicing Viste (`wrapMasterKeyWithPrf`, `wrapMasterKey`, `unwrapMasterKey`, `encryptBlob`, `getStoredKey`, `CHANGE_PIN`):** <br> Introdotto l'azzeramento sistematico con `.fill(0)` nei blocchi `finally` per i buffer sensibili temporanei (incluso il test canarino e i buffer cifrati/in chiaro intermedi) e lo slicing esatto (`byteOffset` / `byteLength`) per `ArrayBuffer` e viste `ArrayBufferView`.
+
+<br>
+
+- 🗄️🛡️ **Hardening Cache Hit Layer, Varianti & Placeholder (`fetch`):** <br> Evitata la sovrascrittura prematura dei buffer decifrati prima della creazione dei `Blob`/`Response` dedicati, aggiunta la bonifica in `finally` anche su varianti immagine e placeholder, allineato il fallback `generateErrorPage` sulle richieste HTML non cifrate e sostituito il lancio di oggetti plain non-`Error` con risposte HTTP coerenti e log sterilizzati (`createCleanError`).
+
+<br>
+
+- 📡🚧 **Hardening Sezione V (Critical Fallback Block):** <br> Aggiunta l'attesa esplicita (`await`) su `CoreAssets_Destroy_Caches()`, distinta la segnalazione tra risorsa critica non recuperabile con rete attiva e rete offline, gestito il corpo `null` per richieste `HEAD` su risposta `503` e applicata `injectSecurityHeaders` sul fallback finale.
+
+</details>
 
 <br>
 
