@@ -85,6 +85,7 @@ const CONFIG = {
         cacheName:      'PA_PANZER_ENGINE_v7.9.55',
     userCacheName: 'user_PA_PANZER_ENGINE_v7.9.55',
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
+	PBKDF2_PIN_Interations: 900000,
 	MAX_PATH_LENGTH: 400,
     ALLOWED_SCHEMES: [
         'http:',
@@ -3886,13 +3887,14 @@ const verifyVaultIntegrity = async () => {
 };
 Object.freeze(verifyVaultIntegrity);
 
-// Contatore globale tentativi falliti in RAM per anti-brute-force
+// 🕐 Contatore globale tentativi falliti in RAM per anti-brute-force
 let failedPinAttempts = 0;
 
 /**
  * 🔑🗝️ DERIVAZIONE CHIAVE KEK (Key Encryption Key) :
  * Deriva una chiave crittografica simmetrica sicura a 256 bit dai byte grezzi del PIN utente
- * combinandoli con un Salt casuale tramite l'algoritmo standard industriale PBKDF2 (100.000 iterazioni, SHA-256).
+ * combinandoli con un Salt casuale tramite l'algoritmo standard industriale PBKDF2
+ * (numero di iterazioni configurabile tramite CONFIG.PBKDF2_PIN_Interations, default 100.000, SHA-256).
  * @param {Uint8Array} pinBytes - Array binario contenente i byte del PIN inserito dall'operatore.
  * @param {Uint8Array} salt - Vettore di salt crittografico casuale (16 byte) recuperato dal database.
  * @returns {Promise<CryptoKey>} L'istanza della chiave derivata utilizzata esclusivamente per il Key Wrapping.
@@ -3905,8 +3907,11 @@ const deriveKeyFromPinBytes = async (pinBytes, salt) => {
         false,
         ["deriveKey"]
     );
+    const pinIterations = (typeof CONFIG?.PBKDF2_PIN_Interations === "number" && Number.isFinite(CONFIG.PBKDF2_PIN_Interations) && CONFIG.PBKDF2_PIN_Interations > 0)
+        ? CONFIG.PBKDF2_PIN_Interations
+        : 100000;
     return await crypto.subtle.deriveKey(
-        { name: "PBKDF2", salt: salt, iterations: 100000, hash: "SHA-256" },
+        { name: "PBKDF2", salt: salt, iterations: pinIterations, hash: "SHA-256" },
         keyMaterial,
         { name: "AES-GCM", length: 256 },
         false,
