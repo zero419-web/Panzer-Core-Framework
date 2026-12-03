@@ -80,7 +80,7 @@
 
 | 🛡️💡 **Strategia Consigliata per RTD e CISO: Il "Modello Ibrido" a Costo Zero (`OS Nativo + Panzer`)** |
 | :--- |
-| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file e autodistruzione locale (*Tabula Rasa*).<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete) a budget zero, documentabile in sede di valutazione d'impatto (DPIA / GDPR) e adeguamento alle misure di sicurezza NIS2.* |
+| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file e autodistruzione locale (*Tabula Rasa*).<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete) a budget zero, documentabile in sede di valutazione d'impatto (DPIA / GDPR) e adeguamento alle misure di sicurezza NIS2.* |
 
 </details>
 <br>
@@ -332,7 +332,7 @@ location ~* \.(webmanifest|js)$ {
   * 🧩 **Panzer-Core + Moduli Estendibili ( 🧞 Cap. 7 ):** `■■■■■■■■■□` **Massimo Teorico Browser**
      * ( *Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale* ).
 
-  * 🔀🛡️ **Modello Ibrido ( `Panzer-Core + OS Nativo Android / Windows` ):** `■■■■■■■■■■` ** Prossimo a MAM/MDM ( `Presidio Operativo & Documentale a Costo Zero` )** 
+  * 🔀🛡️ **Modello Ibrido ( `Panzer-Core + OS Nativo Android / Windows` ):** <br> `■■■■■■■■■■` ** Prossimo a MAM/MDM ( `Presidio Operativo & Documentale a Costo Zero` )** 
      * ( *Abbina caveau cifrato, auto-lock 60s, bonifica RAM e wipe locale di Panzer a funzioni native gratuite del sistema operativo come Trova il mio dispositivo e blocco singola app/chiosco, avvicinandosi molto a un MDM/MAM sul piano operativo e documentale senza canoni di licenza* ).
 
 | Vettore di Minaccia | Web App / PWA Standard | Panzer-Core + Moduli Estendibili | Livello di Mitigazione |
