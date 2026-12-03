@@ -1495,6 +1495,102 @@ self.addEventListener('message', (event) => {
             return;
         }
 
+
+// 🛡️ VALIDAZIONE PIN / PASSPHRASE NON BANALE (setup e nuovo PIN):
+const COMMON_WEAK_PATTERNS = [
+    "password", "passphrase", "admin", "administrator", "root", "qwerty",
+    "azerty", "qwertz", "letmein", "welcome", "changeme", "default",
+    "secret", "vault", "caveau", "panzer", "bunker", "1234567890",
+    "0987654321", "abcdefgh", "zyxwvuts", "iloveyou", "monkey", "dragon"
+];
+
+const validateNonTrivialPin = (pinBytes) => {
+    if (!(pinBytes instanceof Uint8Array) || pinBytes.length < 16 || pinBytes.length > 32) {
+        return "Il PIN deve essere compreso tra 16 e 32 caratteri.";
+    }
+
+    let text = null;
+    try {
+        text = new TextDecoder('utf-8', { fatal: false }).decode(pinBytes);
+        const chars = Array.from(text);
+        const lower = text.toLowerCase();
+
+        // 1. Caratteri identici o quasi assenza di varietà / bassa entropia
+        const uniqueChars = new Set(chars);
+        if (uniqueChars.size < 6) {
+            return "PIN troppo banale: usa almeno 6 caratteri differenti.";
+        }
+
+        const freqMap = new Map();
+        for (let i = 0; i < chars.length; i++) {
+            const ch = chars[i];
+            freqMap.set(ch, (freqMap.get(ch) || 0) + 1);
+        }
+        let entropy = 0;
+        for (const count of freqMap.values()) {
+            const p = count / chars.length;
+            entropy -= p * Math.log2(p);
+        }
+        if (entropy < 2.35) {
+            return "PIN troppo prevedibile: aumenta la varietà dei caratteri.";
+        }
+
+        // 2. Sequenze monotone crescenti o decrescenti (anche parziali/a blocchi)
+        let ascRun = 1;
+        let descRun = 1;
+        let maxRun = 1;
+        for (let i = 1; i < chars.length; i++) {
+            const diff = chars[i].codePointAt(0) - chars[i - 1].codePointAt(0);
+            if (diff === 1) {
+                ascRun++;
+                descRun = 1;
+            } else if (diff === -1) {
+                descRun++;
+                ascRun = 1;
+            } else {
+                ascRun = 1;
+                descRun = 1;
+            }
+            if (ascRun > maxRun) maxRun = ascRun;
+            if (descRun > maxRun) maxRun = descRun;
+        }
+        if (maxRun >= 6) {
+            return "PIN troppo banale: evita sequenze continue o invertite.";
+        }
+
+        // 3. Pattern ripetuti (completi o a blocchi ripetuti)
+        for (let patLen = 1; patLen <= Math.floor(chars.length / 2); patLen++) {
+            const unit = chars.slice(0, patLen).join("");
+            const repeated = unit.repeat(Math.ceil(chars.length / patLen)).slice(0, chars.length);
+            if (repeated === text) {
+                return "PIN troppo banale: evita blocchi o sequenze ripetute.";
+            }
+        }
+        for (let blockLen = 3; blockLen <= 8; blockLen++) {
+            for (let i = 0; i <= chars.length - (blockLen * 2); i++) {
+                const b1 = chars.slice(i, i + blockLen).join("");
+                const b2 = chars.slice(i + blockLen, i + (blockLen * 2)).join("");
+                if (b1 === b2) {
+                    return "PIN troppo banale: evita ripetizioni di blocchi.";
+                }
+            }
+        }
+
+        // 4. Parole o sequenze banali note
+        const compact = lower.replace(/[^a-z0-9]/g, "");
+        for (let i = 0; i < COMMON_WEAK_PATTERNS.length; i++) {
+            const token = COMMON_WEAK_PATTERNS[i];
+            if (lower.includes(token) || compact.includes(token)) {
+                return "PIN troppo banale: evita parole o sequenze comuni.";
+            }
+        }
+
+        return null;
+    } finally {
+        text = null;
+    }
+};
+
         if (eventDataSnapshot.type === 'SUBMIT_PIN') {
             const startPinTime = performance.now(); // ⏱️ Marcatore temporale.
             const pinArrayBuffer = eventDataSnapshot.pinBuffer;
@@ -1509,6 +1605,11 @@ self.addEventListener('message', (event) => {
                 let key = null;
 
                 if (mode === 'setup') {
+                    const pinStrengthError = validateNonTrivialPin(pinBytes);
+                    if (pinStrengthError) {
+                        event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: pinStrengthError });
+                        return;
+                    }
                     encryptionKey = null;
                     
                     // 🛠️ SETUP:
@@ -1614,11 +1715,12 @@ self.addEventListener('message', (event) => {
             const oldPinBytes = new Uint8Array(oldBuffer);
             const newPinBytes = new Uint8Array(newBuffer);
 
-            // 🛑 CONTROLLO: Lunghezza nuovo PIN obbligatoria tra 16 e 32 caratteri
-            if (newPinBytes.length < 16 || newPinBytes.length > 32) {
+            // 🛑 CONTROLLO: Lunghezza e robustezza nuovo PIN obbligatorie (16-32 caratteri, non banale)
+            const newPinStrengthError = validateNonTrivialPin(newPinBytes);
+            if (newPinStrengthError) {
                 oldPinBytes.fill(0);
                 newPinBytes.fill(0);
-                event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: "Il nuovo PIN deve essere compreso tra 16 e 32 caratteri." });
+                event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: newPinStrengthError });
                 return;
             }
 
@@ -4735,7 +4837,7 @@ const generateUnlockPage = () => {
     const script = `
 (function(){
   var m=document.getElementById('m'),p=document.getElementById('p'),
-      b=document.getElementById('b'),k=document.getElementById('k');
+      clr=document.getElementById('clr'),b=document.getElementById('b'),k=document.getElementById('k');
   var prfCfg=null;
   var getSW=function(){return navigator.serviceWorker.controller;};
   var done=function(){
@@ -4763,12 +4865,13 @@ const generateUnlockPage = () => {
   });
 
   var go=function(){
-    var v=p.value.trim();
+    var v=p.value;
     if(v.length<16||v.length>32){fail('⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).','#fbbf24');return;}
     var sw=getSW();
     if(!sw){fail('⚠️ Controller non attivo. Ricarica la pagina.','#fbbf24');return;}
     p.value='';b.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica PIN...';
     var buf=new TextEncoder().encode(v).buffer;
+    v='';
     sw.postMessage({type:'SUBMIT_PIN',pinBuffer:buf,mode:'unlock'},[buf]);
   };
 
@@ -4791,6 +4894,7 @@ const generateUnlockPage = () => {
     finally{ch.fill(0);}
   };
 
+  if(clr){clr.addEventListener('click',function(){p.value='';m.textContent='🔒🔑 Inserisci il PIN per sbloccare il caveau:';m.style.color='#cbd5e1';p.focus();});}
   b.addEventListener('click',go);
   k.addEventListener('click',goPrf);
   p.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
@@ -4800,7 +4904,7 @@ const generateUnlockPage = () => {
   navigator.serviceWorker.addEventListener('controllerchange',ask);
 })();`;
 
-    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><input id="p" type="password" maxlength="32" placeholder="Inserisci PIN (16-32 caratteri)" autocomplete="off"><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="Inserisci PIN (16-32 caratteri)" autocomplete="current-password" spellcheck="false" autocapitalize="off"><button id="clr" type="button" title="Svuota campo">✕</button></div><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
 
     return new Response(html, {
         status: 200,
