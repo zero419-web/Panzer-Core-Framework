@@ -92,9 +92,12 @@ export class PanzerVaultManager {
         this._lockedWhileHidden = false;
         // 👁️ True solo dopo che questa istanza di pagina è realmente passata in background (visibilityState === 'hidden')
         this._wentHiddenInSession = false;
-        // 🛡️ Guardia anti-concorrenza per evitare doppi modali PIN/Passkey simultanei (es. SW/App + SDK)
+        // 🕒 Timestamp dell'ultima uscita in background, per distinguere uno sblocco già avvenuto al rientro
+        this._lastHiddenAt = 0;
+        // 🛡️ Guardia anti-concorrenza e single-flight per evitare doppi modali PIN/Passkey simultanei
         this._isUnlockPromptActive = false;
         this._lastUnlockCompletedAt = 0;
+        this._activeUnlockPromise = null;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
 
@@ -201,20 +204,23 @@ export class PanzerVaultManager {
 
         const hiddenStart = this._readHiddenAt() || this._hiddenAt;
         const elapsedHidden = hiddenStart ? (now - hiddenStart) : 0;
+        if (hiddenStart && hiddenStart > this._lastHiddenAt) {
+            this._lastHiddenAt = hiddenStart;
+        }
         this._hiddenAt = null;
         this._writeHiddenAt(null);
-
-        if (this._wentHiddenInSession && (this._lockedWhileHidden || this._hasPersistedLockFlag())) {
-            this._lockedWhileHidden = true;
-            this.handleVisibilityResume();
-            return;
-        }
 
         if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
             this._lockedWhileHidden = true;
             this._setPersistedLockFlag(true);
             this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
             this._lockForBackground();
+            this.handleVisibilityResume();
+            return;
+        }
+
+        if (this._wentHiddenInSession && (this._lockedWhileHidden || this._hasPersistedLockFlag())) {
+            this._lockedWhileHidden = true;
             this.handleVisibilityResume();
             return;
         }
@@ -238,9 +244,10 @@ export class PanzerVaultManager {
         } catch (_) {}
 
         // 🔎 Se era stato impostato un blocco persistente prima di chiudere/ricaricare la scheda,
-        // verifica subito all'avvio se il tempo in background era già scaduto e allinea il SW senza duplicare il prompt di boot
+        // verifica subito all'avvio se il tempo in background (>60s) era già scaduto e blocca il SW.
         const persistedHiddenAt = this._readHiddenAt();
         if (persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) {
+            this._lastHiddenAt = persistedHiddenAt;
             this._setPersistedLockFlag(true);
             this._writeHiddenAt(null);
             queueMicrotask(() => this.lockSession());
@@ -261,6 +268,7 @@ export class PanzerVaultManager {
                 this._wentHiddenInSession = true;
                 const now = Date.now();
                 this._hiddenAt = now;
+                this._lastHiddenAt = now;
                 this._writeHiddenAt(now);
 
                 clearTimeout(this._backgroundTimer);
@@ -315,6 +323,8 @@ export class PanzerVaultManager {
     async _lockForBackground() {
         clearTimeout(this._backgroundTimer);
         this._backgroundTimer = null;
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = null;
         this._hiddenAt = null;
         this._writeHiddenAt(null);
 
@@ -381,7 +391,7 @@ export class PanzerVaultManager {
 
     /**
      * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
-     * o su riapertura con stato di blocco persistente.
+     * o su riapertura con stato di blocco persistente (>60s in background).
      * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
      */
     handleVisibilityResume() {
@@ -392,6 +402,14 @@ export class PanzerVaultManager {
         const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
         this._lockedWhileHidden = false;
         this._pendingReopenLog = null;
+
+        // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
+        // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
+        if (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt) {
+            this._setPersistedLockFlag(false);
+            this.resetInactivityTimer();
+            return false;
+        }
 
         // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
         this.lockSession();
@@ -410,6 +428,20 @@ export class PanzerVaultManager {
     _lockForInactivity() {
         this._setPersistedLockFlag(true);
         this.lockSession();
+
+        // 👁️ Se la scheda non è visibile, accoda il blocco per il rientro evitando doppi prompt
+        if (document.visibilityState && document.visibilityState !== 'visible') {
+            this._wentHiddenInSession = true;
+            this._lockedWhileHidden = true;
+            if (!this._pendingReopenLog) {
+                this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+            }
+            if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
+                this.sdk.onVaultLocked('inactivity_hidden');
+            }
+            return;
+        }
+
         const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
         void this._promptUnlockIfLocked('unlock', `🔒 Sessione bloccata per inattività (${mins} min). Inserisci il PIN o usa Passkey:`);
     }
@@ -732,80 +764,92 @@ export class PanzerVaultManager {
      * @returns {Promise<boolean>}
      */
     async unlockVaultWithFallback(onPinFallback = null) {
+        if (this._activeUnlockPromise) {
+            return await this._activeUnlockPromise;
+        }
         if (this._isUnlockPromptActive || (Date.now() - this._lastUnlockCompletedAt < 2000)) {
             return true;
         }
-        this._isUnlockPromptActive = true;
-        let prfOutputCopy = null;
-        try {
-            const supported = await this.canUsePrf();
-            if (supported) {
-                const prfCfg = await this._getPrfConfigFromSW();
-                if (prfCfg.enabled && prfCfg.credentialId && prfCfg.salt) {
-                    const credIdBytes = prfCfg.credentialId instanceof ArrayBuffer
-                        ? new Uint8Array(prfCfg.credentialId)
-                        : new Uint8Array(prfCfg.credentialId);
-                    const saltBytes = prfCfg.salt instanceof ArrayBuffer
-                        ? new Uint8Array(prfCfg.salt)
-                        : new Uint8Array(prfCfg.salt);
 
-                    const challenge = crypto.getRandomValues(new Uint8Array(32));
-                    try {
-                        const assertion = await navigator.credentials.get({
-                            publicKey: {
-                                challenge,
-                                rpId: window.location.hostname,
-                                userVerification: 'required',
-                                allowCredentials: [{
-                                    type: 'public-key',
-                                    id: credIdBytes
-                                }],
-                                extensions: {
-                                    prf: {
-                                        eval: {
-                                            first: saltBytes
+        this._activeUnlockPromise = (async () => {
+            this._isUnlockPromptActive = true;
+            let prfOutputCopy = null;
+            try {
+                const supported = await this.canUsePrf();
+                if (supported) {
+                    const prfCfg = await this._getPrfConfigFromSW();
+                    if (prfCfg.enabled && prfCfg.credentialId && prfCfg.salt) {
+                        const credIdBytes = prfCfg.credentialId instanceof ArrayBuffer
+                            ? new Uint8Array(prfCfg.credentialId)
+                            : new Uint8Array(prfCfg.credentialId);
+                        const saltBytes = prfCfg.salt instanceof ArrayBuffer
+                            ? new Uint8Array(prfCfg.salt)
+                            : new Uint8Array(prfCfg.salt);
+
+                        const challenge = crypto.getRandomValues(new Uint8Array(32));
+                        try {
+                            const assertion = await navigator.credentials.get({
+                                publicKey: {
+                                    challenge,
+                                    rpId: window.location.hostname,
+                                    userVerification: 'required',
+                                    allowCredentials: [{
+                                        type: 'public-key',
+                                        id: credIdBytes
+                                    }],
+                                    extensions: {
+                                        prf: {
+                                            eval: {
+                                                first: saltBytes
+                                            }
                                         }
                                     }
                                 }
+                            });
+
+                            challenge.fill(0);
+
+                            const extResults = assertion?.getClientExtensionResults?.();
+                            const firstPrf = extResults?.prf?.results?.first;
+
+                            if (firstPrf instanceof ArrayBuffer && firstPrf.byteLength > 0) {
+                                prfOutputCopy = firstPrf.slice(0);
+                                const swRes = await this._sendPrfUnlockToSW(prfOutputCopy);
+                                prfOutputCopy = null;
+
+                                if (swRes.success) {
+                                    this._lockedWhileHidden = false;
+                                    this._setPersistedLockFlag(false);
+                                    this._writeHiddenAt(null);
+                                    this._isUnlockPromptActive = false;
+                                    this._lastUnlockCompletedAt = Date.now();
+                                    this.resetInactivityTimer();
+                                    return true;
+                                }
                             }
-                        });
-
-                        challenge.fill(0);
-
-                        const extResults = assertion?.getClientExtensionResults?.();
-                        const firstPrf = extResults?.prf?.results?.first;
-
-                        if (firstPrf instanceof ArrayBuffer && firstPrf.byteLength > 0) {
-                            prfOutputCopy = firstPrf.slice(0);
-                            const swRes = await this._sendPrfUnlockToSW(prfOutputCopy);
-                            prfOutputCopy = null;
-
-                            if (swRes.success) {
-                                this._lockedWhileHidden = false;
-                                this._setPersistedLockFlag(false);
-                                this._writeHiddenAt(null);
-                                this._isUnlockPromptActive = false;
-                                this._lastUnlockCompletedAt = Date.now();
-                                this.resetInactivityTimer();
-                                return true;
-                            }
+                        } finally {
+                            try { challenge.fill(0); } catch (_) {}
                         }
-                    } finally {
-                        try { challenge.fill(0); } catch (_) {}
                     }
                 }
+            } catch (_) {
+                // 🔁 Fallback silenzioso e sicuro al PIN (non brucia i tentativi PIN)
+            } finally {
+                if (prfOutputCopy instanceof ArrayBuffer) {
+                    try { new Uint8Array(prfOutputCopy).fill(0); } catch (_) {}
+                    prfOutputCopy = null;
+                }
             }
-        } catch (_) {
-            // 🔁 Fallback silenzioso e sicuro al PIN (non brucia i tentativi PIN)
-        } finally {
-            if (prfOutputCopy instanceof ArrayBuffer) {
-                try { new Uint8Array(prfOutputCopy).fill(0); } catch (_) {}
-                prfOutputCopy = null;
-            }
-        }
 
-        this._isUnlockPromptActive = false;
-        return await this._promptUnlockIfLocked('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:', onPinFallback);
+            this._isUnlockPromptActive = false;
+            return await this._promptUnlockIfLocked('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:', onPinFallback);
+        })();
+
+        try {
+            return await this._activeUnlockPromise;
+        } finally {
+            this._activeUnlockPromise = null;
+        }
     }
 
     /**
@@ -1114,8 +1158,14 @@ export class PanzerSDK {
             buttonTextCol: "#ffffff"
         }));
 
-        // ⚙️ Hook di callback UI e Telemetria
-        this.onPromptPin = options.onPromptPin || (() => {});
+        // ⚙️ Hook di callback UI e Telemetria (con guardia anti-doppio modale PIN)
+        const rawOnPromptPin = typeof options.onPromptPin === 'function' ? options.onPromptPin : (() => {});
+        this.onPromptPin = (mode, msg) => {
+            if (mode === 'unlock' && this.vaultManager && typeof this.vaultManager._promptUnlockIfLocked === 'function') {
+                return this.vaultManager._promptUnlockIfLocked(mode, msg, rawOnPromptPin);
+            }
+            return rawOnPromptPin(mode, msg);
+        };
         this.onProgress = options.onProgress || (() => {});
         this.onComplete = options.onComplete || (() => {});
         this.onError = options.onError || (() => {});
