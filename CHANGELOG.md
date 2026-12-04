@@ -355,8 +355,26 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.0 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.4.0 )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.0 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.4.2 )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ APP v2.4.4.2 (<code>🎲🔑 Generatore PIN 32 Caratteri, Conferma Post-Copia & Bonifica Zero-Trust</code>)</strong></summary>
+
+<br>
+
+- 🪳 `app.js` (`🎲🔑 Generatore Random PIN (32) in Setup & Bonifica Zero-Trust`):
+
+  <br>
+
+  - 🎲🔐 **Generatore PIN a 32 Caratteri (`showPinModal` -> `mode === 'setup'`):** Aggiunto il pulsante `🎲 Genera random PIN (32)` sotto `Crea Caveau Cifrato` con pannello interno nella stessa card (campo `readOnly`, toggle `👁️`, `📋 Copia PIN (32)`, avviso con richiamo alla pulizia della clipboard su Android/iOS/Windows/macOS/Linux, checkbox `☑️` attivata solo dopo copia e `🧹 Pulisci e torna alla creazione` per precompilare i campi e bonificare il riquadro temporaneo).
+
+  <br>
+
+  - 🧾 **Perché e benefici:** Riduce l'errore umano nella creazione di PIN lunghi e complessi, riduce le distrazioni bloccando la conferma finché il PIN non è stato copiato e bonifica i dati temporanei prima di proseguire.
+
+</details>
 <br>
 
 <details>
