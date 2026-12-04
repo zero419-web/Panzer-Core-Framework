@@ -370,17 +370,19 @@ location ~* \.(webmanifest|js)$ {
 * ℹ️ L'adozione del **⚙️🪖 Core Panzer v7.9.55+** e dei relativi moduli estendibili **Zero-Trust** (vedi 🧞 [Capitolo 7](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-architettura-di-transito) & [Sezione B](https://github.com/zero419-web/Panzer-Core-Framework/wiki/8-Architettura-di-Transito-Sezione-B)) trasforma il profilo di sicurezza di una Progressive Web App istituzionale. Il sistema passa da un modello passivo ( *dati salvati in chiaro nella cache standard del browser* ) a un'architettura di **difesa attiva lato client** su 5 vettori critici, realizzata interamente con API native W3C (*Zero-Dependency* nel Core/SDK, con la sola integrazione isolata di *PDF.js* nel visore sandbox).
 
 * 📊 **Copertura del Perimetro Applicativo ( Ambiente Browser ) e Modello Ibrido :**
+   * ⚠️ **Nota, Scala comparativa :** la scala e il confronto sono indicatori qualitativi di **posizionamento rispetto a una PWA standard, non una percentuale certificata o una misura assoluta.** L'impatto concreto varia in base al punto di partenza, alla **configurazione adottata e al contesto d'uso reale,** restando sempre entro i perimetri del browser e dei **limiti propri del motore/OS.**
 
-  * 🌐 **Web App / PWA Standard :** `■■□□□□□□□□` **Base** 
-     * ( *Dati in chiaro su Cache/IndexedDB, assenza di controllo d'integrità locale e persistenza in memoria* ).
+* 🌐 **Web App / PWA Standard:** `██░░░░░░░░` **2/10 (`20%`) — Base :**
+  *( Dati in chiaro su `Cache/IndexedDB`, assenza di controllo d'integrità locale e persistenza in memoria ).*
 
-  * ⚙️ **Panzer-Core ( Operativo ) :** `■■■■■■■□□□` **Avanzato** 
-     * ( *Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey PRF, firma `X-PWA-Hash`, SW Forensics, bonifica RAM in `finally` / slicing viste e Visore Sandbox isolato* ).
+* ⚙️ **Panzer-Core (Operativo):** `███████░░░` **7/10 (`70%`) — Avanzato :**
+  *( Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey PRF, firma `X-PWA-Hash`, SW Forensics, bonifica RAM in `finally` / slicing viste e Visore Sandbox isolato ).*
 
-  * 🧩 **Panzer-Core + Moduli Estendibili ( 🧞 Cap. 7 ):** `■■■■■■■■■□` **Massimo Teorico Browser**
-     * ( *Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale* ).
+* 🧩 **Panzer-Core + Moduli Estendibili (🧞 Cap. 7):** `████████▌░` **8.5/10 (`85%`) — Massimo Teorico Browser :**
+  *( Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale ).*
 
-  * 🔀🛡️ **Modello Ibrido ( `Panzer-Core + OS Nativo Android / Windows` ):** <br> `■■■■■■■■■■` ** Prossimo a MAM/MDM ( `Presidio Operativo & Documentale a Costo Zero` )** 
+* 🔀🛡️ **Modello Ibrido (`Panzer-Core + OS Nativo Android / Windows`) :** `█████████▌` **9.5/10 (`95%`) — Prossimo a MAM/MDM**
+  *( `Presidio Operativo & Documentale a Costo Zero` ) :*   
      * ( *Abbina caveau cifrato, auto-lock 60s, bonifica RAM e wipe locale di Panzer a funzioni native gratuite del sistema operativo come Trova il mio dispositivo e blocco singola app/chiosco, avvicinandosi molto a un MDM/MAM sul piano operativo e documentale senza canoni di licenza* ).
 
 | Vettore di Minaccia | Web App / PWA Standard | Panzer-Core + Moduli Estendibili | Livello di Mitigazione |
