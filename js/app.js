@@ -633,7 +633,7 @@ flushPendingManifestLoad();
                     } else {
                         const errMsg = res?.error || 'Associazione annullata o non riuscita.';
                         logToTerminal('warn', `⚠️ Associazione Passkey PRF fallita -> fallback al PIN: ${errMsg}`);
-                        setModalFeedback(`⚠️ ${errMsg} — Puoi riprovare o passare al PIN.`, '#fbbf24');
+                        setModalFeedback(`⚠️ Associazione non completata — Puoi riprovare o usare il PIN.`, '#fbbf24');
 
                         const cardEl = pinModal.querySelector('div');
                         if (cardEl && !document.getElementById('pa-prf-to-pin-btn')) {
