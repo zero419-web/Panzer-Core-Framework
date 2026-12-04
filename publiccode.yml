@@ -15,9 +15,8 @@ softwareType: standalone/web
 description:
   it:
     shortDescription: >-
-      Blueprint di sicurezza Zero-Trust & Zero-Dependency per operatori PA sul
-      campo (Polizia Locale, Protezione Civile, Sanità, Controlli) con PWA
-      Offline-First, caveau cifrato e Visore Sandbox.
+      Blueprint Zero-Trust & Zero-Dependency per operatori PA sul campo con PWA
+      Offline-First, caveau cifrato e Visore Sandbox isolato.
     longDescription: >
       Blueprint architetturale di difesa attiva e Proof of Concept (PoC) per
       Progressive Web App (PWA) Zero-Dependency basata su Core Panzer in
@@ -56,8 +55,7 @@ description:
   en:
     shortDescription: >-
       Zero-Trust & Zero-Dependency security blueprint for PA field operators
-      (Local Police, Civil Protection, Healthcare, Inspections) with Offline-First
-      PWA, encrypted vault, and Sandbox Viewer.
+      with Offline-First PWA, encrypted vault, and isolated Sandbox Viewer.
     longDescription: >
       Active-defense architectural blueprint and Proof of Concept (PoC) for a
       sovereign, Zero-Dependency Progressive Web App (PWA) powered by Panzer Core
