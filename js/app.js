@@ -552,10 +552,10 @@ flushPendingManifestLoad();
                                             if (skipBtn) skipBtn.disabled = false;
                                             regBtn.textContent = origRegText;
                                             if (setupMsg) {
-                                                setupMsg.textContent = `⚠️ ${regRes?.error || 'Associazione non completata.'} Puoi riprovare o usare solo il PIN.`;
+                                                setupMsg.textContent = `⚠️ ${regRes?.error || 'Associazione non completata.'} Puoi riprovare oppure cliccare "Salta" per continuare con il PIN.`;
                                                 setupMsg.style.color = '#fbbf24';
                                             }
-                                            logToTerminal('warn', `⚠️ Associazione PRF non completata: ${regRes?.error || 'annullata'}`);
+                                            logToTerminal('warn', `⚠️ Associazione PRF non completata -> fallback al solo PIN: ${regRes?.error || 'annullata'}`);
                                         }
                                     });
                                 }
@@ -632,8 +632,32 @@ flushPendingManifestLoad();
                         logToTerminal('success', '🔐🧬 Passkey PRF associata correttamente al caveau.');
                     } else {
                         const errMsg = res?.error || 'Associazione annullata o non riuscita.';
-                        logToTerminal('warn', `⚠️ Associazione Passkey PRF: ${errMsg}`);
-                        setModalFeedback(`⚠️ ${errMsg}`, '#fbbf24');
+                        logToTerminal('warn', `⚠️ Associazione Passkey PRF fallita -> fallback al PIN: ${errMsg}`);
+                        setModalFeedback(`⚠️ ${errMsg} — Puoi riprovare o passare al PIN.`, '#fbbf24');
+
+                        const cardEl = pinModal.querySelector('div');
+                        if (cardEl && !document.getElementById('pa-prf-to-pin-btn')) {
+                            const toPinBtn = document.createElement('button');
+                            toPinBtn.type = 'button';
+                            toPinBtn.id = 'pa-prf-to-pin-btn';
+                            toPinBtn.style.cssText = 'width: 100%; padding: 10px; margin-top: 10px; background: #0f172a; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem;';
+                            toPinBtn.textContent = '🔐 Continua con PIN';
+                            toPinBtn.addEventListener('click', () => {
+                                if (sdk && sdk.vaultManager && typeof sdk.vaultManager.checkStatus === 'function') {
+                                    sdk.vaultManager.checkStatus((st) => {
+                                        if (st && st.configured && !st.unlocked) {
+                                            showPinModal('unlock', '🔒 Inserisci il PIN per sbloccare il caveau:');
+                                        } else {
+                                            closeModalCleanly();
+                                        }
+                                    });
+                                } else {
+                                    closeModalCleanly();
+                                }
+                            });
+                            btn.insertAdjacentElement('afterend', toPinBtn);
+                        }
+
                         if (pin1Input) pin1Input.focus();
                     }
                 });

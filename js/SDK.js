@@ -1082,6 +1082,9 @@ export class PanzerVaultManager {
             };
 
             let credential = null;
+            let createdWithoutPrfExtension = false;
+            let getChallenge = null;
+
             const attempts = [
                 { mode: 'platform', prf: true, label: 'Passkey interna + PRF' },
                 { mode: null, prf: true, label: 'Authenticator esterno (USB/NFC/QR) + PRF' },
@@ -1096,6 +1099,7 @@ export class PanzerVaultManager {
                 try {
                     credential = await navigator.credentials.create(buildCreateOptions(step.mode, step.prf));
                     if (credential?.rawId) {
+                        createdWithoutPrfExtension = !step.prf;
                         lastErr = null;
                         break;
                     }
@@ -1117,12 +1121,49 @@ export class PanzerVaultManager {
             }
 
             const extResults = credential?.getClientExtensionResults?.();
-            const firstPrf = extResults?.prf?.results?.first;
+            let firstPrf = extResults?.prf?.results?.first;
+
+            if (!(firstPrf instanceof ArrayBuffer) || firstPrf.byteLength === 0) {
+                if (createdWithoutPrfExtension) {
+                    try {
+                        getChallenge = crypto.getRandomValues(new Uint8Array(32));
+                        const assertion = await navigator.credentials.get({
+                            publicKey: {
+                                challenge: getChallenge,
+                                rpId: window.location.hostname,
+                                userVerification: 'required',
+                                allowCredentials: [{
+                                    type: 'public-key',
+                                    id: credential.rawId
+                                }],
+                                extensions: {
+                                    prf: {
+                                        eval: {
+                                            first: prfSalt
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        getChallenge.fill(0);
+                        getChallenge = null;
+
+                        const getExtResults = assertion?.getClientExtensionResults?.();
+                        firstPrf = getExtResults?.prf?.results?.first;
+                    } catch (prfGetErr) {
+                        if (typeof logToTerminal === 'function') {
+                            logToTerminal('warn', `⚠️ Verifica PRF post-create (get) non riuscita (${prfGetErr?.name || 'Error'}).`);
+                        }
+                    } finally {
+                        try { if (getChallenge) getChallenge.fill(0); } catch (_) {}
+                    }
+                }
+            }
 
             if (!(firstPrf instanceof ArrayBuffer) || firstPrf.byteLength === 0) {
                 return {
                     success: false,
-                    error: 'Credenziale creata, ma l\'authenticator non ha restituito il risultato PRF in fase di creazione.'
+                    error: 'Credenziale creata, ma l\'authenticator non ha restituito il risultato PRF.'
                 };
             }
 
@@ -1182,6 +1223,7 @@ export class PanzerVaultManager {
             try { if (prfSalt) prfSalt.fill(0); } catch (_) {}
             try { if (challenge) challenge.fill(0); } catch (_) {}
             try { if (userId) userId.fill(0); } catch (_) {}
+            try { if (typeof getChallenge !== 'undefined' && getChallenge) getChallenge.fill(0); } catch (_) {}
             try { if (credIdCopy instanceof ArrayBuffer) new Uint8Array(credIdCopy).fill(0); } catch (_) {}
             try { if (saltCopy instanceof ArrayBuffer) new Uint8Array(saltCopy).fill(0); } catch (_) {}
             try { if (prfCopy instanceof ArrayBuffer) new Uint8Array(prfCopy).fill(0); } catch (_) {}
