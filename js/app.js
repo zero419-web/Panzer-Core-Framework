@@ -273,6 +273,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const scrubGeneratedPinBox = () => {
             const genInp = document.getElementById('pa-gen-pin-input');
             const eyeBtn = document.getElementById('pa-gen-pin-eye-btn');
+            const confirmRow = document.getElementById('pa-gen-pin-confirm-row');
             const confirmChk = document.getElementById('pa-gen-pin-confirm-chk');
             const cleanBtn = document.getElementById('pa-gen-pin-clean-btn');
             const copyFeedback = document.getElementById('pa-gen-pin-copy-msg');
@@ -288,9 +289,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             if (confirmChk) {
                 confirmChk.checked = false;
+                confirmChk.disabled = true;
+            }
+            if (confirmRow) {
+                confirmRow.style.opacity = '0.5';
+                confirmRow.style.cursor = 'not-allowed';
             }
             if (cleanBtn) {
                 cleanBtn.disabled = true;
+                cleanBtn.style.opacity = '0.55';
             }
             if (copyFeedback) {
                 copyFeedback.textContent = '';
@@ -485,7 +492,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 card.appendChild(setupMainView);
 
-                // 📦 Sotto-blocco B: Contenitore interno PIN generato (readOnly + 👁️ + 📋 + Avviso + ☑️ + 🧹)
+                // 📦 Sotto-blocco B: Contenitore interno PIN generato (readOnly + 👁️ + 📋 + Avviso + ☑️ bloccata fino a copia + 🧹)
                 const genBox = document.createElement('div');
                 genBox.id = 'pa-setup-generated-box';
                 genBox.style.cssText = 'display: none; text-align: left;';
@@ -534,22 +541,24 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const warnArea = document.createElement('textarea');
                 warnArea.id = 'pa-gen-pin-warning';
                 warnArea.readOnly = true;
-                warnArea.rows = 5;
+                warnArea.rows = 6;
                 warnArea.style.cssText = 'width: 100%; padding: 10px; box-sizing: border-box; background: #0f172a; border: 1px solid #475569; color: #cbd5e1; font-size: 0.82rem; line-height: 1.45; border-radius: 6px; resize: none; overflow-y: auto; margin-bottom: 12px;';
-                warnArea.value = '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito questo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza PIN (né Passkey associata) il caveau cifrato non è recuperabile.\n• Prima completa "Crea Caveau Cifrato", poi potrai associare Passkey / Biometria (WebAuthn PRF) per l\'accesso rapido.';
+                warnArea.value = '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito questo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza PIN (né Passkey associata) il caveau cifrato non è recuperabile.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Prima completa "Crea Caveau Cifrato", poi potrai associare Passkey / Biometria (WebAuthn PRF) per l\'accesso rapido.';
                 genBox.appendChild(warnArea);
 
                 const confirmRow = document.createElement('label');
+                confirmRow.id = 'pa-gen-pin-confirm-row';
                 confirmRow.htmlFor = 'pa-gen-pin-confirm-chk';
-                confirmRow.style.cssText = 'display: flex; gap: 8px; align-items: flex-start; font-size: 0.84rem; color: #f8fafc; cursor: pointer; margin-bottom: 12px;';
+                confirmRow.style.cssText = 'display: flex; gap: 8px; align-items: flex-start; font-size: 0.84rem; color: #f8fafc; cursor: not-allowed; opacity: 0.5; margin-bottom: 12px;';
 
                 const confirmChk = document.createElement('input');
                 confirmChk.type = 'checkbox';
                 confirmChk.id = 'pa-gen-pin-confirm-chk';
+                confirmChk.disabled = true;
                 confirmChk.style.cssText = 'margin-top: 2px; width: 16px; height: 16px; accent-color: #2563eb; cursor: pointer; flex-shrink: 0;';
 
                 const confirmSpan = document.createElement('span');
-                confirmSpan.textContent = '☑️ Ho salvato il PIN in un luogo sicuro e ho letto l\'avviso.';
+                confirmSpan.textContent = '☑️ Ho copiato e salvato il PIN al sicuro (casella attiva dopo Copia).';
 
                 confirmRow.appendChild(confirmChk);
                 confirmRow.appendChild(confirmSpan);
@@ -640,8 +649,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             const eyeBtn = document.getElementById('pa-gen-pin-eye-btn');
             const copyBtn = document.getElementById('pa-gen-pin-copy-btn');
             const copyFeedback = document.getElementById('pa-gen-pin-copy-msg');
+            const confirmRow = document.getElementById('pa-gen-pin-confirm-row');
             const confirmChk = document.getElementById('pa-gen-pin-confirm-chk');
             const cleanAndReturnBtn = document.getElementById('pa-gen-pin-clean-btn');
+
+            const enableConfirmCheckboxAfterCopy = () => {
+                if (confirmChk) {
+                    confirmChk.disabled = false;
+                }
+                if (confirmRow) {
+                    confirmRow.style.opacity = '1';
+                    confirmRow.style.cursor = 'pointer';
+                }
+            };
 
             if (confirmChk && cleanAndReturnBtn) {
                 confirmChk.addEventListener('change', () => {
@@ -683,7 +703,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     if (copyFeedback) {
                         if (copiedOk) {
-                            copyFeedback.textContent = '📋✅ PIN (32) copiato negli appunti.';
+                            enableConfirmCheckboxAfterCopy();
+                            copyFeedback.textContent = '📋✅ PIN (32) copiato: spunta la casella per proseguire.';
                             copyFeedback.style.color = '#4ade80';
                         } else {
                             copyFeedback.textContent = '⚠️ Copia manuale dal campo (👁️ per visualizzare).';
@@ -703,7 +724,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                     genInp.type = 'password';
                     genInp.value = generatedPinDraft;
                     if (eyeBtn) eyeBtn.textContent = '👁️';
-                    if (confirmChk) confirmChk.checked = false;
+                    if (confirmChk) {
+                        confirmChk.checked = false;
+                        confirmChk.disabled = true;
+                    }
+                    if (confirmRow) {
+                        confirmRow.style.opacity = '0.5';
+                        confirmRow.style.cursor = 'not-allowed';
+                    }
                     if (cleanAndReturnBtn) {
                         cleanAndReturnBtn.disabled = true;
                         cleanAndReturnBtn.style.opacity = '0.55';
@@ -713,13 +741,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                     setupMainView.style.display = 'none';
                     genBox.style.display = 'block';
-                    setModalFeedback('🎲🔐 PIN forte (32 caratteri) generato: salvalo prima di tornare alla creazione.', '#38bdf8');
+                    setModalFeedback('🎲🔐 PIN forte (32 caratteri) generato: copialo e salvalo prima di proseguire.', '#38bdf8');
                 });
             }
 
             if (cleanAndReturnBtn && setupMainView && genBox) {
                 cleanAndReturnBtn.addEventListener('click', () => {
-                    if (!confirmChk || !confirmChk.checked) return;
+                    if (!confirmChk || confirmChk.disabled || !confirmChk.checked) return;
 
                     const pin1El = document.getElementById('pa-pin-1');
                     const pin2El = document.getElementById('pa-pin-2');
