@@ -4772,49 +4772,67 @@ const cleanUserCache = async (forceAll = false) => {
 };
 Object.freeze(cleanUserCache);
 
-/**
+/** v2.0
  * 🖥️🚨 INTERFACCIA DI CORTESIA: Generatore Statico Fallback Digitale (503).
  * Rilascia al frontend un documento HTML sterile d'emergenza in modalità provvisoria Della Risorsa Non Trovata.
- * @param {Blob|string|null} logoBlob - Blob di byte del logo dell Ente, se null inserisce un generica imagine Icona (!) rossa.
+ * @param {Blob|string|null} logoBlob - Blob di byte del logo dell Ente, se null inserisce una generica icona (!) rossa.
  * @param {string} failedPath - URI telematico della risorsa che ha generato il blocco.
  * @returns {Promise<Response>} Flusso HTML di cortesia iniettato con header di sicurezza.
  */
-const generateErrorPage = async(logoBlob, failedPath) => {
+const generateErrorPage = async (logoBlob, failedPath) => {
     const svgNewLogo = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmY0NDQ0IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxsaW5lIHgxPSIxMiIgeTE9IjgiIHgyPSIxMiIgeTI9IjEyIi8+PGxpbmUgeDE9IjEyIiB5MT0iMTYiIHgyPSIxMi4wMSIgeTI9IjE2Ii8+PC9zdmc+";
     let imgContent = svgNewLogo;
 
-    if (logoBlob instanceof Blob) {
+    if (typeof Blob !== 'undefined' && logoBlob instanceof Blob) {
         try {
             imgContent = await new Promise((res, rej) => {
                 const r = new FileReader();
-                r.onloadend = () => res(r.result);
+                r.onloadend = () => (typeof r.result === 'string' && r.result ? res(r.result) : rej(new Error("EmptyDataUrl")));
                 r.onerror = () => rej(new Error("ReadFailed"));
                 r.readAsDataURL(logoBlob);
             });
         } catch (e) {
-            // 🏴‍☠️ ANTI-PROFILING: Log di sicurezza protetto da tracciamento
-            console.warn("⚠️ SW: ErrorPage B64 Not Blob...", createCleanError("AssetLoadingError", "Fallimento decodifica risorsa grafica di fallback"));
+            if (typeof createCleanError === 'function') {
+                // ⚠️🏴‍☠️ LOG ANTI-PROFILING:
+                console.warn("⚠️ SW: ErrorPage B64 Not Blob...", createCleanError("AssetLoadingError", "Fallimento decodifica risorsa grafica di fallback"));
+            } else {
+                console.warn("⚠️ SW: ErrorPage B64 Not Blob...");
+            }
+            imgContent = svgNewLogo;
         }
     }
 
     // 🔒 PARSING & SANITIZZAZIONE URI: Protezione da sequenze malformate e troncatura preventiva
+    const maxPathLen = (typeof CONFIG !== 'undefined' && Number.isFinite(Number(CONFIG.MAX_PATH_LENGTH)))
+        ? Number(CONFIG.MAX_PATH_LENGTH)
+        : 200;
+
     let decodedPath = '???';
     try {
-        decodedPath = decodeURIComponent(failedPath || '???').substring(0, CONFIG.MAX_PATH_LENGTH || 200);
+        decodedPath = decodeURIComponent(failedPath || '???').slice(0, maxPathLen);
     } catch (e) {
         decodedPath = 'URI non valido';
     }
 
-    // 🛡️ ENTITY ENCODING: Neutralizzazione del testo prima dell'iniezione nel DOM
-    const safePath = escapeHtml(decodedPath);
+    // 🛡️ ENTITY ENCODING: Neutralizzazione sicura anche senza helper esterno
+    const fallbackEscapeHtml = (str) => String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 
-    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{display:flex;justify-content:center;align-items:center;height:100vh;margin:0;background:#000;font-family:sans-serif;color:#fff;overflow:hidden}.box{width:95vw;height:95vh;border:2px solid red;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;box-sizing:border-box;padding:20px}h2{color:#ff4444;margin:5px 0;font-size:1.2rem}p{color:#bbb;font-style:italic;margin:2px 0;font-size:0.9rem}small{color:#aaa;margin-top:25px;font-size:0.65rem;word-break:break-all;max-width:90%;border-top:1px solid #222;padding-top:10px}img{max-width:140px;max-height:30vh;margin-bottom:20px;object-fit:contain}</style></head><body><div class="box"><img src="${imgContent}"><h2>Risorsa non disponibile &#x1F4E1;&#x274C;</h2><h2>Resource not available &#x1F4E1;&#x274C;</h2><small>&#x1F4C4;&#x274C; ${safePath}</small></div></body></html>`;
+    const safePath = typeof escapeHtml === 'function'
+        ? escapeHtml(decodedPath)
+        : fallbackEscapeHtml(decodedPath);
+
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Risorsa non disponibile (503)</title><style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;width:100%;min-height:100vh;min-height:100dvh;background:#000;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;align-items:center;padding:12px;overflow-x:hidden;overflow-y:auto}.box{width:100%;max-width:960px;min-height:calc(100vh - 24px);min-height:calc(100dvh - 24px);border:2px solid #ff4444;border-radius:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px 16px;gap:8px}h2{color:#ff4444;margin:4px 0;font-size:clamp(1.05rem,2.5vw,1.45rem);line-height:1.3}small{color:#aaa;margin-top:18px;font-size:clamp(0.65rem,1.8vw,0.8rem);line-height:1.4;word-break:break-word;overflow-wrap:anywhere;max-width:100%;border-top:1px solid #222;padding-top:12px}img{max-width:140px;width:auto;height:auto;max-height:26dvh;margin-bottom:14px;object-fit:contain}</style></head><body><div class="box"><img src="${imgContent}" alt="Icona avviso"><h2>Risorsa non disponibile &#x1F4E1;&#x274C;</h2><h2>Resource not available &#x1F4E1;&#x274C;</h2><small>&#x1F4C4;&#x274C; ${safePath}</small></div></body></html>`;
 
     return new Response(html, {
         status: 503,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             'X-Content-Type-Options': 'nosniff',
             'X-Frame-Options': 'DENY',
             'Referrer-Policy': 'no-referrer',
@@ -4824,7 +4842,7 @@ const generateErrorPage = async(logoBlob, failedPath) => {
 };
 Object.freeze(generateErrorPage);
 
-/**
+/** v2.0
  * 🔐🪖 INTERFACCIA DI SBLOCCO: Generatore Pagina Caveau Bloccato (PIN + Passkey).
  * Rilascia al frontend una pagina HTML autonoma, generata dal Service Worker, quando una risorsa
  * HTML cifrata nel Bunker non può essere decifrata perché la Master Key non è in RAM.
@@ -4844,30 +4862,36 @@ const generateUnlockPage = () => {
   var m=document.getElementById('m'),p=document.getElementById('p'),
       clr=document.getElementById('clr'),b=document.getElementById('b'),k=document.getElementById('k');
   var prfCfg=null;
-  var getSW=function(){return navigator.serviceWorker.controller;};
+  var getSW=function(){return navigator.serviceWorker&&navigator.serviceWorker.controller;};
+  var zeroBuf=function(ab){try{if(ab instanceof ArrayBuffer&&!ab.detached&&ab.byteLength>0){new Uint8Array(ab).fill(0);}}catch(_){}};
   var done=function(){
     try{sessionStorage.setItem('panzer_tab_active','true');}catch(_){}
     location.reload();
   };
   var fail=function(t,c){m.textContent=t;m.style.color=c||'#f87171';b.disabled=false;k.disabled=false;};
 
-  navigator.serviceWorker.addEventListener('message',function(e){
-    var d=e.data||{};
-    if(d.type==='PIN_RESULT'){
-      if(d.success){done();}
-      else if(d.wiped){
-        try{localStorage.removeItem('panzer_has_ever_synced');localStorage.removeItem('panzer_vault_synced');sessionStorage.removeItem('panzer_active_session');}catch(_){}
-        m.textContent='🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.';
-        m.style.color='#f87171';
-        setTimeout(function(){location.reload();},1500);
-      } else { fail('❌🔒 '+(d.error||'PIN errato. Riprova.')); p.focus(); }
-    } else if(d.type==='PRF_CONFIG_RESULT'){
-      if(d.enabled && window.PublicKeyCredential){prfCfg=d;k.style.display='block';}
-    } else if(d.type==='PRF_UNLOCK_RESULT'){
-      if(d.success){done();}
-      else{fail('🔐 Passkey non disponibile o annullata: inserisci il PIN.','#fbbf24');}
-    }
-  });
+  if(navigator.serviceWorker){
+    navigator.serviceWorker.addEventListener('message',function(e){
+      if(e.origin&&e.origin!==location.origin)return;
+      var d=e.data||{};
+      if(d.type==='PIN_RESULT'){
+        if(d.success){done();}
+        else if(d.wiped){
+          try{localStorage.removeItem('panzer_has_ever_synced');localStorage.removeItem('panzer_vault_synced');sessionStorage.removeItem('panzer_active_session');}catch(_){}
+          m.textContent='🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.';
+          m.style.color='#f87171';
+          setTimeout(function(){location.reload();},1500);
+        } else { fail('❌🔒 '+(d.error||'PIN errato. Riprova.')); p.focus(); }
+      } else if(d.type==='PRF_CONFIG_RESULT'){
+        if(d.enabled&&d.credentialId&&d.salt&&window.PublicKeyCredential&&(location.protocol==='https:'||location.hostname==='localhost')){
+          prfCfg=d;k.style.display='block';
+        }
+      } else if(d.type==='PRF_UNLOCK_RESULT'){
+        if(d.success){done();}
+        else{fail('🔐 Passkey non disponibile o annullata: inserisci il PIN.','#fbbf24');}
+      }
+    });
+  }
 
   var go=function(){
     var v=p.value;
@@ -4877,26 +4901,36 @@ const generateUnlockPage = () => {
     p.value='';b.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica PIN...';
     var buf=new TextEncoder().encode(v).buffer;
     v='';
-    sw.postMessage({type:'SUBMIT_PIN',pinBuffer:buf,mode:'unlock'},[buf]);
+    try{
+      sw.postMessage({type:'SUBMIT_PIN',pinBuffer:buf,mode:'unlock'},[buf]);
+    }catch(_){
+      zeroBuf(buf);
+      fail('⚠️ Errore invio PIN al Service Worker.','#fbbf24');
+    }
   };
 
   var goPrf=async function(){
     var sw=getSW(); if(!sw||!prfCfg)return;
     k.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica Passkey / Biometria...';
     var ch=crypto.getRandomValues(new Uint8Array(32));
+    var copy=null;
     try{
       var a=await navigator.credentials.get({publicKey:{
         challenge:ch,rpId:location.hostname,userVerification:'required',
         allowCredentials:[{type:'public-key',id:new Uint8Array(prfCfg.credentialId)}],
         extensions:{prf:{eval:{first:new Uint8Array(prfCfg.salt)}}}}});
-      var r=a.getClientExtensionResults().prf;
-      var first=r&&r.results&&r.results.first;
+      var ext=a&&typeof a.getClientExtensionResults==='function'?a.getClientExtensionResults():null;
+      var first=ext&&ext.prf&&ext.prf.results&&ext.prf.results.first;
       if(first instanceof ArrayBuffer&&first.byteLength>0){
-        var copy=first.slice(0);
+        copy=first.slice(0);
         sw.postMessage({type:'UNLOCK_PRF',prfBuffer:copy},[copy]);
+        copy=null;
       } else {fail('🔐 Passkey non disponibile: inserisci il PIN.','#fbbf24');}
     }catch(_){fail('⚠️ Passkey annullata: inserisci il PIN.','#fbbf24');}
-    finally{ch.fill(0);}
+    finally{
+      try{ch.fill(0);}catch(_){}
+      if(copy){zeroBuf(copy);}
+    }
   };
 
   if(clr){clr.addEventListener('click',function(){p.value='';m.textContent='🔒🔑 Inserisci il PIN per sbloccare il caveau:';m.style.color='#cbd5e1';p.focus();});}
@@ -4906,7 +4940,9 @@ const generateUnlockPage = () => {
   p.focus();
   var ask=function(){var sw=getSW();if(sw)sw.postMessage({type:'GET_PRF_CONFIG'});};
   ask();
-  navigator.serviceWorker.addEventListener('controllerchange',ask);
+  if(navigator.serviceWorker){
+    navigator.serviceWorker.addEventListener('controllerchange',ask);
+  }
 })();`;
 
     const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="Inserisci PIN (16-32 caratteri)" autocomplete="current-password" spellcheck="false" autocapitalize="off"><button id="clr" type="button" title="Svuota campo">✕</button></div><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
