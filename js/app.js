@@ -301,6 +301,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             inp.autocomplete = autocompleteValue;
             inp.spellcheck = false;
             inp.autocapitalize = 'off';
+            inp.setAttribute('autocorrect', 'off');
             inp.style.cssText = 'flex: 1; width: auto; padding: 12px; box-sizing: border-box; background: #0f172a; border: 1px solid #64748b; color: #fff; font-size: 1.05rem; border-radius: 6px; text-align: center; letter-spacing: 3px; margin-bottom: 0;';
 
             const clearBtn = document.createElement('button');
@@ -449,6 +450,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const handleAction = () => {
             if (!sdk || !sdk.vaultManager) return;
+
+            const wipeClipboardBestEffort = () => {
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                        navigator.clipboard.writeText('').catch(() => {});
+                    }
+                } catch (_) {}
+            };
 
             if (mode === 'setup' || mode === 'change') {
                 const p1El = document.getElementById('pa-pin-1');
@@ -678,6 +687,7 @@ flushPendingManifestLoad();
                     btn.disabled = false;
                     btn.textContent = origUnlockText;
                     if (res && res.success) {
+                        wipeClipboardBestEffort();
                         closeModalCleanly();
                         logToTerminal('success', '🔓✅ Caveau sbloccato correttamente.');
                         // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
