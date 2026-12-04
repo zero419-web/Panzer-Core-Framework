@@ -80,16 +80,18 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 **⚙️🪖 Panzer-Core-Framework** non è un framework per realizzare comuni siti web istituzionali, ma un **🎖️ Blueprint architetturale di difesa attiva** progettato per proteggere gli operatori della Pubblica Amministrazione che lavorano in mobilità, su dispositivi in scenari critici:
 
 <details>
-<summary><strong>👇 Espandi i Casi Duso...</strong></summary>
+<summary><strong>👇 Espandi i Casi d'Uso...</strong></summary>
 <br>
 
-* **🚓 Polizia Locale :** Consultazione protetta di atti e planimetrie su tablet con cancellazione rapida dei dati (*Tabula Rasa*).
+* **🚓 Polizia Locale :** Consultazione protetta di prontuari, ordinanze e planimetrie operative su tablet di servizio ( **assegnati o di squadra** ) con autodistruzione rapida dei dati locali (*Tabula Rasa*) in caso di smarrimento o manomissione.
 
-* **🏕 Protezione Civile :** Funzionamento garantito in assenza di rete (*Bunker Mode*) o in zone di crisi (*Lie-Fi*).
+* **🏕 Protezione Civile :** Accesso garantito a piani di emergenza, mappe e procedure di intervento in assenza totale di rete ( *Bunker Mode* ) o con connettività degradata ( *Lie-Fi* ).
 
-* **🏥 Sanità Territoriale :** Accesso cifrato a protocolli e documentazione senza archiviazione di file in chiaro sul dispositivo.
+* **🏥 Sanità Territoriale :** Consultazione cifrata di protocolli clinici, linee guida e modulistica operativa su dispositivi assegnati, evitando la persistenza di file in chiaro nella memoria del terminale.
 
-* **🌿 Controlli Ambientali :** Apertura sicura di documenti tramite **Visore Sandbox isolato** contro file malevoli.
+* **🌿 Controlli Ambientali :** Ispezione sicura di allegati tecnici, schede e planimetrie acquisite sul campo tramite **Visore Sandbox isolato**, proteggendo il browser da file PDF o immagini malevole ( *polyglot* ).
+
+**⚠️⚖️ Nota Operativa & GDPR <br> ( `Dispositivi Condivisi vs. Assegnati` ) :** Sui terminali condivisi da una squadra o su più turni, il caveau cifrato ( *single-vault* ) è raccomandato per la consultazione di documentazione tecnica, normativa e operativa priva di dati personali particolari. Qualora l'operatività richieda l'accesso offline a dati personali sensibili o soggetti a tracciamento individuale, si raccomanda l'assegnazione nominativa del terminale oppure l'uso di profili utente separati a livello di sistema operativo ( `Android/Windows` ) per garantire l'accountability prevista dal GDPR.
 
 
 | 💡 **Per RTD e CISO** |
