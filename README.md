@@ -59,11 +59,14 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 * 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
    * Amplia lo spazio delle chiavi candidabili e scarta stringhe corte ( **come password generate a 15 caratteri dai gestori** ), rendendo più onerosi gli attacchi offline.
 
-* 🎲 **Complessità ed entropia <br> ( `>= 2.35, min. 6 carattri distinti` ) :**
+* 🎲 **Complessità ed entropia <br> ( `>= 2.35, min. 6 caratteri distinti` ) :**
    * Contrasta **PIN deboli** o ripetitivi; vietate sequenze continue o invertite di 6+ caratteri, ripetizioni di pattern/blocchi ( **3–8 caratteri** ) e parole o sequenze comuni bloccate ( *bersagli tipici di dizionari e attacchi offline* ).
 
+* 🛡️ **Buone Pratiche Operative <br> ( Gestore Password + `32 caratteri` + `Passkey` ) :**
+   * Evita PIN mnemonici legati all'Ente ( *es. nome Comune, reparto o anno* ), vulnerabili ad attacchi a dizionario mirati; usa un gestore integrato e protetto da blocco schermo/2FA come **Google Password Manager** ( *già nativo su Chrome/Chromium e Android* ) per generare un PIN casuale al massimo consentito ( **32 caratteri**, ~200 bit di entropia, resistente anche in scenari post-quantistici ) e abbina subito una **Passkey / Biometria** ( `WebAuthn PRF` ) per lo sblocco rapido quotidiano sul campo.
+
 * 🔄 **Cambio PIN :**
-   * in fase di cambio il nuovo PIN deve essere **diverso** dall'attuale.
+   * In fase di cambio il nuovo PIN deve essere **diverso** dall'attuale.
 
 * ℹ️ **Soglia di sicurezza :**
    * Durante lo sblocco, **⚠️ 3 tentativi errati** comportano la distruzione della stiva (`WIPED`).
@@ -114,8 +117,7 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 
 | 🛡️💡 **Strategia Consigliata per RTD e CISO: Il "Modello Ibrido" a Costo Zero (`OS Nativo + Panzer`)** |
 | :--- |
-| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file e autodistruzione locale (*Tabula Rasa*).<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete) a budget zero, documentabile in sede di valutazione d'impatto (DPIA / GDPR) e adeguamento alle misure di sicurezza NIS2.* |
-
+| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file e autodistruzione locale (*Tabula Rasa*).<br><br>• **🆘 Continuità Operativa & Break-Glass (`Lato Ente`) :** Per evitare blocchi in caso di guasto al sensore biometrico o indisponibilità dell'account sul campo, il PIN casuale da **32 caratteri** (o il relativo QR code) viene custodito in una **busta sigillata nominativa** presso la Centrale Operativa / Comando (*da aprire solo in emergenza e con rotazione immediata del PIN*).<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete + Emergenza) a budget zero, documentabile in sede di valutazione d'impatto (DPIA / GDPR) e adeguamento alle misure di sicurezza NIS2.* |
 
 | 🎯 Ambito Operativo | ⚙️ Cosa Configurare ( 👨‍💻 `Istruttore Informatico / Reparto IT` ) | ✅ Controllo / Verifica Rapida |
 | :--- | :--- | :--- |
