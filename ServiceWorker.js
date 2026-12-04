@@ -4842,7 +4842,7 @@ const generateErrorPage = async (logoBlob, failedPath) => {
 };
 Object.freeze(generateErrorPage);
 
-/** v2.0
+/** v2.2
  * 🔐🪖 INTERFACCIA DI SBLOCCO: Generatore Pagina Caveau Bloccato (PIN + Passkey).
  * Rilascia al frontend una pagina HTML autonoma, generata dal Service Worker, quando una risorsa
  * HTML cifrata nel Bunker non può essere decifrata perché la Master Key non è in RAM.
@@ -4857,14 +4857,54 @@ const generateUnlockPage = () => {
     const nonce = btoa(String.fromCharCode(...nonceBytes));
     nonceBytes.fill(0);
 
+    const UI_STRINGS = Object.freeze({
+        pageTitle: 'Sblocco Caveau',
+        heroEmoji: '🔐🪖',
+        heading: 'SICUREZZA BUNKER PA',
+        promptUnlock: '🔒🔑 Inserisci il PIN per sbloccare il caveau:',
+        pinPlaceholder: 'Inserisci PIN (16-32 caratteri)',
+        clearTitle: 'Svuota campo',
+        clearLabel: '❌',
+        prfButton: '🔐🧬 Entra con Passkey / Biometria',
+        unlockButton: 'Sblocca Caveau',
+        wipedError: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        wrongPinError: '❌🔒 PIN errato. Riprova.',
+        prfFallbackError: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
+        pinLengthWarning: '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
+        noControllerWarning: '⚠️ Controller non attivo. Ricarica la pagina.',
+        checkingPin: '⏳ Verifica PIN...',
+        sendPinError: '⚠️ Errore invio PIN al Service Worker.',
+        checkingPrf: '⏳ Verifica Passkey / Biometria...',
+        prfUnavailableWarning: '🔐 Passkey non disponibile: inserisci il PIN.',
+        prfCancelledWarning: '⚠️ Passkey annullata: inserisci il PIN.'
+    });
+
+    const escapeHtml = (str) => String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const stringsJson = JSON.stringify(UI_STRINGS).replace(/</g, '\\u003c');
+
     const script = `
 (function(){
+  var T=${stringsJson};
   var m=document.getElementById('m'),p=document.getElementById('p'),
       clr=document.getElementById('clr'),b=document.getElementById('b'),k=document.getElementById('k');
   var prfCfg=null;
   var getSW=function(){return navigator.serviceWorker&&navigator.serviceWorker.controller;};
   var zeroBuf=function(ab){try{if(ab instanceof ArrayBuffer&&!ab.detached&&ab.byteLength>0){new Uint8Array(ab).fill(0);}}catch(_){}};
+  var wipeClipboard=function(){
+    try{
+      if(navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+        navigator.clipboard.writeText('').catch(function(){});
+      }
+    }catch(_){}
+  };
   var done=function(){
+    wipeClipboard();
     try{sessionStorage.setItem('panzer_tab_active','true');}catch(_){}
     location.reload();
   };
@@ -4878,40 +4918,40 @@ const generateUnlockPage = () => {
         if(d.success){done();}
         else if(d.wiped){
           try{localStorage.removeItem('panzer_has_ever_synced');localStorage.removeItem('panzer_vault_synced');sessionStorage.removeItem('panzer_active_session');}catch(_){}
-          m.textContent='🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.';
+          m.textContent=T.wipedError;
           m.style.color='#f87171';
           setTimeout(function(){location.reload();},1500);
-        } else { fail('❌🔒 '+(d.error||'PIN errato. Riprova.')); p.focus(); }
+        } else { fail(d.error?('❌🔒 '+d.error):T.wrongPinError); p.focus(); }
       } else if(d.type==='PRF_CONFIG_RESULT'){
         if(d.enabled&&d.credentialId&&d.salt&&window.PublicKeyCredential&&(location.protocol==='https:'||location.hostname==='localhost')){
           prfCfg=d;k.style.display='block';
         }
       } else if(d.type==='PRF_UNLOCK_RESULT'){
         if(d.success){done();}
-        else{fail('🔐 Passkey non disponibile o annullata: inserisci il PIN.','#fbbf24');}
+        else{fail(T.prfFallbackError,'#fbbf24');}
       }
     });
   }
 
   var go=function(){
     var v=p.value;
-    if(v.length<16||v.length>32){fail('⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).','#fbbf24');return;}
+    if(v.length<16||v.length>32){fail(T.pinLengthWarning,'#fbbf24');return;}
     var sw=getSW();
-    if(!sw){fail('⚠️ Controller non attivo. Ricarica la pagina.','#fbbf24');return;}
-    p.value='';b.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica PIN...';
+    if(!sw){fail(T.noControllerWarning,'#fbbf24');return;}
+    p.value='';b.disabled=true;m.style.color='#cbd5e1';m.textContent=T.checkingPin;
     var buf=new TextEncoder().encode(v).buffer;
     v='';
     try{
       sw.postMessage({type:'SUBMIT_PIN',pinBuffer:buf,mode:'unlock'},[buf]);
     }catch(_){
       zeroBuf(buf);
-      fail('⚠️ Errore invio PIN al Service Worker.','#fbbf24');
+      fail(T.sendPinError,'#fbbf24');
     }
   };
 
   var goPrf=async function(){
     var sw=getSW(); if(!sw||!prfCfg)return;
-    k.disabled=true;m.style.color='#cbd5e1';m.textContent='⏳ Verifica Passkey / Biometria...';
+    k.disabled=true;m.style.color='#cbd5e1';m.textContent=T.checkingPrf;
     var ch=crypto.getRandomValues(new Uint8Array(32));
     var copy=null;
     try{
@@ -4925,15 +4965,15 @@ const generateUnlockPage = () => {
         copy=first.slice(0);
         sw.postMessage({type:'UNLOCK_PRF',prfBuffer:copy},[copy]);
         copy=null;
-      } else {fail('🔐 Passkey non disponibile: inserisci il PIN.','#fbbf24');}
-    }catch(_){fail('⚠️ Passkey annullata: inserisci il PIN.','#fbbf24');}
+      } else {fail(T.prfUnavailableWarning,'#fbbf24');}
+    }catch(_){fail(T.prfCancelledWarning,'#fbbf24');}
     finally{
       try{ch.fill(0);}catch(_){}
       if(copy){zeroBuf(copy);}
     }
   };
 
-  if(clr){clr.addEventListener('click',function(){p.value='';m.textContent='🔒🔑 Inserisci il PIN per sbloccare il caveau:';m.style.color='#cbd5e1';p.focus();});}
+  if(clr){clr.addEventListener('click',function(){p.value='';m.textContent=T.promptUnlock;m.style.color='#cbd5e1';p.focus();});}
   b.addEventListener('click',go);
   k.addEventListener('click',goPrf);
   p.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
@@ -4945,7 +4985,7 @@ const generateUnlockPage = () => {
   }
 })();`;
 
-    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sblocco Caveau</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">&#x1F510;&#x1FA96;</div><h3>SICUREZZA BUNKER PA</h3><p id="m">&#x1F512;&#x1F511; Inserisci il PIN per sbloccare il caveau:</p><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="Inserisci PIN (16-32 caratteri)" autocomplete="current-password" spellcheck="false" autocapitalize="off"><button id="clr" type="button" title="Svuota campo">✕</button></div><button id="k" type="button">&#x1F510;&#x1F9EC; Entra con Passkey / Biometria</button><button id="b" type="button">Sblocca Caveau</button></div><script nonce="${nonce}">${script}</script></body></html>`;
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(UI_STRINGS.pageTitle)}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">${escapeHtml(UI_STRINGS.heroEmoji)}</div><h3>${escapeHtml(UI_STRINGS.heading)}</h3><p id="m">${escapeHtml(UI_STRINGS.promptUnlock)}</p><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="${escapeHtml(UI_STRINGS.pinPlaceholder)}" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off"><button id="clr" type="button" title="${escapeHtml(UI_STRINGS.clearTitle)}">${escapeHtml(UI_STRINGS.clearLabel)}</button></div><button id="k" type="button">${escapeHtml(UI_STRINGS.prfButton)}</button><button id="b" type="button">${escapeHtml(UI_STRINGS.unlockButton)}</button></div><script nonce="${nonce}">${script}</script></body></html>`;
 
     return new Response(html, {
         status: 200,
