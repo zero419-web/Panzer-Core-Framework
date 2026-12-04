@@ -552,7 +552,7 @@ flushPendingManifestLoad();
                                             if (skipBtn) skipBtn.disabled = false;
                                             regBtn.textContent = origRegText;
                                             if (setupMsg) {
-                                                setupMsg.textContent = `⚠️ ${regRes?.error || 'Associazione non completata.'} Puoi riprovare oppure cliccare "Salta" per continuare con il PIN.`;
+                                                setupMsg.textContent = `⚠️ Associazione non completata - Puoi riprovare oppure cliccare "Salta" per continuare con il PIN.`;
                                                 setupMsg.style.color = '#fbbf24';
                                             }
                                             logToTerminal('warn', `⚠️ Associazione PRF non completata -> fallback al solo PIN: ${regRes?.error || 'annullata'}`);
