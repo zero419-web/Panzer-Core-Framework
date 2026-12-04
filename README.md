@@ -27,14 +27,48 @@
 
 > [!NOTE]
 > 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ e il Download 📥 simultaneo delle risorse dal Manifesto.
+>
 
-<br>
-
+> [!TIP]
 > 📜 **Storico Versioni :** 
 >
 > **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
+>
 
-<br>
+> [!IMPORTANT]
+> **🔐 PIN per provare la `Demo`**
+>
+> * 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
+>    * Password a **15 caratteri** `Generate da alcuni Gestori` vengono rifiutate.
+>
+> * 🎲 **Regole base <br> ( `entropia >= 2.35, min. 6 caratteri distinti` ) :**
+>    * niente sequenze continue o invertite di 6+ caratteri, niente ripetizioni banali o parole/sequenze comuni.
+
+- 🧪 **Esempio PIN conforme da 32 caratteri :**
+```text
+K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
+```
+   * ( *oppure una PIN mista di 16–32 caratteri con simile varietà* ).
+
+<details>
+<summary><b>📖 Approfondimento: perché il PIN è così rigoroso, difesa anti-brute-force offline</b></summary>
+
+* ⚙️ **Costo di derivazione <br> ( `PBKDF2_PIN_Interations` — `900.000` iterazioni, fallback `100.000` ) :**
+   * Alza il lavoro computazionale per derivare la chiave di wrapping ( `KEK` ) con `PBKDF2-SHA256`, rallentando i tentativi di brute-force offline su eventuale materiale cifrato/avvolto estratto localmente; se la variabile manca o ha valori non validi nel config viene applicato il fallback a **100.000 iterazioni** ( **aumentarlo accresce la difesa ma allunga i tempi di sblocco/setup/cambio PIN** ).
+
+* 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
+   * Amplia lo spazio delle chiavi candidabili e scarta stringhe corte ( **come password generate a 15 caratteri dai gestori** ), rendendo più onerosi gli attacchi offline.
+
+* 🎲 **Complessità ed entropia <br> ( `>= 2.35, min. 6 carattri distinti` ) :**
+   * Contrasta **PIN deboli** o ripetitivi; vietate sequenze continue o invertite di 6+ caratteri, ripetizioni di pattern/blocchi ( **3–8 caratteri** ) e parole o sequenze comuni bloccate ( *bersagli tipici di dizionari e attacchi offline* ).
+
+* 🔄 **Cambio PIN :**
+   * in fase di cambio il nuovo PIN deve essere **diverso** dall'attuale.
+
+* ℹ️ **Soglia di sicurezza :**
+   * Durante lo sblocco, **⚠️ 3 tentativi errati** comportano la distruzione della stiva (`WIPED`).
+
+</details>
 
 ---
 
