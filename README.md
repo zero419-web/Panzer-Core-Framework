@@ -412,6 +412,30 @@ location ~* \.(webmanifest|js)$ {
 </details>
 <br>
 
+<details>
+<summary><strong>📐🏛️ Mappatura di Conformità agli Standard Internazionali (<code>NIST SP 800-63B AAL3, OWASP MASVS/ASVS & AgID</code>)</strong></summary>
+<br>
+
+* ℹ️ Sebbene operi interamente nel perimetro standard del browser (*Zero-Dependency*), **⚙️🪖 Panzer-Core-Framework** implementa controlli crittografici, di sessione e di resilienza allineati ai requisiti dei profili ad alta garanzia **🇺🇸 NIST SP 800-63B (AAL3)**, **🛡️ OWASP MASVS / ASVS**, **🇪🇺 Direttiva NIS2** e alle **🇮🇹 Linee Guida AgID** per lo sviluppo sicuro:
+
+| 🎯 Requisito / Controllo di Sicurezza | 📜 Standard di Riferimento | ⚙️ Implementazione in Panzer-Core-Framework | 📊 Copertura |
+| :--- | :--- | :--- | :--- |
+| **🔐🧬 Autenticazione Hardware & Phishing-Resistant** | **NIST SP 800-63B (AAL3)** <br> *Multi-Factor Cryptographic Authenticator* | Supporto nativo **WebAuthn PRF** (Passkey su *TPM / Secure Enclave* o token hardware USB/NFC FIDO2) con verifica utente obbligatoria (`userVerification: 'required'`) e binding crittografico all'origine (`rpId`). | ✅ **Allineato** <br> *(con Passkey/PRF)* |
+| **🔑🧮 Derivazione Chiavi Anti-Brute-Force** | **OWASP Password Storage** <br> **NIST SP 800-132** | Key Wrapping della Master Key (`AES-GCM 256-bit`) tramite **PBKDF2-SHA256 a 900.000 iterazioni** (superiore alla soglia OWASP di 600.000) su PIN ad alta entropia (16–32 caratteri) o **HKDF-SHA256** su output PRF. | ✅ **Allineato** |
+| **⏱️🔒 Timeout Assoluto, Inattività e Cambio Contesto** | **NIST SP 800-63B (AAL3)** <br> **OWASP MASVS-AUTH (MASWE-0024)** | Triplo livello di blocco: **60s in background** (`visibilitychange` / `pageshow` resistente al freeze mobile), **10 min di inattività UI** e **Hard-Cap assoluto di 10 min** su `sessionKeyStore` con pulizia RAM e DOM. | ✅ **Superiore ai minimi** <br> *(NIST AAL3 prevede 15m)* |
+| **🧱🧹 Isolamento dei Privilegi & Memoria Volatile** | **OWASP MASVS-STORAGE** <br> **Linee Guida AgID Sicurezza** | Master Key non esportabile (`extractable: false`) confinata nel thread isolato del Service Worker, zeroization esplicita dei buffer (`Uint8Array.fill(0)`) nei blocchi `finally` e rendering documenti in `iframe` sandboxed (`allow-scripts`). | ✅ **Allineato** <br> *(nei limiti V8/Browser)* |
+| **🔬💣 Integrità Dati, Anti-Tampering & Wipe** | **OWASP MASVS-RESILIENCE** <br> **🇪🇺 Direttiva NIS2 (Gestione Incidenti)** | Validazione binaria preventiva (*SW Forensics* su Magic Bytes e stream PDF `/flatedecode`), verifica firma contestuale `X-PWA-Hash` a tempo costante e autodistruzione atomica (*Tabula Rasa*) dopo 3 tentativi errati o manomissione. | ✅ **Allineato** |
+| **📡📴 Continuità Operativa, Bunker Mode & Anti-Lie-Fi** | **🇪🇺 Direttiva NIS2 (Art. 21)** <br> **NIST SP 800-53 (CP-10 / SC-7)** | Operatività *Offline-First* totale (*Bunker Mode*), profilazione dinamica della banda (`getNetworkProfile` su 5 profili), verifica connettività reale (`checkRealOnline`), abort atomico su reti *Lie-Fi* e instradamento polimorfo (`NetworkFirst` / `SWR`). | ✅ **Allineato** |
+| **🕳️⏱️ Anti-Profiling, Black Hole & Side-Channel Shield** | **OWASP ASVS V7 / V13** <br> *Error Handling & Timing Attack* | Sterilizzazione degli errori (`createCleanError` privo di stack trace), silenziamento diagnostico (*Black Hole* in produzione) e **Timing Shield** (`injectTimingNoise` con jitter stocastico) per neutralizzare analisi statistiche sui tempi di risposta. | ✅ **Allineato** |
+| **🌡️⚙️ Resilienza CPU / I/O & Protezione DoS** | **NIST SP 800-53 (SC-5)** <br> **🇪🇺 Direttiva NIS2 (Disponibilità)** | **Thermal / CPU Shield** (`waitTillIdle` adattivo sullo *Event Loop drift* e gara asincrona su IndexedDB) per distinguere saturazione hardware da manomissioni reali ed evitare falsi positivi di wipe su dispositivi lenti. | ✅ **Allineato** |
+| **❄️🛡️ Immutabilità Runtime & Hardening HTTP** | **OWASP ASVS V5 / V14** <br> **Linee Guida AgID Web Security** | Sigillatura ricorsiva degli oggetti critici (`deepFreeze` anti-*Prototype Pollution*), sanificazione IPC (`Origin Guard`, anti-*Path Traversal*) e iniezione automatica di header difensivi (`CSP Nonce`, `X-Frame-Options: DENY`, `nosniff`, `CORP`). | ✅ **Allineato** |
+| **📱🛡️ Attestazione Dispositivo & Controllo OS** | **NIST SP 800-63B (AAL3)** <br> *Enterprise Device Management* | Coperto tramite **Modello Ibrido** (abbinamento con funzioni native OS: blocco chiosco/singola app e *Trova il mio dispositivo* per tracciamento e remote wipe hardware). | 🟡 **Ibrido (OS + PWA)** |
+
+* **ℹ️⚖️ Nota per Auditor, DPO e CISO:** La conformità al livello **AAL3** si riferisce all'architettura crittografica, al binding dell'autenticatore hardware (`WebAuthn PRF`) e alla gestione rigorosa dei timeout di sessione applicativa. Per la piena conformità di sistema in scenari critici, l'ente deve abbinare il framework alle policy native del dispositivo (*Modello Ibrido* descritto nella sezione precedente) e a una regolare procedura di gestione delle credenziali (*Break-Glass*).
+
+</details>
+<br>
+
 ---
 
 ## 🛠️ Architettura e Caratteristiche Principali
