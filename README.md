@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.9.0-1f4e79" alt="SDK Badge">
-  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.4.0-2563eb" alt="App Badge">
+  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.4.2-2563eb" alt="App Badge">
   <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.3.0-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.55+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/PoC-📱_PWA_x_PA-af0000" alt="PoC Badge">
@@ -62,8 +62,8 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 * 🎲 **Complessità ed entropia <br> ( `>= 2.35, min. 6 caratteri distinti` ) :**
    * Contrasta **PIN deboli** o ripetitivi; vietate sequenze continue o invertite di 6+ caratteri, ripetizioni di pattern/blocchi ( **3–8 caratteri** ) e parole o sequenze comuni bloccate ( *bersagli tipici di dizionari e attacchi offline* ).
 
-* 🛡️ **Buone Pratiche Operative <br> ( Gestore Password + `32 caratteri` + `Passkey` ) :**
-   * Evita PIN mnemonici legati all'Ente ( *es. nome Comune, reparto o anno* ), vulnerabili ad attacchi a dizionario mirati; usa un gestore integrato e protetto da blocco schermo/2FA come **Google Password Manager** ( *già nativo su Chrome/Chromium e Android* ) per generare un PIN casuale al massimo consentito ( **32 caratteri**, ~200 bit di entropia, resistente anche in scenari post-quantistici ) e abbina subito una **Passkey / Biometria** ( `WebAuthn PRF` ) per lo sblocco rapido quotidiano sul campo.
+* 🛡️ **Buone Pratiche Operative <br> ( Generatore Integrato / Gestore Password `32 caratteri` + `Passkey` ) :**
+   * Evita PIN mnemonici legati all'Ente ( *es. nome Comune, reparto o anno* ), vulnerabili ad attacchi a dizionario mirati; puoi usare il generatore integrato a **32 caratteri** in fase di setup (`🎲 Genera random PIN (32)` con conferma post-copia, bonifica temporanea e pulizia della clipboard) oppure un gestore protetto da blocco schermo/2FA come **Google Password Manager** ( *già nativo su Chrome/Chromium e Android* ), e abbina subito una **Passkey / Biometria** ( `WebAuthn PRF` ) per lo sblocco rapido quotidiano sul campo.
 
 * 🔄 **Cambio PIN :**
    * In fase di cambio il nuovo PIN deve essere **diverso** dall'attuale.
@@ -403,7 +403,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🎯 Obiettivi del Progetto e Conformità Normativa</strong></summary>
 <br>
 
-- 🌀 **Proof of Concept (PoC) Operativo:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.55+**, il client **PanzerSDK v2.3.9.0**, il visore isolato **Sandbox Viewer v1.0.3.0** e la Dashboard **App Controller v2.4.4.0**, progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
+- 🌀 **Proof of Concept (PoC) Operativo:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.55+**, il client **PanzerSDK v2.3.9.0**, il visore isolato **Sandbox Viewer v1.0.3.0** e la Dashboard **App Controller v2.4.4.2**, progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
 
 - 🏛️ **Allineamento Normativo e Riuso PA:** <br> Garantisce continuità operativa *offline-first* e consultazione protetta di atti e documenti per gli operatori della **Pubblica Amministrazione** sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli). Il codice è rilasciato sotto licenza europea **EUPL v1.2** ed è strutturato secondo le linee guida tecniche **AgID** e l'**Art. 69 del Codice dell'Amministrazione Digitale (CAD)** per il riuso del software.
 
@@ -420,7 +420,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (Core Engine + Client SDK, App & Viewer)</strong></summary>
 <br>
 
-Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.55+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.0` / `app.js` `v2.4.4.0`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per la visualizzazione protetta in `iframe`.
+Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.55+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.0` / `app.js` `v2.4.4.2`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per la visualizzazione protetta in `iframe`.
 
 <br>
 
@@ -472,10 +472,10 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 </details>
 
 <details>
-<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.0 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
+<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.2 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
 <br>
 
-- **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s) & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup`, `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
+- **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s) & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
 
 - **🔐🧬 WebAuthn PRF con Catena di Fallback Multilivello:** <br> `registerPrfCredential` esegue la registrazione con bonifica dei buffer sensibili in RAM e fallback progressivo (`platform` con PRF → authenticator esterno/roaming `USB/NFC/QR` con PRF → esterno senza PRF in fase di creazione), mentre `unlockVaultWithFallback` tenta lo sblocco con Passkey/Biometria e ripiega in modo trasparente sul PIN senza bruciare i tentativi PIN.
 
