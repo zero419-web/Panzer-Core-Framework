@@ -455,6 +455,10 @@ export class PanzerVaultManager {
                     this._lockEpoch++;
                     this._sessionDeadline = 0;
                     this._isUnlockPromptActive = false;
+                    // 🧹🛡️ Durante purga volontaria o wipe confermato non notificare come blocco standard del caveau
+                    if (this.sdk && (this.sdk._isPurging || this.sdk._wipeConfirmed)) return;
+                    if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
+                }
                     if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
                 }
             });
@@ -1400,6 +1404,10 @@ export class PanzerSDK {
         this._isSyncing = false;
         this.lastUiUpdate = 0;
         this._watchdogInterval = null;
+        
+        // 🧹🛡️ Flag anti-sovrapposizione: per purga volontaria e wipe confermato dal Watchdog
+        this._isPurging = false;
+        this._wipeConfirmed = false;
 
         // 🔗 Riferimenti vincolati (bound) per una corretta rimozione in destroy()
         this._boundOnline = null;
@@ -1596,6 +1604,27 @@ export class PanzerSDK {
         if (document.documentElement) document.documentElement.style.overflow = '';
 
         this.onLogMessage('info', '🛑 SDK: Istanza distrutta e risorse rilasciate correttamente.');
+    }
+    
+    /**
+     * 🧹🛡️ Chiude eventuali modali subordinati (PIN o Caveau Chiuso) prima di mostrare un blocker critico.
+     * @private
+     */
+    _dismissSubordinateModals() {
+        try {
+            // 🔏 Nasconde l'eventuale modale PIN per evitare sovrapposizioni con il blocker critico
+            const pinModal = document.getElementById('PA-pin-manager-modal');
+            if (pinModal) {
+                pinModal.style.display = 'none';
+            }
+            // 🔒 Rimuove l'eventuale card "Caveau Chiuso" e ripristina lo scroll
+            const caveauCard = document.getElementById('PA-caveau-chiuso-blocker');
+            if (caveauCard) {
+                caveauCard.remove();
+                document.body.style.overflow = '';
+                if (document.documentElement) document.documentElement.style.overflow = '';
+            }
+        } catch (_) {}
     }
 
     /**
@@ -1937,7 +1966,7 @@ export class PanzerSDK {
         }
     }
     
-    /** v4.3
+    /** v4.4
      * 🐺 Watchdog Wipe Cache.
      * @private
      */
@@ -1945,7 +1974,8 @@ export class PanzerSDK {
         this._watchdogFailures = 0;
 
         const runWatchdogCheck = async (isImmediate = false) => {
-            if (!('caches' in window) || this._isSyncing || this._isChangingPin || this.vaultManager?._isChangingPin) return;
+            // 🛡️🐺 Salta il controllo se è in corso sync, purga, cambio PIN o se il wipe è già confermato
+            if (!('caches' in window) || this._isSyncing || this._isPurging || this._wipeConfirmed || this._isChangingPin || this.vaultManager?._isChangingPin) return;
 
             try {
                 const everSynced = localStorage.getItem('panzer_has_ever_synced') === 'true';
@@ -2013,6 +2043,12 @@ export class PanzerSDK {
 
                 // 🛡️ Scatta solo se riceviamo l'input immediato OPPURE se si raggiungono esattamente 3 fallimenti consecutivi.
                 if (isImmediate || this._watchdogFailures >= 3) {
+                    // 🛑🐺 Blocca ulteriori cicli del Watchdog una volta confermato il wipe
+                    this._wipeConfirmed = true;
+                    if (this._watchdogInterval) {
+                        clearInterval(this._watchdogInterval);
+                        this._watchdogInterval = null;
+                    }
                     this.onLogMessage('error', `🚨🐺 SDK: Cancellazione stiva confermata -> [${e.message}]`);
                     
                     sessionStorage.removeItem('panzer_active_session');
@@ -2028,6 +2064,8 @@ export class PanzerSDK {
                         });
                     } catch (err) {}
                     
+                    // 🧹🛡️ Chiude eventuali modali subordinati prima di mostrare il blocker di wipe
+                    this._dismissSubordinateModals();
                     this._showCacheWipeBlocker();
                 }
             }
@@ -2231,12 +2269,19 @@ export class PanzerSDK {
         }
     }
 
-    /**
+    /** v2.0
      * 🗑️ Esegue la purga volontaria della stiva.
      */
-        async purgeVault() {
+    async purgeVault() {
         if (!('caches' in window)) return;
         try {
+            // 🧹🛡️ Attiva il flag di purga e ferma il Watchdog per evitare falsi allarmi o sovrapposizioni
+            this._isPurging = true;
+            if (this._watchdogInterval) {
+                clearInterval(this._watchdogInterval);
+                this._watchdogInterval = null;
+            }
+            this._dismissSubordinateModals();
             this.onLogMessage('warn', '🚨🗑️ SDK: Avvio purga volontaria e pulizia Cache & Caveau... 🗄️');
             
             this._sessionSynced = false;
@@ -2261,16 +2306,20 @@ export class PanzerSDK {
                 navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
             }
         } catch (err) {
+            // 🔄 Ripristina il flag solo se la purga fallisce prima del completamento
+            this._isPurging = false;
             this.onLogMessage('error', `❌🗑️ SDK: Errore durante la purga: ${err.message}`);
             return;
         }
         this.onLogMessage('success', '✅🗑️ SDK: Purga volontaria completata con successo.');
-            
+        
+        // 🛡️ Mantiene puliti i modali subordinati e mostra il blocker finale di purga
+        this._dismissSubordinateModals();
         this._showPurgeSuccessBlocker();
         this.onPurgeComplete();
     }
 
-        /**
+    /**
      * 🕵️ Esegue il controllo ambientale per rilevare eventuali restrizioni o modalità incognito su Chromium.
      * @param {number} timeoutMs - ⏱️ Timeout espresso in millisecondi
      */

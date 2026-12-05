@@ -487,8 +487,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         vm.checkStatus((status) => {
             if (!status || status.timedOut) return; // nessuna risposta: stato ignoto, si riprova
             const unlocked = !!status.unlocked;
+            // 🛡️🧹 Evita di mostrare "Caveau Chiuso" durante purga/wipe o se la stiva non è più configurata
+            const sdkInst = getSdkInstance();
+            const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
             // L'inattività ha la precedenza: in quel caso scatta il blocco totale, non l'avviso.
-            if (sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
+            if (!wipeOrPurgeActive && status.configured && sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
                 dismissSessionActivityPrompt();
                 showVaultClosedNotice();
             }
@@ -2251,6 +2254,18 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             sessionUnlocked = false;
             dismissSessionActivityPrompt();
 
+            // 🧹🛡️ Se è attiva una purga o un wipe confermato, chiude solo il visore e non apre "Caveau Chiuso"
+            const sdkInst = getSdkInstance();
+            if (sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed)) {
+                fullLockGeneration++;
+                pendingOpen = null;
+                dismissVaultClosedCard();
+                dismissViewerExpiryWarning();
+                viewerSessionDeadline = 0;
+                closeSandbox();
+                return;
+            }
+
             // 🔔 Chiave scaduta (TTL) o blocco segnalato dal SW: solo avviso, visore e PWA restano aperti.
             // Una nuova richiesta di risorse protette riceve 403 e riapre il modale PIN.
             if (reason === 'ttl' || reason === 'sw_locked') {
@@ -2363,6 +2378,17 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             return;
         }
         vaultCheckRunning = true;
+        // 🛡️🚫 Non aprire il modale PIN se è già presente un blocker critico (Wipe o Purga)
+        const hasCriticalBlocker = Boolean(
+            document.getElementById('PA_popup_CacheWipe') ||
+            document.getElementById('PA_popup_PurgeSuccess') ||
+            sdk._wipeConfirmed ||
+            sdk._isPurging
+        );
+        if (hasCriticalBlocker) {
+            vaultCheckRunning = false;
+            return;
+        }
 
         try {
             sdk.vaultManager.checkStatus((status) => {
