@@ -1,7 +1,26 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.55+ )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.57+ )</strong></summary>
+
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.57+ (<code>🔐🔄 Allineamento Lifecycle, Sblocco PIN/PRF & Hardening Messaggistica/RAM</code>)</strong></summary>
+
+<br>
+
+- 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` & `SDK.js`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii.
+
+<br>
+
+- ⏱️🛡️ **Resilienza Timer, Background Lock & Messaggistica SW (`SDK.js` & `ServiceWorker.js`):** <br> Rafforzata la sincronizzazione tra `SESSION_TTL_MS`, `INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`, `LOCK_VAULT`, `VAULT_LOCKED`, `CHECK_VAULT_STATUS` e risposte `403`, con verifica coerente dell'origine sui messaggi provenienti dal Service Worker e pulizia dei listener temporanei.
+
+<br>
+
+- 🧹🔐 **Bonifica RAM, Integrità Cache & Slicing Viste (`ServiceWorker.js` & `SDK.js`):** <br> Consolidato l'azzeramento sistematico con `.fill(0)` dei buffer sensibili e delle copie/viste temporanee (`prfOutputCopy`, `saltBytes`, buffer decifrati e intermedi), insieme al controllo d'integrità (`isValidBlob`, `getHash`, `sessionKeyStore`).
+
+</details>
 
 <br>
 
@@ -355,7 +374,26 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.0 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.4.2 )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.3 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.5.0 )</strong></summary>
+
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ APP v2.4.5.0 & SDK v2.3.9.3 (<code>🔔🔒 Avviso Chiusura Caveau, Avviso Inattività Visore & Lifecycle Sessione</code>)</strong></summary>
+
+<br>
+
+- 🔒🔔 **Avviso Dedicato per Chiusura del Caveau (`app.js` & `SDK.js`):** <br> Introdotto l'avviso dedicato quando il Caveau viene chiuso (`per blocco/scadenza sessione, background lock o disattivazione`), allineando notifica all'utente, apertura del modale di sblocco PIN/Passkey e pulizia dello stato senza doppi avvisi o ri-prompt...
+
+<br>
+
+- 👁️⏳ **Avviso Dedicato per Inattività del Visore (`app.js` & `SDK.js`):** <br> Introdotto l'avviso dedicato quando il visore va in inattività (`VIEWER_IDLE_MS`), informando l'utente della chiusura/messa in sicurezza del visore e bonificando le risorse/buffer associati.
+
+<br>
+
+- 🔐🔄 **Coordinamento Sblocco PIN / PRF, Messaggistica SW & Bonifica RAM:** <br> Sincronizzato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, rafforzato il controllo origine sui messaggi SW e consolidato `.fill(0)` sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
+
+</details>
 
 <br>
 
