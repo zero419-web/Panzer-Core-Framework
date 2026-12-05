@@ -1691,7 +1691,8 @@ const renderAndMountSandbox = async () => {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
 * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none; }
-body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit-overflow-scrolling:touch; font-family:system-ui,sans-serif; color:#e2e8f0; }
+html { width:100%; height:100%; background:#0f172a; overflow:auto; overflow-anchor:none; -webkit-overflow-scrolling:touch; }
+body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e8f0; }
 .img-stage { background:#000; width:100%; height:100%; overflow:auto; }
 .img-container { display:inline-flex; min-width:100%; min-height:100%; justify-content:center; align-items:center; padding:12px; }
 .img-container.zoomed { justify-content:flex-start; align-items:flex-start; }

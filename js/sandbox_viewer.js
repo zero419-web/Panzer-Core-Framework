@@ -267,8 +267,8 @@
             cancelAnimationFrame(pdfScrollRaf);
             pdfScrollRaf = null;
         }
-        if (pdfScrollListenerAttached && scroller) {
-            scroller.removeEventListener('scroll', handlePdfScroll);
+        if (pdfScrollListenerAttached) {
+            window.removeEventListener('scroll', handlePdfScroll);
             pdfScrollListenerAttached = false;
         }
         if (pdfState && Array.isArray(pdfState.pages)) {
@@ -713,10 +713,10 @@
                         mountedCount++;
                     }
 
-                    if (scroller && !pdfScrollListenerAttached) {
-                        scroller.addEventListener('scroll', handlePdfScroll, { passive: true });
-                        pdfScrollListenerAttached = true;
-                    }
+                   if (!pdfScrollListenerAttached) {
+                       window.addEventListener('scroll', handlePdfScroll, { passive: true });
+                       pdfScrollListenerAttached = true;
+                   }
                 } else if (data.buffer instanceof ArrayBuffer) {
                     const gBlob = new Blob([data.buffer], { type: mime });
                     const gUrl = URL.createObjectURL(gBlob);
