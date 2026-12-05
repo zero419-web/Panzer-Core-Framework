@@ -1358,15 +1358,15 @@ const checkRealOnline = async (mode = 'fetch') => {
     try {
         const controller = new AbortController();
         tId = setTimeout(() => controller.abort(), timeoutMs);
-        const testUrl = BASE_PATH + 'index.html?t=' + Date.now();
-
+        const cleanBase = BASE_PATH.endsWith('/') ? BASE_PATH : `${BASE_PATH}/`;
+        const testUrl = `${cleanBase}?t=${Date.now()}`;
+        
         await fetch(testUrl, {
             method: 'HEAD',
             cache: 'no-store',
-            mode: 'no-cors',
-            signal: syncAbortController ?
-                AbortSignal.any([syncAbortController?.signal, controller?.signal]) :
-                controller?.signal
+            mode: 'no-cors',signal: syncAbortController ?
+            AbortSignal.any([syncAbortController?.signal, controller?.signal]) :
+            controller?.signal
         });
 
         return true;
