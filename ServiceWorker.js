@@ -4858,7 +4858,7 @@ const generateErrorPage = async (logoBlob, failedPath) => {
 };
 Object.freeze(generateErrorPage);
 
-/** v2.2
+/** v2.3
  * 🔐🪖 INTERFACCIA DI SBLOCCO: Generatore Pagina Caveau Bloccato (PIN + Passkey).
  * Rilascia al frontend una pagina HTML autonoma, generata dal Service Worker, quando una risorsa
  * HTML cifrata nel Bunker non può essere decifrata perché la Master Key non è in RAM.
@@ -4921,7 +4921,11 @@ const generateUnlockPage = () => {
   };
   var done=function(){
     wipeClipboard();
-    try{sessionStorage.setItem('panzer_tab_active','true');}catch(_){}
+    try{
+      sessionStorage.setItem('panzer_tab_active','true');
+      sessionStorage.removeItem('panzer_vault_locked_v1');
+      sessionStorage.removeItem('panzer_hidden_at_v1');
+    }catch(_){}
     location.reload();
   };
   var fail=function(t,c){m.textContent=t;m.style.color=c||'#f87171';b.disabled=false;k.disabled=false;};
