@@ -1,0 +1,2412 @@
+/**
+ * ⚙️🪖🛡️ PanzerSDK - v2.3.9.3
+ * 
+ * * 👤 Autore: Valentino Aglianó
+ * Perito Informatico / Idoneo ASMEL 2025
+ * 
+ * * 📜 License: EUPL-1.2
+ */
+
+/**
+ * 🧱 @typedef {Object} BlockerConfig
+ * @property {string} [Icons] - 🎨 Icona emoji del modale
+ * @property {string} [blockerID] - 🆔 Identificativo DOM del blocker
+ * @property {string} [title] - 🏷️ Titolo descrittivo dell'avviso
+ * @property {string} [message] - 📄 Messaggio informativo dettagliato
+ * @property {string} [buttonText] - 🔘 Testo del pulsante di azione
+ * @property {Function} [buttonAction] - ⚡ Callback associata al click del pulsante
+ * @property {string} [overlayBg] - 🌑 Colore di sfondo dell'overlay
+ * @property {string} [cardBg] - 📦 Colore di sfondo della card modale
+ * @property {string} [borderColor] - 🔲 Colore del bordo della card
+ * @property {string} [titleColor] - 🎨 Colore del testo del titolo
+ * @property {string} [textColor] - ✍️ Colore del testo descrittivo
+ * @property {string} [buttonBg] - 🎨 Colore di sfondo del pulsante
+ * @property {string} [buttonTextCol] - 🔤 Colore del testo del pulsante
+ */
+
+/**
+ * ⚙️ @typedef {Object} PanzerSDKOptions
+ * @property {string} [swPath] - 🪖 Percorso del Service Worker
+ * @property {string} [scope] - 🌐 Scope di registrazione PWA
+ * @property {string} [cacheNamePrefix] - 📌 Prefisso parametrico della stiva
+ * @property {string[]} [coreAssets] - 📦 Asset critici di base
+ * @property {number} [checkTimeout] - ⏱️ Timeout per i controlli ambientali
+ * @property {boolean} [autoInit=true] - ⚡ Avvio automatico al❜istanziazione
+ * @property {BlockerConfig} [incognitoBlocker] - 🕵️ Configurazione avviso incognito
+ * @property {BlockerConfig} [cacheWipeBlocker] - 🚨 Configurazione avviso wipe cache
+ * @property {BlockerConfig} [purgeSuccessBlocker] - ✅ Configurazione avviso purga volontaria
+ * @property {Function} [onProgress] - 📊 Callback di progresso sincronizzazione
+ * @property {Function} [onComplete] - 🎉 Callback di completamento sincronizzazione
+ * @property {Function} [onError] - ❌ Callback di gestione errori
+ * @property {Function} [onSyncStart] - 🚀 Callback avvio sincronizzazione
+ * @property {Function} [onSyncRetry] - 🔄 Callback tentativi di risincronizzazione
+ * @property {Function} [onPurgeComplete] - 🗑️ Callback completamento purga
+ * @property {Function} [onLogMessage] - 🪵 Callback di telemetria e log
+ * @property {Function} [onOnline] - 🌐 Callback ripristino rete
+ * @property {Function} [onOffline] - 📴 Callback assenza rete
+ * @property {Function} [onPromptPin] - 🔏 Callback richiesta PIN per sblocco o setup
+ * @property {number} [lockIdleMs] - ⏱️ Inattività prima del blocco del caveau, in ms (default 10 min, clamp 1-10 min)
+ * @property {number} [backgroundLockMs] - ⏱️ Permanenza in background prima del blocco, in ms (default 60 s, clamp 1-60 s)
+ * @property {Function} [onVaultLocked] - 🔒 Callback a caveau bloccato (manuale, inattività o scadenza chiave nel SW)
+ */
+ 
+/**
+ * 🪖 PANZER SDK - SECURE VAULT & SESSION MANAGER ( v1.2.3 )
+ * Gestisce la sicurezza di livello government-grade della stiva:
+ * - Timer di inattività dell'interfaccia (default 10 min, configurabile 1-10 min) con blocco del caveau.
+ * - La durata della chiave di sessione è decisa solo dal Service Worker (fissa, non rinnovabile).
+ * - Key Wrapping tramite IPC e bonifica attiva della memoria.
+ * - Bridge di comunicazione asincrono con il Service Worker.
+ */
+/**
+ * 🛡️ Verifica lato client/SDK la non banalità di un nuovo PIN / passphrase (16-32 caratteri)
+ * senza trattenere riferimenti non necessari.
+ * @param {string} pinStr
+ * @returns {string|null} Messaggio di errore se banale/non valido, oppure null se valido.
+ */
+const validateNonTrivialPinString = (pinStr) => {
+    if (typeof pinStr !== 'string' || pinStr.length < 16 || pinStr.length > 32) {
+        return 'PIN non valido: deve essere compreso tra 16 e 32 caratteri.';
+    }
+
+    const chars = Array.from(pinStr);
+    const lower = pinStr.toLowerCase();
+
+    const uniqueChars = new Set(chars);
+    if (uniqueChars.size < 6) {
+        return 'PIN troppo banale: usa almeno 6 caratteri differenti.';
+    }
+
+    const freqMap = new Map();
+    for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        freqMap.set(ch, (freqMap.get(ch) || 0) + 1);
+    }
+    let entropy = 0;
+    for (const count of freqMap.values()) {
+        const p = count / chars.length;
+        entropy -= p * Math.log2(p);
+    }
+    if (entropy < 2.35) {
+        return 'PIN troppo prevedibile: aumenta la varietà dei caratteri.';
+    }
+
+    let ascRun = 1;
+    let descRun = 1;
+    let maxRun = 1;
+    for (let i = 1; i < chars.length; i++) {
+        const diff = chars[i].codePointAt(0) - chars[i - 1].codePointAt(0);
+        if (diff === 1) {
+            ascRun++;
+            descRun = 1;
+        } else if (diff === -1) {
+            descRun++;
+            ascRun = 1;
+        } else {
+            ascRun = 1;
+            descRun = 1;
+        }
+        if (ascRun > maxRun) maxRun = ascRun;
+        if (descRun > maxRun) maxRun = descRun;
+    }
+    if (maxRun >= 6) {
+        return 'PIN troppo banale: evita sequenze continue o invertite.';
+    }
+
+    for (let patLen = 1; patLen <= Math.floor(chars.length / 2); patLen++) {
+        const unit = chars.slice(0, patLen).join("");
+        const repeated = unit.repeat(Math.ceil(chars.length / patLen)).slice(0, chars.length);
+        if (repeated === pinStr) {
+            return 'PIN troppo banale: evita blocchi o sequenze ripetute.';
+        }
+    }
+    for (let blockLen = 3; blockLen <= 8; blockLen++) {
+        for (let i = 0; i <= chars.length - (blockLen * 2); i++) {
+            const b1 = chars.slice(i, i + blockLen).join("");
+            const b2 = chars.slice(i + blockLen, i + (blockLen * 2)).join("");
+            if (b1 === b2) {
+                return 'PIN troppo banale: evita ripetizioni di blocchi.';
+            }
+        }
+    }
+
+    const weakTokens = [
+        "password", "passphrase", "admin", "administrator", "root", "qwerty",
+        "azerty", "qwertz", "letmein", "welcome", "changeme", "default",
+        "secret", "vault", "caveau", "panzer", "bunker", "1234567890",
+        "0987654321", "abcdefgh", "zyxwvuts", "iloveyou", "monkey", "dragon"
+    ];
+    const compact = lower.replace(/[^a-z0-9]/g, "");
+    for (let i = 0; i < weakTokens.length; i++) {
+        const token = weakTokens[i];
+        if (lower.includes(token) || compact.includes(token)) {
+            return 'PIN troppo banale: evita parole o sequenze comuni.';
+        }
+    }
+
+    return null;
+};
+
+export class PanzerVaultManager {
+    /**
+     * 🏗️ Inizializza il gestore della sessione e dei timer di sicurezza del Vault.
+     * @param {Function} [onLockCallback] - 🔒 Callback eseguita quando il caveau viene bloccato (es. svuotamento RAM/sandbox).
+     * @param {Function} [onPromptPinCallback] - 🔏 Callback eseguita per richiedere l'apertura del modale PIN (es. blocco per inattività).
+     * @param {Object} [options] - ⚙️ Opzioni del gestore.
+     * @param {number} [options.lockIdleMs] - ⏱️ Inattività prima del blocco, in ms (default e massimo 10 min, minimo 1 min).
+     */
+    constructor(onLockCallback, onPromptPinCallback, options = {}) {
+        /** @private @type {number|null} */
+        this.inactivityTimer = null;
+
+        // ⏱️ Inattività prima del blocco: min 1 min, max dinamico dal Caveau (fallback 10 min).
+        this.MIN_IDLE_MS = 1 * 60 * 1000;
+        this.MAX_IDLE_MS = 10 * 60 * 1000;
+        this._requestedIdleMs = Number(options && options.lockIdleMs);
+
+        /** @private @type {number} Limite di inattività (ms) */
+        this.INACTIVITY_LIMIT_MS = this._clampIdleToVaultMax(this._requestedIdleMs);
+
+        // ⏱️ Blocco automatico in background (scheda/PWA non in primo piano): min 1 s, max e default 60 s.
+        const bgRaw = options.backgroundLockMs;
+        const bgMs = (typeof bgRaw === 'number' && Number.isFinite(bgRaw)) ? bgRaw : 60 * 1000;
+        this.BACKGROUND_LOCK_MS = Math.min(Math.max(bgMs, 1000), 60 * 1000);
+        /** @private @type {number} Scadenza assoluta della chiave nel SW (0 = ignota o caveau chiuso) */
+        this._sessionDeadline = 0;
+        this._backgroundTimer = null;
+        this.sdk = options.sdk || null;
+        this._hiddenAt = null;
+        
+        /** @private @type {number} Timestamp dell'ultimo rientro in primo piano gestito */
+        this._lastResumeHandledAt = 0;
+        
+        // 🔒 Flag attivo quando la sessione viene chiusa/bloccata in background o su riapertura
+        this._lockedWhileHidden = false;
+        // 👁️ True solo dopo che questa istanza di pagina è realmente passata in background (visibilityState === 'hidden')
+        this._wentHiddenInSession = false;
+        // 🕒 Timestamp dell'ultima uscita in background, per distinguere uno sblocco già avvenuto al rientro
+        this._lastHiddenAt = 0;
+        // 🛡️ Guardia anti-concorrenza e single-flight per evitare doppi modali PIN/Passkey simultanei
+        this._isUnlockPromptActive = false;
+        this._lastUnlockCompletedAt = 0;
+        // 🤫 True dopo un blocco avvenuto in background: al rientro si mostra solo la richiesta PIN
+        this._silentLock = false;
+        /** @private Generazione dei blocchi: invalida le risposte di stato arrivate in ritardo */
+        this._lockEpoch = 0;
+        this._lastFullLockAt = 0;
+        this._activeUnlockPromise = null;
+        // 📝 Log accodato da mostrare solo alla riapertura della scheda
+        this._pendingReopenLog = null;
+
+        // 🗂️ Chiavi persistenti leggere (solo timestamp e flag di stato, mai chiavi o dati sensibili)
+        this._storageKeys = {
+            hiddenAt: 'panzer_hidden_at_v1',
+            lockedState: 'panzer_vault_locked_v1',
+            lastActivity: 'panzer_last_activity_v1'
+        };
+
+        /** @private @type {number} Timestamp dell'ultima attività utente */
+        this._lastActivity = this._readStoredActivity() || Date.now();
+
+        /** @private @type {Function|undefined} */
+        this.onLockCallback = onLockCallback;
+
+        /** @private @type {Function|undefined} */
+        this.onPromptPinCallback = onPromptPinCallback;
+
+        /** @private @type {boolean} Flag di sicurezza per mettere in pausa il watchdog durante il cambio PIN */
+        this._isChangingPin = false;
+
+        this._initListeners();
+    }
+
+    /**
+     * 🎚️ Applica il clamp tra MIN_IDLE_MS (1 min) e il massimo esposto dal Caveau.
+     * @param {number} reqMs
+     * @returns {number}
+     * @private
+     */
+    _clampIdleToVaultMax(reqMs) {
+        const cap = (typeof this.MAX_IDLE_MS === 'number' && Number.isFinite(this.MAX_IDLE_MS) && this.MAX_IDLE_MS >= this.MIN_IDLE_MS)
+            ? this.MAX_IDLE_MS
+            : (10 * 60 * 1000);
+        const num = Number(reqMs);
+        if (!Number.isFinite(num) || num <= 0) {
+            return cap;
+        }
+        return Math.min(Math.max(num, this.MIN_IDLE_MS), cap);
+    }
+
+    /**
+     * ⏱️ Restituisce il limite massimo di inattività/TTL attualmente noto dal Caveau (ms).
+     * @returns {number}
+     */
+    getMaxIdleMs() {
+        return this._clampIdleToVaultMax(this.MAX_IDLE_MS);
+    }
+
+    /**
+     * 🔄 Aggiorna il limite massimo consentito dal Caveau (es. da VAULT_STATUS_RESULT).
+     * @param {number|null|undefined} vaultMaxMs
+     * @returns {number} Nuovo limite effettivo applicato (ms)
+     */
+    syncMaxIdleFromVault(vaultMaxMs) {
+        const num = Number(vaultMaxMs);
+        if (Number.isFinite(num) && num >= this.MIN_IDLE_MS) {
+            this.MAX_IDLE_MS = num;
+        }
+        const previous = this.INACTIVITY_LIMIT_MS;
+        this.INACTIVITY_LIMIT_MS = this._clampIdleToVaultMax(this._requestedIdleMs);
+        // 🔁 Se il limite cambia, riallinea subito il timer già in corso.
+        if (this.inactivityTimer && previous !== this.INACTIVITY_LIMIT_MS) {
+            clearTimeout(this.inactivityTimer);
+            const left = Math.max(0, this._lastActivity + this.INACTIVITY_LIMIT_MS - Date.now());
+            this.inactivityTimer = setTimeout(() => this._lockForInactivity(), left);
+        }
+        return this.INACTIVITY_LIMIT_MS;
+    }
+
+    /**
+     * ⏳ Tempo residuo prima del blocco per inattività e prima della scadenza TTL della chiave.
+     * @returns {{idleMs: number, ttlMs: number|null}} ttlMs è null se il TTL residuo non è noto.
+     */
+    getRemainingTimes() {
+        const now = Date.now();
+        const lastAct = Math.max(this._readStoredActivity() || 0, this._lastActivity);
+        return {
+            idleMs: Math.max(0, lastAct + this.INACTIVITY_LIMIT_MS - now),
+            ttlMs: this._sessionDeadline ? Math.max(0, this._sessionDeadline - now) : null
+        };
+    }
+
+    /** @private */
+    _readStoredActivity() {
+        try {
+            const raw = localStorage.getItem(this._storageKeys.lastActivity);
+            const num = Number(raw);
+            return Number.isFinite(num) && num > 0 ? num : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** @private */
+    _writeStoredActivity(ts) {
+        try {
+            localStorage.setItem(this._storageKeys.lastActivity, String(ts));
+        } catch (_) {}
+    }
+
+    /** @private */
+    _readHiddenAt() {
+        try {
+            const raw = localStorage.getItem(this._storageKeys.hiddenAt);
+            const num = Number(raw);
+            return Number.isFinite(num) && num > 0 ? num : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /** @private */
+    _writeHiddenAt(ts) {
+        try {
+            if (ts && Number.isFinite(ts)) {
+                localStorage.setItem(this._storageKeys.hiddenAt, String(ts));
+            } else {
+                localStorage.removeItem(this._storageKeys.hiddenAt);
+            }
+        } catch (_) {}
+    }
+
+    /** @private */
+    _setPersistedLockFlag(locked) {
+        try {
+            if (locked) {
+                localStorage.setItem(this._storageKeys.lockedState, '1');
+            } else {
+                localStorage.removeItem(this._storageKeys.lockedState);
+            }
+        } catch (_) {}
+    }
+
+    /** @private */
+    _hasPersistedLockFlag() {
+        try {
+            return localStorage.getItem(this._storageKeys.lockedState) === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /**
+     * ⚙️👇 Centralizza il controllo al rientro in primo piano (desktop e mobile),
+     * evitando esecuzioni duplicate quando più eventi scattano ravvicinati.
+     * @param {string} [source='unknown']
+     * @private
+     */
+    _handleForegroundResume(source = 'unknown') {
+        if (this._isChangingPin) return;
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+
+        const now = Date.now();
+        if (typeof this._lastResumeHandledAt === 'number' && (now - this._lastResumeHandledAt < 250)) {
+            return;
+        }
+        this._lastResumeHandledAt = now;
+
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+
+        const hiddenStart = this._readHiddenAt() || this._hiddenAt;
+        const elapsedHidden = hiddenStart ? (now - hiddenStart) : 0;
+        if (hiddenStart && hiddenStart > this._lastHiddenAt) {
+            this._lastHiddenAt = hiddenStart;
+        }
+        this._hiddenAt = null;
+        this._writeHiddenAt(null);
+
+        if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
+            this._lockedWhileHidden = true;
+            this._setPersistedLockFlag(true);
+            this._pendingReopenLog = `🔒🛡🧹️ SDK: Caveau chiuso in background (>=${this.BACKGROUND_LOCK_MS / 1000}s), visore disattivato e RAM bonificata.`;
+            this._lockForBackground();
+            this.handleVisibilityResume();
+            return;
+        }
+
+        if (this._wentHiddenInSession && (this._lockedWhileHidden || this._hasPersistedLockFlag())) {
+            this._lockedWhileHidden = true;
+            this.handleVisibilityResume();
+            return;
+        }
+
+        const lastAct = this._readStoredActivity() || this._lastActivity;
+        if (now - lastAct >= this.INACTIVITY_LIMIT_MS) {
+            this._lockForInactivity();
+        }
+    }
+
+    /**
+     * ⚙️ Inizializza i listener globali per il rilevamento dell'attività utente,
+     * la permanenza in background (1 minuto, anche con timer congelati su mobile)
+     * e i messaggi del Service Worker.
+     * @private
+     */
+    _initListeners() {
+        // 🏷️ Segna la sessione attiva della scheda: resta durante il refresh, sparisce alla chiusura scheda/PWA
+        try {
+            sessionStorage.setItem('panzer_tab_session_v1', '1');
+        } catch (_) {}
+
+        // 🔎 Se era stato impostato un blocco persistente prima di chiudere/ricaricare la scheda,
+        // verifica subito all'avvio se il tempo in background (>60s) era già scaduto e blocca il SW.
+        const persistedHiddenAt = this._readHiddenAt();
+        if (persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) {
+            this._lastHiddenAt = persistedHiddenAt;
+            this._setPersistedLockFlag(true);
+            this._writeHiddenAt(null);
+            this._silentLock = true;
+            queueMicrotask(() => this.lockSession());
+        }
+
+        // 🖱️ Resetta il timer di inattività su interazioni dirette dell'utente
+        ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(evt => {
+            window.addEventListener(evt, () => this.resetInactivityTimer(), { passive: true });
+        });
+        this.resetInactivityTimer();
+
+        // 👀 Gestisce uscita in background (timer 1 minuto + timestamp persistente per Chrome mobile)
+        // e rientro in primo piano tramite visibilitychange, pageshow e focus
+        document.addEventListener('visibilitychange', () => {
+            if (this._isChangingPin) return;
+
+            if (document.visibilityState === 'hidden') {
+                this._wentHiddenInSession = true;
+                const now = Date.now();
+                this._hiddenAt = now;
+                this._lastHiddenAt = now;
+                this._writeHiddenAt(now);
+
+                clearTimeout(this._backgroundTimer);
+                this._backgroundTimer = setTimeout(() => {
+                    this._lockForBackground();
+                }, this.BACKGROUND_LOCK_MS);
+            } else if (document.visibilityState === 'visible') {
+                this._handleForegroundResume('visibilitychange');
+            }
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted || document.visibilityState === 'visible') {
+                this._handleForegroundResume('pageshow');
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            this._handleForegroundResume('focus');
+        });
+
+        // 📩 Ascolta gli eventi di blocco inviati dal Service Worker
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', (event) => {
+                if (!event.data) return;
+                if (event.data.type === 'VAULT_LOCKED') {
+                    this._lockEpoch++;
+                    this._sessionDeadline = 0;
+                    this._isUnlockPromptActive = false;
+                    // 🧹🛡️ Durante purga volontaria o wipe confermato non notificare come blocco standard del caveau
+                    if (this.sdk && (this.sdk._isPurging || this.sdk._wipeConfirmed)) return;
+                    if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
+                }
+            });
+        }
+    }
+
+    /**
+     * ⏱️ Azzera e riavvia il timer di inattività (durata scelta dall'ente, 1-10 min).
+     * Metodo pubblico: l'app lo richiama anche per l'attività rilevata nel visore isolato.
+     */
+    resetInactivityTimer() {
+        const now = Date.now();
+        if (this.inactivityTimer && now - this._lastActivity < 1000) return; // throttle 1 s
+        // 🧊 Timer congelati (sospensione del dispositivo): un tocco tardivo non può resuscitare una sessione scaduta.
+        if (this.inactivityTimer && now - Math.max(this._readStoredActivity() || 0, this._lastActivity) >= this.INACTIVITY_LIMIT_MS) {
+            this._lockForInactivity();
+            return;
+        }
+        this._lastActivity = now;
+        this._writeStoredActivity(now);
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = setTimeout(() => this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
+    }
+
+    /**
+     * 🔒📱💻 Blocca il caveau quando l'app resta in background (cambio scheda o browser in background).
+     * Accoda il log da mostrare alla riapertura e azzera la chiave di sessione nel Service Worker.
+     * @private
+     */
+    async _lockForBackground() {
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = null;
+        this._hiddenAt = null;
+        this._writeHiddenAt(null);
+
+        if (this._isChangingPin) return;
+
+        // 📝 Accoda il log per la riapertura e marca la sessione se è stata chiusa a scheda nascosta.
+        this._silentLock = true;
+        this._lockedWhileHidden = true;
+        this._setPersistedLockFlag(true);
+        if (!this._pendingReopenLog) {
+            this._pendingReopenLog = '🔒🛡🧹️ SDK: Caveau chiuso in background, visore disattivato e RAM bonificata.';
+        }
+        if (typeof this.onLogMessage === 'function') {
+            this.onLogMessage('warn', `🔒🛡️ SDK: Caveau chiuso per permanenza in background (${this.BACKGROUND_LOCK_MS / 1000}s).`);
+        }
+
+        // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia.
+        this._lockEpoch++;
+        this._sessionDeadline = 0;
+        this.lockSession();
+        if (this.onLockCallback) {
+            this.onLockCallback('background_timeout');
+        }
+    }
+
+    /**
+     * 🔍 Verifica presso il Service Worker se il caveau è già sbloccato prima di aprire il modale PIN.
+     * Ricicla `checkStatus()` per evitare richieste duplicate offline o al rientro.
+     * @param {string} mode - Modalità ('unlock' o 'setup')
+     * @param {string} message - Messaggio da mostrare se il caveau risulta effettivamente bloccato
+     * @param {Function|null} [customPromptFn=null] - Callback opzionale alternativa a `this.onPromptPinCallback`
+     * @returns {Promise<boolean>} True se il caveau era già sbloccato (modale saltato), false altrimenti.
+     * @private
+     */
+    async _promptUnlockIfLocked(mode, message, customPromptFn = null) {
+        if (mode === 'unlock') {
+            // 🛡️ Se un prompt di sblocco è già attivo, evita una seconda apertura concorrente
+            if (this._isUnlockPromptActive) {
+                return true;
+            }
+
+            const status = await new Promise((resolve) => {
+                if (!('serviceWorker' in navigator)) {
+                    resolve({ configured: false, unlocked: false });
+                    return;
+                }
+                this.checkStatus((res) => resolve(res || { configured: false, unlocked: false }));
+            });
+
+            if (status && status.unlocked) {
+                this._lockedWhileHidden = false;
+                this._setPersistedLockFlag(false);
+                this._writeHiddenAt(null);
+                this.resetInactivityTimer();
+                return true;
+            }
+        }
+
+        const promptFn = typeof customPromptFn === 'function' ? customPromptFn : this.onPromptPinCallback;
+        if (typeof promptFn === 'function') {
+            this._isUnlockPromptActive = true;
+            try {
+                await promptFn(mode, message);
+            } finally {
+                this._isUnlockPromptActive = false;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
+     * o su riapertura con stato di blocco persistente (>60s in background).
+     * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
+     */
+    handleVisibilityResume() {
+        const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag();
+        if (!wasLocked) {
+            return false;
+        }
+        const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
+        this._lockedWhileHidden = false;
+        this._pendingReopenLog = null;
+
+        // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
+        // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
+        if (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt) {
+            this._setPersistedLockFlag(false);
+            this.resetInactivityTimer();
+            return false;
+        }
+
+        // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
+        this._silentLock = true;
+        this.lockSession();
+
+        if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+            this.sdk.onLogMessage('warn', logMsg);
+        }
+        // 🔏 Il blocco è appena stato imposto: richiesta PIN diretta, senza interrogare il SW (evita la corsa con LOCK_VAULT).
+        if (typeof this.onPromptPinCallback === 'function') {
+            this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+        }
+        return true;
+    }
+
+    /**
+     * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
+     * @private
+     */
+    _lockForInactivity() {
+        // 🪟 L'attività in un'altra scheda della stessa app mantiene viva la sessione condivisa.
+        const lastAct = Math.max(this._readStoredActivity() || 0, this._lastActivity);
+        const left = lastAct + this.INACTIVITY_LIMIT_MS - Date.now();
+        if (left > 500) {
+            clearTimeout(this.inactivityTimer);
+            this.inactivityTimer = setTimeout(() => this._lockForInactivity(), left);
+            return;
+        }
+        const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
+        const hidden = !!document.visibilityState && document.visibilityState !== 'visible';
+        this.lockAll(
+            hidden ? 'inactivity_hidden' : 'inactivity',
+            `🔒 Caveau chiuso per inattività (${mins} min). Sessione e visore terminati: inserisci il PIN o usa Passkey:`
+        );
+    }
+
+    /**
+     * 🔒🧹 Blocco totale: chiave rimossa dal SW, visore e RAM bonificati dall'app, nuova richiesta PIN/Passkey.
+     * A scheda nascosta la richiesta viene rimandata al rientro.
+     * @param {string} [reason='manual'] - 'manual' | 'inactivity' | 'inactivity_hidden' | 'background_timeout'
+     * @param {string} [message] - Testo mostrato nel modale PIN
+     */
+    lockAll(reason = 'manual', message = '🔒 Sessione terminata. Inserisci il PIN o usa Passkey:') {
+        const now = Date.now();
+        if (now - this._lastFullLockAt < 1500) return; // evita doppi blocchi ravvicinati
+        this._lastFullLockAt = now;
+        this._lockEpoch++;
+        this._sessionDeadline = 0;
+        this._silentLock = true;
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = null;
+        this._setPersistedLockFlag(true);
+        this.lockSession();
+
+        const hidden = !!document.visibilityState && document.visibilityState !== 'visible';
+        if (hidden) {
+            this._wentHiddenInSession = true;
+            this._lockedWhileHidden = true;
+            this._pendingReopenLog = this._pendingReopenLog || '🔒⏱️🧹 SDK: Caveau chiuso a scheda nascosta, visore e RAM bonificati.';
+        } else if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+            this.sdk.onLogMessage('warn', `🔒🧹 SDK: Caveau chiuso (${reason}) — visore e RAM bonificati.`);
+        }
+        if (this.onLockCallback) this.onLockCallback(reason);
+        if (!hidden && typeof this.onPromptPinCallback === 'function') {
+            this.onPromptPinCallback('unlock', message);
+        }
+    }
+
+    /**
+     * 🔒 Invia il comando di blocco al Service Worker per rimuovere la Master Key dalla RAM.
+     * @private
+     */
+    lockSession() {
+        const container = navigator.serviceWorker;
+        if (!container) return;
+        if (container.controller) {
+            container.controller.postMessage({ type: 'LOCK_VAULT' });
+        } else if (container.ready) {
+            // 🛡️ Pagina non ancora controllata (es. ricarica forzata): il blocco raggiunge comunque il SW attivo.
+            container.ready.then(reg => reg.active && reg.active.postMessage({ type: 'LOCK_VAULT' })).catch(() => {});
+        }
+    }
+
+    /**
+     * 🔎 Verifica lo stato di configurazione e sblocco del caveau presso il Service Worker.
+     * Attende attivamente che il controller sia attivo (fondamentale al 1° avvio).
+     * @param {Function} callback - 📞 Callback di risposta che riceve lo stato ({ configured: boolean, unlocked: boolean }).
+     */
+    async checkStatus(callback) {
+        if (!('serviceWorker' in navigator)) return;
+
+        await navigator.serviceWorker.ready;
+
+        if (!navigator.serviceWorker.controller) {
+            await new Promise((resolve) => {
+                const onCtrlChange = () => {
+                    navigator.serviceWorker.removeEventListener('controllerchange', onCtrlChange);
+                    resolve();
+                };
+                navigator.serviceWorker.addEventListener('controllerchange', onCtrlChange);
+                setTimeout(resolve, 1500); // Fallback di sicurezza
+            });
+        }
+
+        if (!navigator.serviceWorker.controller) {
+            callback({ configured: false, unlocked: false });
+            return;
+        }
+
+        const epoch = this._lockEpoch;
+        let resolved = false;
+        const timeoutId = setTimeout(() => {
+            if (!resolved) {
+                resolved = true;
+                navigator.serviceWorker.removeEventListener('message', listener);
+                callback({ configured: false, unlocked: false, timedOut: true });
+            }
+        }, 2000);
+
+        const listener = (e) => {
+            if (e.data && e.data.type === 'VAULT_STATUS_RESULT') {
+                if (!resolved) {
+                    resolved = true;
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', listener);
+                    const reportedMax = e.data.maxVaultIdleMs ?? e.data.sessionTtlMs;
+                    if (typeof reportedMax === 'number' && Number.isFinite(reportedMax) && reportedMax >= this.MIN_IDLE_MS) {
+                        this.syncMaxIdleFromVault(reportedMax);
+                    }
+                    // 🛡️ Una risposta richiesta prima di un blocco non può più dichiarare il caveau aperto.
+                    const stale = epoch !== this._lockEpoch;
+                    const data = stale ? { ...e.data, unlocked: false, remainingMs: null } : e.data;
+                    this._sessionDeadline = (data.unlocked && typeof data.remainingMs === 'number')
+                        ? Date.now() + data.remainingMs
+                        : 0;
+                    if (data.unlocked) this._silentLock = false;
+                    callback(data);
+                }
+            }
+        };
+
+        navigator.serviceWorker.addEventListener('message', listener);
+        navigator.serviceWorker.controller.postMessage({ type: 'CHECK_VAULT_STATUS' });
+    }
+
+    /**
+     * 🛡️ @private Metodo centralizzato di Sanity Check e bonifica IndexedDB/Cache.
+     * @returns {Promise<boolean>} - True se la stiva è integra, false se è stata pialata.
+     */
+    async _verifyVaultIntegrity() {
+        const dbExists = await new Promise((res) => {
+            const req = indexedDB.open("PWA_Vault", 1);
+            req.onsuccess = () => {
+                const db = req.result;
+                let hasStore = db.objectStoreNames.contains("keys");
+                db.close();
+                res(hasStore);
+            };
+            req.onerror = () => res(false);
+        });
+
+        if (!dbExists) {
+            sessionStorage.removeItem('panzer_active_session');
+            localStorage.removeItem('panzer_has_ever_synced');
+            localStorage.removeItem('panzer_vault_synced');
+            this._setPersistedLockFlag(false);
+            this._writeHiddenAt(null);
+            try {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(key => caches.delete(key)));
+            } catch (e) {}
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 🔏 Invia il PIN inserito dall'utente convertendolo in buffer binario protetto (zero-copy transfer).
+     * Attende attivamente che il controller sia pronto prima di inviare il postMessage.
+     * @param {string} pinString - 🔑 Stringa in chiaro del PIN digitato dall'operatore.
+     * @param {string} [mode='setup'] - ⚙️ Modalità operativa ('setup' o 'unlock').
+     * @param {Function} callback - 📞 Callback di risposta con il risultato dell'operazione.
+     */
+    async submitPin(pinString, mode = 'setup', callback) {
+        const safeCallback = typeof callback === 'function' ? callback : () => {};
+        const normalizedMode = mode === 'unlock' ? 'unlock' : 'setup';
+
+        if (typeof pinString !== 'string' || pinString.length < 16 || pinString.length > 32) {
+            safeCallback({ success: false, error: 'PIN non valido: deve essere compreso tra 16 e 32 caratteri.' });
+            return;
+        }
+        if (normalizedMode === 'setup') {
+            const strengthErr = validateNonTrivialPinString(pinString);
+            if (strengthErr) {
+                safeCallback({ success: false, error: strengthErr });
+                return;
+            }
+        }
+
+        if (normalizedMode === 'unlock') {
+            const isIntact = await this._verifyVaultIntegrity();
+            if (!isIntact) {
+                safeCallback({ success: false, error: 'Stiva compromessa o eliminata. Ricaricamento in corso...' });
+                setTimeout(() => window.location.reload(), 1500);
+                return;
+            }
+        }
+
+        const enc = new TextEncoder();
+        const pinBytes = enc.encode(pinString);
+        let pinBuffer = pinBytes.buffer.slice(0);
+        pinBytes.fill(0);
+
+        if (!('serviceWorker' in navigator)) {
+            try { new Uint8Array(pinBuffer).fill(0); } catch (_) {}
+            safeCallback({ success: false, error: 'Service Worker non supportato dal browser.' });
+            return;
+        }
+
+        await navigator.serviceWorker.ready;
+
+        if (!navigator.serviceWorker.controller) {
+            try { new Uint8Array(pinBuffer).fill(0); } catch (_) {}
+            safeCallback({ success: false, error: 'Controller Service Worker non ancora attivo. Ricarica la pagina.' });
+            return;
+        }
+
+        let resolved = false;
+        const timeoutId = setTimeout(() => {
+            if (!resolved) {
+                resolved = true;
+                navigator.serviceWorker.removeEventListener('message', listener);
+                safeCallback({ success: false, error: 'Timeout risposta dal Service-Worker.' });
+            }
+        }, 10000);
+
+        const listener = (e) => {
+            if (e.origin && e.origin !== window.location.origin) return;
+            if (e.data && e.data.type === 'PIN_RESULT') {
+                if (!resolved) {
+                    resolved = true;
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', listener);
+                    if (e.data.success) {
+                        this._lockedWhileHidden = false;
+                        this._setPersistedLockFlag(false);
+                        this._writeHiddenAt(null);
+                        this._isUnlockPromptActive = false;
+                        this._silentLock = false;
+                        this._lastFullLockAt = 0;
+                        clearTimeout(this.inactivityTimer);
+                        this.inactivityTimer = null;
+                        this._lastUnlockCompletedAt = Date.now();
+                        this.resetInactivityTimer();
+                    }
+                    safeCallback(e.data);
+                }
+            }
+        };
+
+        navigator.serviceWorker.addEventListener('message', listener);
+        navigator.serviceWorker.controller.postMessage(
+            { type: 'SUBMIT_PIN', pinBuffer, mode: normalizedMode },
+            [pinBuffer]
+        );
+        pinBuffer = null;
+    }
+
+    /**
+     * 🔑🔄 Esegue il cambio del PIN cifrato preservando la Master Key (zero impatto sulla stiva).
+     * @param {string} oldPinStr - 🔑 Vecchio PIN in chiaro.
+     * @param {string} newPinStr - 🔑 Nuovo PIN desiderato.
+     * @param {Function} callback - 📞 Callback di risposta con l'esito del cambio.
+     */
+    async changePin(oldPinStr, newPinStr, callback) {
+        const safeCallback = typeof callback === 'function' ? callback : () => {};
+
+        if (
+            typeof oldPinStr !== 'string' || oldPinStr.length < 16 || oldPinStr.length > 32 ||
+            typeof newPinStr !== 'string' || newPinStr.length < 16 || newPinStr.length > 32
+        ) {
+            safeCallback({ success: false, error: 'PIN non valido: vecchio e nuovo PIN devono essere tra 16 e 32 caratteri.' });
+            return;
+        }
+        const newPinStrengthErr = validateNonTrivialPinString(newPinStr);
+        if (newPinStrengthErr) {
+            safeCallback({ success: false, error: newPinStrengthErr });
+            return;
+        }
+        if (oldPinStr === newPinStr) {
+            safeCallback({ success: false, error: 'Il nuovo PIN deve essere diverso da quello attuale.' });
+            return;
+        }
+
+        const isIntact = await this._verifyVaultIntegrity();
+        if (!isIntact) {
+            this._isChangingPin = false;
+            safeCallback({ success: false, error: 'Stiva non trovata o compromessa. Ricaricamento in corso...' });
+            setTimeout(() => window.location.reload(), 1500);
+            return;
+        }
+        this._isChangingPin = true;
+
+        const enc = new TextEncoder();
+        const oldBytes = enc.encode(oldPinStr);
+        const newBytes = enc.encode(newPinStr);
+        const oldBuffer = oldBytes.buffer.slice(0);
+        const newBuffer = newBytes.buffer.slice(0);
+        oldBytes.fill(0);
+        newBytes.fill(0);
+
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+            let resolved = false;
+            const timeoutId = setTimeout(() => {
+                if (!resolved) {
+                    resolved = true;
+                    this._isChangingPin = false;
+                    navigator.serviceWorker.removeEventListener('message', listener);
+                    safeCallback({ success: false, error: 'Timeout risposta cambio PIN dal Service-Worker.' });
+                }
+            }, 10000);
+
+            const listener = (e) => {
+                if (e.origin && e.origin !== window.location.origin) return;
+                if (e.data && e.data.type === 'CHANGE_PIN_RESULT') {
+                    if (!resolved) {
+                        resolved = true;
+                        clearTimeout(timeoutId);
+                        this._isChangingPin = false;
+                        navigator.serviceWorker.removeEventListener('message', listener);
+                        if (e.data.success) {
+                            this._lockedWhileHidden = false;
+                            this._setPersistedLockFlag(false);
+                            this._writeHiddenAt(null);
+                            this._silentLock = false;
+                            this._lastFullLockAt = 0;
+                            clearTimeout(this.inactivityTimer);
+                            this.inactivityTimer = null;
+                            this._lastUnlockCompletedAt = Date.now();
+                            this.resetInactivityTimer();
+                        }
+                        safeCallback(e.data);
+                    }
+                }
+            };
+            navigator.serviceWorker.addEventListener('message', listener);
+
+            navigator.serviceWorker.controller.postMessage({
+                type: 'CHANGE_PIN',
+                oldPinBuffer: oldBuffer,
+                newPinBuffer: newBuffer
+            }, [oldBuffer, newBuffer]);
+        } else {
+            this._isChangingPin = false;
+            try { new Uint8Array(oldBuffer).fill(0); } catch (_) {}
+            try { new Uint8Array(newBuffer).fill(0); } catch (_) {}
+            safeCallback({ success: false, error: 'Service Worker controller non attivo.' });
+        }
+    }
+
+    /**
+     * 🧬🛡️ Verifica se il contesto corrente supporta WebAuthn con estensione PRF.
+     * Esegue un controllo sicuro senza eccezioni per consentire il fallback al PIN.
+     * @returns {Promise<boolean>}
+     */
+    async canUsePrf() {
+        try {
+            if (typeof window === 'undefined' || !window.PublicKeyCredential || !navigator?.credentials?.get) {
+                return false;
+            }
+            if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') {
+                return false;
+            }
+            if (typeof PublicKeyCredential.getClientCapabilities === 'function') {
+                const caps = await PublicKeyCredential.getClientCapabilities();
+                if (caps && typeof caps.prf === 'boolean') {
+                    return caps.prf;
+                }
+            }
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /**
+     * 🔑🧬 Richiede al Service Worker l'eventuale configurazione PRF salvata nel caveau.
+     * @returns {Promise<{enabled: boolean, credentialId: ArrayBuffer|Uint8Array|null, salt: ArrayBuffer|Uint8Array|null}>}
+     */
+    async _getPrfConfigFromSW() {
+        const sw = navigator.serviceWorker?.controller;
+        if (!sw) {
+            return { enabled: false, credentialId: null, salt: null };
+        }
+
+        return await new Promise((resolve) => {
+            const timeoutId = setTimeout(() => {
+                navigator.serviceWorker.removeEventListener('message', onMsg);
+                resolve({ enabled: false, credentialId: null, salt: null });
+            }, 2500);
+
+            const onMsg = (event) => {
+                if (event.origin && event.origin !== window.location.origin) return;
+                if (event.data?.type === 'PRF_CONFIG_RESULT') {
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', onMsg);
+                    resolve({
+                        enabled: Boolean(event.data.enabled),
+                        credentialId: event.data.credentialId || null,
+                        salt: event.data.salt || null
+                    });
+                }
+            };
+            navigator.serviceWorker.addEventListener('message', onMsg);
+            sw.postMessage({ type: 'GET_PRF_CONFIG' });
+        });
+    }
+
+    /**
+     * 📥🧬 Invia al SW il buffer PRF via postMessage con transfer list e attende l'esito.
+     * Azzera il buffer locale in caso di mancata trasferibilità o fallimento.
+     * @param {ArrayBuffer} prfBuffer
+     * @returns {Promise<{success: boolean, fallbackToPin: boolean, error?: string}>}
+     */
+    async _sendPrfUnlockToSW(prfBuffer) {
+        const sw = navigator.serviceWorker?.controller;
+        if (!sw || !(prfBuffer instanceof ArrayBuffer)) {
+            try { if (prfBuffer instanceof ArrayBuffer) new Uint8Array(prfBuffer).fill(0); } catch (_) {}
+            return { success: false, fallbackToPin: true, error: "SW non disponibile" };
+        }
+
+        return await new Promise((resolve) => {
+            const timeoutId = setTimeout(() => {
+                navigator.serviceWorker.removeEventListener('message', onMsg);
+                resolve({ success: false, fallbackToPin: true, error: "Timeout sblocco PRF" });
+            }, 5000);
+
+            const onMsg = (event) => {
+                if (event.origin && event.origin !== window.location.origin) return;
+                if (event.data?.type === 'PRF_UNLOCK_RESULT') {
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', onMsg);
+                    resolve({
+                        success: Boolean(event.data.success),
+                        fallbackToPin: event.data.fallbackToPin !== false,
+                        error: event.data.error || null
+                    });
+                }
+            };
+
+            navigator.serviceWorker.addEventListener('message', onMsg);
+            sw.postMessage({ type: 'UNLOCK_PRF', prfBuffer }, [prfBuffer]);
+        });
+    }
+
+    /**
+     * 🔓🧬🛡️ Tenta lo sblocco del caveau tramite WebAuthn PRF e, in caso di assenza
+     * di supporto, annullamento o esito negativo, ripiega automaticamente sul PIN.
+     * @param {Function|null} [onPinFallback=null] - Callback opzionale per mostrare la UI del PIN.
+     * @returns {Promise<boolean>}
+     */
+    async unlockVaultWithFallback(onPinFallback = null) {
+        if (this._activeUnlockPromise) {
+            return await this._activeUnlockPromise;
+        }
+        if (this._isUnlockPromptActive || (Date.now() - this._lastUnlockCompletedAt < 2000)) {
+            return true;
+        }
+
+        this._activeUnlockPromise = (async () => {
+            this._isUnlockPromptActive = true;
+            let prfOutputCopy = null;
+            try {
+                const supported = await this.canUsePrf();
+                if (supported) {
+                    const prfCfg = await this._getPrfConfigFromSW();
+                    if (prfCfg.enabled && prfCfg.credentialId && prfCfg.salt) {
+                        const credIdBytes = prfCfg.credentialId instanceof ArrayBuffer
+                            ? new Uint8Array(prfCfg.credentialId)
+                            : new Uint8Array(prfCfg.credentialId);
+                        const saltBytes = prfCfg.salt instanceof ArrayBuffer
+                            ? new Uint8Array(prfCfg.salt)
+                            : new Uint8Array(prfCfg.salt);
+
+                        const challenge = crypto.getRandomValues(new Uint8Array(32));
+                        try {
+                            const assertion = await navigator.credentials.get({
+                                publicKey: {
+                                    challenge,
+                                    rpId: window.location.hostname,
+                                    userVerification: 'required',
+                                    allowCredentials: [{
+                                        type: 'public-key',
+                                        id: credIdBytes
+                                    }],
+                                    extensions: {
+                                        prf: {
+                                            eval: {
+                                                first: saltBytes
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+
+                            challenge.fill(0);
+
+                            const extResults = assertion?.getClientExtensionResults?.();
+                            const firstPrf = extResults?.prf?.results?.first;
+
+                            if (firstPrf instanceof ArrayBuffer && firstPrf.byteLength > 0) {
+                                prfOutputCopy = firstPrf.slice(0);
+                                const swRes = await this._sendPrfUnlockToSW(prfOutputCopy);
+                                prfOutputCopy = null;
+
+                                if (swRes.success) {
+                                    this._lockedWhileHidden = false;
+                                    this._setPersistedLockFlag(false);
+                                    this._writeHiddenAt(null);
+                                    this._isUnlockPromptActive = false;
+                                    this._silentLock = false;
+                                    this._lastFullLockAt = 0;
+                                    clearTimeout(this.inactivityTimer);
+                                    this.inactivityTimer = null;
+                                    this._lastUnlockCompletedAt = Date.now();
+                                    this.resetInactivityTimer();
+                                    return true;
+                                }
+                            }
+                        } finally {
+                            try { challenge.fill(0); } catch (_) {}
+                        }
+                    }
+                }
+            } catch (_) {
+                // 🔁 Fallback silenzioso e sicuro al PIN (non brucia i tentativi PIN)
+            } finally {
+                if (prfOutputCopy instanceof ArrayBuffer) {
+                    try { new Uint8Array(prfOutputCopy).fill(0); } catch (_) {}
+                    prfOutputCopy = null;
+                }
+            }
+
+            this._isUnlockPromptActive = false;
+            return await this._promptUnlockIfLocked('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:', onPinFallback);
+        })();
+
+        try {
+            return await this._activeUnlockPromise;
+        } finally {
+            this._activeUnlockPromise = null;
+        }
+    }
+
+    /**
+     * 🔐📝 Registra e associa una credenziale WebAuthn PRF al caveau esistente
+     * (richiede il PIN corrente per derivare e ri-avvolgere la Master Key in sicurezza).
+     * Bonifica tutti i buffer sensibili in RAM al termine.
+     * @param {string} pinString - 🔑 PIN corrente del caveau per confermare l'associazione.
+     * @param {Object} [options={}] - ⚙️ Opzioni opzionali per WebAuthn (`userName`, `userDisplayName`, `rpName`).
+     * @returns {Promise<{success: boolean, error?: string}>}
+     */
+    async registerPrfCredential(pinString, options = {}) {
+        let pinBytes = null;
+        let prfSalt = null;
+        let challenge = null;
+        let userId = null;
+        let credIdCopy = null;
+        let saltCopy = null;
+        let prfCopy = null;
+
+        try {
+            if (!pinString || typeof pinString !== 'string') {
+                return { success: false, error: 'PIN obbligatorio per associare la credenziale PRF.' };
+            }
+
+            const supported = await this.canUsePrf();
+            if (!supported) {
+                return { success: false, error: 'WebAuthn PRF non supportato in questo contesto o dispositivo.' };
+            }
+
+            const sw = navigator.serviceWorker?.controller;
+            if (!sw) {
+                return { success: false, error: 'Service Worker controller non attivo.' };
+            }
+
+            this._isChangingPin = true;
+            const enc = new TextEncoder();
+            pinBytes = enc.encode(pinString);
+            const pinBuffer = pinBytes.buffer.slice(0);
+            pinBytes.fill(0);
+
+            prfSalt = crypto.getRandomValues(new Uint8Array(32));
+            challenge = crypto.getRandomValues(new Uint8Array(32));
+            userId = crypto.getRandomValues(new Uint8Array(16));
+
+            const platformUvpa = typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
+                ? await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+                : null;
+            if (typeof logToTerminal === 'function') {
+                logToTerminal('info', `🔎 PRF Check -> origin: ${window.location.origin} | host: ${window.location.hostname} | platformUVPA: ${platformUvpa}`);
+            }
+
+            const buildCreateOptions = (attachmentMode, includePrf) => {
+                const authSel = {
+                    requireResidentKey: false,
+                    residentKey: 'preferred',
+                    userVerification: 'required'
+                };
+                if (attachmentMode) {
+                    authSel.authenticatorAttachment = attachmentMode;
+                }
+
+                const publicKey = {
+                    rp: {
+                        name: options.rpName || 'PANZER Vault',
+                        id: window.location.hostname
+                    },
+                    user: {
+                        id: userId,
+                        name: options.userName || 'operator@panzer.local',
+                        displayName: options.userDisplayName || 'Operatore Caveau'
+                    },
+                    challenge,
+                    pubKeyCredParams: [
+                        { type: 'public-key', alg: -7 },
+                        { type: 'public-key', alg: -257 }
+                    ],
+                    authenticatorSelection: authSel
+                };
+
+                if (includePrf) {
+                    publicKey.extensions = {
+                        prf: {
+                            eval: {
+                                first: prfSalt
+                            }
+                        }
+                    };
+                }
+
+                return { publicKey };
+            };
+
+            let credential = null;
+            let createdWithoutPrfExtension = false;
+            let getChallenge = null;
+
+            const attempts = [
+                { mode: 'platform', prf: true, label: 'Passkey interna + PRF' },
+                { mode: null, prf: true, label: 'Authenticator esterno (USB/NFC/QR) + PRF' },
+                { mode: null, prf: false, label: 'Authenticator esterno (USB/NFC/QR) senza PRF in create' }
+            ];
+
+            let lastErr = null;
+            for (const step of attempts) {
+                if (step.mode === 'platform' && platformUvpa === false) {
+                    continue;
+                }
+                try {
+                    credential = await navigator.credentials.create(buildCreateOptions(step.mode, step.prf));
+                    if (credential?.rawId) {
+                        createdWithoutPrfExtension = !step.prf;
+                        lastErr = null;
+                        break;
+                    }
+                } catch (attemptErr) {
+                    lastErr = attemptErr;
+                    if (attemptErr?.name === 'NotAllowedError' || attemptErr?.name === 'AbortError') {
+                        break;
+                    }
+                    if (typeof logToTerminal === 'function') {
+                        logToTerminal('warn', `⚠️ ${step.label} non riuscito (${attemptErr?.name || 'Error'}). Passo al fallback successivo...`);
+                    }
+                }
+            }
+            challenge.fill(0);
+            userId.fill(0);
+
+            if (!credential?.rawId) {
+                throw lastErr || new Error('Creazione credenziale WebAuthn non riuscita.');
+            }
+
+            const extResults = credential?.getClientExtensionResults?.();
+            let firstPrf = extResults?.prf?.results?.first;
+
+            if (!(firstPrf instanceof ArrayBuffer) || firstPrf.byteLength === 0) {
+                if (createdWithoutPrfExtension) {
+                    try {
+                        getChallenge = crypto.getRandomValues(new Uint8Array(32));
+                        const assertion = await navigator.credentials.get({
+                            publicKey: {
+                                challenge: getChallenge,
+                                rpId: window.location.hostname,
+                                userVerification: 'required',
+                                allowCredentials: [{
+                                    type: 'public-key',
+                                    id: credential.rawId
+                                }],
+                                extensions: {
+                                    prf: {
+                                        eval: {
+                                            first: prfSalt
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        getChallenge.fill(0);
+                        getChallenge = null;
+
+                        const getExtResults = assertion?.getClientExtensionResults?.();
+                        firstPrf = getExtResults?.prf?.results?.first;
+                    } catch (prfGetErr) {
+                        if (typeof logToTerminal === 'function') {
+                            logToTerminal('warn', `⚠️ Verifica PRF post-create (get) non riuscita (${prfGetErr?.name || 'Error'}).`);
+                        }
+                    } finally {
+                        try { if (getChallenge) getChallenge.fill(0); } catch (_) {}
+                    }
+                }
+            }
+
+            if (!(firstPrf instanceof ArrayBuffer) || firstPrf.byteLength === 0) {
+                return {
+                    success: false,
+                    error: 'Credenziale creata, ma l\'authenticator non ha restituito il risultato PRF.'
+                };
+            }
+
+            credIdCopy = credential.rawId.slice(0);
+            saltCopy = prfSalt.buffer.slice(0);
+            prfCopy = firstPrf.slice(0);
+
+            const result = await new Promise((resolve) => {
+                const timeoutId = setTimeout(() => {
+                    navigator.serviceWorker.removeEventListener('message', onMsg);
+                    resolve({ success: false, error: 'Timeout registrazione PRF dal Service Worker.' });
+                }, 8000);
+
+                const onMsg = (event) => {
+                    if (event.origin && event.origin !== window.location.origin) return;
+                    if (event.data?.type === 'PRF_REGISTER_RESULT') {
+                        clearTimeout(timeoutId);
+                        navigator.serviceWorker.removeEventListener('message', onMsg);
+                        resolve({
+                            success: Boolean(event.data.success),
+                            error: event.data.error || null
+                        });
+                    }
+                };
+
+                navigator.serviceWorker.addEventListener('message', onMsg);
+                sw.postMessage(
+                    {
+                        type: 'REGISTER_PRF',
+                        credentialIdBuffer: credIdCopy,
+                        prfSaltBuffer: saltCopy,
+                        prfBuffer: prfCopy,
+                        pinBuffer
+                    },
+                    [credIdCopy, saltCopy, prfCopy, pinBuffer]
+                );
+            });
+
+            credIdCopy = null;
+            saltCopy = null;
+            prfCopy = null;
+
+            return result;
+        } catch (err) {
+            const errName = err?.name || 'Error';
+            const errMsg = err?.message || 'Registrazione WebAuthn PRF annullata o non riuscita.';
+            if (typeof logToTerminal === 'function') {
+                logToTerminal('error', `❌ PRF Exception [${errName}]: ${errMsg} (host: ${window.location.hostname})`);
+            }
+            return {
+                success: false,
+                error: `[${errName}] ${errMsg} (host: ${window.location.hostname})`
+            };
+        } finally {
+            this._isChangingPin = false;
+            try { if (pinBytes) pinBytes.fill(0); } catch (_) {}
+            try { if (prfSalt) prfSalt.fill(0); } catch (_) {}
+            try { if (challenge) challenge.fill(0); } catch (_) {}
+            try { if (userId) userId.fill(0); } catch (_) {}
+            try { if (typeof getChallenge !== 'undefined' && getChallenge) getChallenge.fill(0); } catch (_) {}
+            try { if (credIdCopy instanceof ArrayBuffer) new Uint8Array(credIdCopy).fill(0); } catch (_) {}
+            try { if (saltCopy instanceof ArrayBuffer) new Uint8Array(saltCopy).fill(0); } catch (_) {}
+            try { if (prfCopy instanceof ArrayBuffer) new Uint8Array(prfCopy).fill(0); } catch (_) {}
+        }
+    }
+
+    /**
+     * 🛑 Rilascia tutte le risorse e i timer attivi del Vault Manager.
+     */
+    destroy() {
+        clearTimeout(this._backgroundTimer);
+        this._backgroundTimer = null;
+        this._hiddenAt = null;
+
+        if (this.inactivityTimer) {
+            clearTimeout(this.inactivityTimer);
+            this.inactivityTimer = null;
+        }
+    }
+}
+Object.freeze(PanzerVaultManager);
+
+export class PanzerSDK {
+    /**
+     * 🏗️ Inizializza un'istanza del motore PanzerSDK.
+     * @param {PanzerSDKOptions} [options={}] - ⚙️ Opzioni di configurazione del SDK.
+     */
+    constructor(options = {}) {
+        this._sessionSynced = false;
+        this._isVaultArmed = localStorage.getItem('panzer_has_ever_synced') === 'true';
+        this._isSyncing = false;
+        this.lastUiUpdate = 0;
+        this._watchdogInterval = null;
+        
+        // 🧹🛡️ Flag anti-sovrapposizione: per purga volontaria e wipe confermato dal Watchdog
+        this._isPurging = false;
+        this._wipeConfirmed = false;
+
+        // 🔗 Riferimenti vincolati (bound) per una corretta rimozione in destroy()
+        this._boundOnline = null;
+        this._boundOffline = null;
+        this._boundMessage = null;
+        this._boundBeforeInstallPrompt = null;
+
+        this.swPath = options.swPath || './ServiceWorker.js';
+        this.scope = options.scope || '/';
+        this.cacheNamePrefix = options.cacheNamePrefix || 'PA_PANZER_ENGINE_v';
+
+        this.coreAssets = Object.freeze(options.coreAssets || [
+            // PWA
+            './',
+            './index.html',
+            './js/app.js',
+            './js/SDK.js',
+            './js/sandbox_viewer.js',
+            './ServiceWorker.js',
+            './PA_PWA.webmanifest',
+            './icon.png',
+            './Res-PA-manifest.json',
+            
+            // pdf.js
+            './js/pdf_min.js',
+            './js/pdf_worker_min.js',
+            './js/pdfjs/wasm/jbig2_nowasm_fallback.js',
+            './js/pdfjs/wasm/openjpeg_nowasm_fallback.js'
+        ]);
+
+        this.checkTimeout = Math.max(options.checkTimeout || 7000, 7000);
+        // ⏱️ Inattività prima del blocco del caveau (il clamp 1-10 min è applicato dal VaultManager)
+        this.lockIdleMs = options.lockIdleMs;
+        // ⏱️ Blocco in background (clamp 1-60 s applicato dal VaultManager)
+        this.backgroundLockMs = options.backgroundLockMs;
+        this.autoInit = options.autoInit !== undefined ? options.autoInit : true;
+
+        // 🛑 Configurazione blocker Anti-Incognito sigillata
+        this.incognitoBlocker = Object.freeze(this._buildBlockerConfig(options.incognitoBlocker, {
+            Icons: '🕵️⚠️',
+            ID: 'panzer-incognito-blocker',
+            title: "Modalità Incognito Rilevata",
+            message: "Il motore di sicurezza e la stiva resiliente <strong>PANZER SDK</strong> non possono operare in ambienti di navigazione in incognito o sandbox restrittive su Chromium a causa delle limitazioni di persistenza dei dati.<br><br>Per utilizzare correttamente l'applicazione e garantire la continuità operativa, <strong>apri questa pagina in una finestra di navigazione normale</strong>.",
+            buttonText: "Ho capito, ricarica...",
+            buttonAction: () => window.location.reload(),
+            overlayBg: "rgba(15, 23, 42, 0.95)",
+            cardBg: "#1e293b",
+            borderColor: "#334155",
+            titleColor: "#f87171",
+            textColor: "#94a3b8",
+            buttonBg: "#3b82f6",
+            buttonTextCol: "#ffffff"
+        }));
+
+        // 🛑 Config blocker Watchdog Cache Wipe sigillata
+        this.cacheWipeBlocker = Object.freeze(this._buildBlockerConfig(options.cacheWipeBlocker, {
+            Icons: '🚨🗄️',
+            ID: 'panzer-cache-wipe-blocker',
+            title: "Stiva Locale Cancellata o Compromessa",
+            message: "Il watchdog di sicurezza <strong>PANZER SDK</strong> ha rilevato che la cache protetta o la stiva è stata eliminata o svuotata inaspettatamente.<br><br>Per ripristinare l'integrità dei dati della Pubblica Amministrazione, <strong>è necessario ricaricare e risincronizzare la stiva</strong>.",
+            buttonText: "🔄 Ripristina e Ricarica Stiva",
+            buttonAction: () => {
+                sessionStorage.removeItem('panzer_active_session');
+                localStorage.removeItem('panzer_has_ever_synced');
+                this._isVaultArmed = false;
+                window.location.reload();
+            },
+            overlayBg: "rgba(15, 23, 42, 0.98)",
+            cardBg: "#1e293b",
+            borderColor: "#334155",
+            titleColor: "#f87171",
+            textColor: "#94a3b8",
+            buttonBg: "#2563eb",
+            buttonTextCol: "#ffffff"
+        }));
+        
+        // 🛑 Config blocker Purga Volontaria sigillata
+        this.purgeSuccessBlocker = Object.freeze(this._buildBlockerConfig(options.purgeSuccessBlocker, {
+            Icons: '✅🗑️',
+            ID: 'panzer-purge-success-blocker',
+            title: "Purga Volontaria Completata",
+            message: "Hai eseguito con successo la pulizia volontaria della stiva e della cache protetta.<br><br>Il sistema è pronto per un nuovo avvio. <strong>Ricarica la pagina</strong> per rigenerare il Service Worker e ripartire da zero.",
+            buttonText: "🔄 Ricarica e Riavvia Stiva",
+            buttonAction: () => {
+                this._isVaultArmed = false;
+                window.location.reload();
+            },
+            overlayBg: "rgba(15, 23, 42, 0.98)",
+            cardBg: "#1e293b",
+            borderColor: "#334155",
+            titleColor: "#38bdf8",
+            textColor: "#cbd5e1",
+            buttonBg: "#2563eb",
+            buttonTextCol: "#ffffff"
+        }));
+
+        // ⚙️ Hook di callback UI e Telemetria (con guardia anti-doppio modale PIN)
+        const rawOnPromptPin = typeof options.onPromptPin === 'function' ? options.onPromptPin : (() => {});
+        this.onPromptPin = (mode, msg) => {
+            if (mode === 'unlock' && this.vaultManager && typeof this.vaultManager._promptUnlockIfLocked === 'function') {
+                return this.vaultManager._promptUnlockIfLocked(mode, msg, rawOnPromptPin);
+            }
+            return rawOnPromptPin(mode, msg);
+        };
+        this.onProgress = options.onProgress || (() => {});
+        this.onComplete = options.onComplete || (() => {});
+        this.onError = options.onError || (() => {});
+        this.onSyncStart = options.onSyncStart || (() => {});
+        this.onSyncRetry = options.onSyncRetry || (() => {});
+        this.onPurgeComplete = options.onPurgeComplete || (() => {});
+        this.onLogMessage = options.onLogMessage || (() => {});
+        this.onOnline = options.onOnline || (() => {});
+        this.onOffline = options.onOffline || (() => {});
+        this.onVaultLocked = options.onVaultLocked || (() => {});
+
+        if (this.autoInit) {
+            this.init();
+        }
+    }
+
+    /**
+     * 🚀 Inizializza i listener di rete, la registrazione del Service Worker, il bridge, il watchdog, il controllo ambiente PWA e il Vault Manager.
+     */
+    init() {
+        this._registerSW();
+        this._detectActiveCacheVersion().then(detected => {
+            if (detected) this.cacheNamePrefix = detected;
+        });
+        this._setupMessageBridge();
+        this._setupNetworkListeners();
+        this.initPwaEnvironmentCheck(this.checkTimeout);
+        this._initCacheWatchdog();
+        
+        // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
+        this.vaultManager = new PanzerVaultManager(
+            (reason) => {
+                if (!this.vaultManager || !this.vaultManager._lockedWhileHidden) {
+                    this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
+                }
+                this.onVaultLocked(reason);
+            },
+            (mode, msg) => {
+                if (typeof this.onPromptPin === 'function') {
+                    this.onPromptPin(mode, msg);
+                }
+            },
+            { lockIdleMs: this.lockIdleMs, backgroundLockMs: this.backgroundLockMs, sdk: this }
+        );
+
+    }
+
+    /**
+     * 🛑 Rilascia tutte le risorse attive (timer, event listener, blocker UI, vault manager).
+     */
+    destroy() {
+        if (this._syncTimeoutTimer) {
+            clearTimeout(this._syncTimeoutTimer);
+            this._syncTimeoutTimer = null;
+        }
+        if (this._watchdogInterval) {
+            clearInterval(this._watchdogInterval);
+            this._watchdogInterval = null;
+        }
+
+        if (this.vaultManager && typeof this.vaultManager.destroy === 'function') {
+            this.vaultManager.destroy();
+            this.vaultManager = null;
+        }
+
+        if (this._boundOnline) {
+            window.removeEventListener('online', this._boundOnline);
+            this._boundOnline = null;
+        }
+        if (this._boundOffline) {
+            window.removeEventListener('offline', this._boundOffline);
+            this._boundOffline = null;
+        }
+
+        if ('serviceWorker' in navigator && this._boundMessage) {
+            navigator.serviceWorker.removeEventListener('message', this._boundMessage);
+            this._boundMessage = null;
+        }
+
+        if (this._boundBeforeInstallPrompt) {
+            window.removeEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+            this._boundBeforeInstallPrompt = null;
+        }
+
+        [this.incognitoBlocker.ID, this.cacheWipeBlocker.ID, this.purgeSuccessBlocker.ID].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.remove();
+        });
+        document.body.style.overflow = '';
+        if (document.documentElement) document.documentElement.style.overflow = '';
+
+        this.onLogMessage('info', '🛑 SDK: Istanza distrutta e risorse rilasciate correttamente.');
+    }
+    
+    /**
+     * 🧹🛡️ Chiude eventuali modali subordinati (PIN o Caveau Chiuso) prima di mostrare un blocker critico.
+     * @private
+     */
+    _dismissSubordinateModals() {
+        try {
+            // 🔏 Nasconde l'eventuale modale PIN per evitare sovrapposizioni con il blocker critico
+            const pinModal = document.getElementById('PA-pin-manager-modal');
+            if (pinModal) {
+                pinModal.style.display = 'none';
+            }
+            // 🔒 Rimuove l'eventuale card "Caveau Chiuso" e ripristina lo scroll
+            const caveauCard = document.getElementById('PA-caveau-chiuso-blocker');
+            if (caveauCard) {
+                caveauCard.remove();
+                document.body.style.overflow = '';
+                if (document.documentElement) document.documentElement.style.overflow = '';
+            }
+        } catch (_) {}
+    }
+
+    /**
+     * 🧱 Unifica le configurazioni personalizzate con quelle predefinite per i blocker (DRY) e le sigilla.
+     * @private
+     * @param {BlockerConfig} [userCfg={}] - 👤 Config utente
+     * @param {BlockerConfig} defaultCfg - ⚙️ Config di default
+     * @returns {Readonly<BlockerConfig>} - 📦 Configurazione unificata e immutabile
+     */
+    _buildBlockerConfig(userCfg = {}, defaultCfg) {
+        return Object.freeze({
+            Icons: userCfg.Icons || defaultCfg.Icons,
+            ID: userCfg.blockerID || defaultCfg.ID,
+            title: userCfg.title || defaultCfg.title,
+            message: userCfg.message || defaultCfg.message,
+            buttonText: userCfg.buttonText || defaultCfg.buttonText,
+            buttonAction: userCfg.buttonAction || defaultCfg.buttonAction,
+            overlayBg: userCfg.overlayBg || defaultCfg.overlayBg,
+            cardBg: userCfg.cardBg || defaultCfg.cardBg,
+            borderColor: userCfg.borderColor || defaultCfg.borderColor,
+            titleColor: userCfg.titleColor || defaultCfg.titleColor,
+            textColor: userCfg.textColor || defaultCfg.textColor,
+            buttonBg: userCfg.buttonBg || defaultCfg.buttonBg,
+            buttonTextCol: userCfg.buttonTextCol || defaultCfg.buttonTextCol
+        });
+    }
+
+    /** v2.1
+     * 🖼️ Motore grafico centralizzato per il rendering dei modal blocker (DOM Nativo / Sanitizzazione Allowlist).
+     * Costruisce il blocker in DOM nativo e filtra `cfg.message` tramite allowlist (`<strong>`, `<b>`, `<em>`, `<i>`, `<br>`)
+     * neutralizzando qualsiasi tag o attributo non autorizzato.
+     * @private
+     * @param {BlockerConfig} cfg - ⚙️ Configurazione del blocker da renderizzare
+     */
+    _renderModalBlocker(cfg) {
+        const targetId = cfg.blockerID || cfg.ID;
+        if (!targetId || document.getElementById(targetId)) return;
+
+        document.body.style.overflow = 'hidden';
+        if (document.documentElement) document.documentElement.style.overflow = 'hidden';
+
+        const blocker = document.createElement('div');
+        blocker.id = targetId;
+        blocker.style.cssText = `
+            position: fixed !important;
+            inset: 0 !important;
+            z-index: 2147483647 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            background: ${cfg.overlayBg} !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            padding: 16px !important;
+            box-sizing: border-box !important;
+        `;
+
+        const card = document.createElement('div');
+        card.style.cssText = `
+            width: 100% !important;
+            max-width: 480px !important;
+            background: ${cfg.cardBg} !important;
+            border: 1px solid ${cfg.borderColor} !important;
+            border-radius: 12px !important;
+            padding: 24px !important;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.9) !important;
+            text-align: center !important;
+            box-sizing: border-box !important;
+        `;
+
+        const iconDiv = document.createElement('div');
+        iconDiv.style.cssText = 'font-size: 42px; margin-bottom: 12px;';
+        iconDiv.textContent = cfg.Icons || '';
+        card.appendChild(iconDiv);
+
+        const titleEl = document.createElement('h2');
+        titleEl.style.cssText = `color: ${cfg.titleColor}; margin-bottom: 12px; font-size: 20px;`;
+        titleEl.textContent = cfg.title || '';
+        card.appendChild(titleEl);
+
+        const msgEl = document.createElement('p');
+        msgEl.style.cssText = `color: ${cfg.textColor}; font-size: 14px; line-height: 1.5; margin-bottom: 20px;`;
+
+        const rawMsg = typeof cfg.message === 'string' ? cfg.message : '';
+        const allowedTags = new Set(['STRONG', 'B', 'EM', 'I', 'BR']);
+        const template = document.createElement('template');
+        template.innerHTML = rawMsg;
+
+        const appendSanitizedNodes = (sourceParent, targetParent) => {
+            Array.from(sourceParent.childNodes).forEach(node => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    targetParent.appendChild(document.createTextNode(node.textContent || ''));
+                } else if (node.nodeType === Node.ELEMENT_NODE) {
+                    const tagName = node.tagName.toUpperCase();
+                    if (allowedTags.has(tagName)) {
+                        const cleanEl = document.createElement(tagName.toLowerCase());
+                        if (tagName !== 'BR') {
+                            appendSanitizedNodes(node, cleanEl);
+                        }
+                        targetParent.appendChild(cleanEl);
+                    } else {
+                        targetParent.appendChild(document.createTextNode(node.textContent || ''));
+                    }
+                }
+            });
+        };
+
+        appendSanitizedNodes(template.content, msgEl);
+        card.appendChild(msgEl);
+
+        const button = document.createElement('button');
+        button.textContent = cfg.buttonText || 'OK';
+        button.style.cssText = `
+            width: 100% !important;
+            background: ${cfg.buttonBg} !important;
+            color: ${cfg.buttonTextCol} !important;
+            border: none !important;
+            padding: 12px 20px !important;
+            border-radius: 6px !important;
+            font-weight: 600 !important;
+            font-size: 15px !important;
+            cursor: pointer !important;
+        `;
+        button.onclick = () => {
+            document.body.style.overflow = '';
+            if (document.documentElement) document.documentElement.style.overflow = '';
+            if (typeof cfg.buttonAction === 'function') {
+                cfg.buttonAction();
+            } else {
+                window.location.reload();
+            }
+        };
+
+        // ☑️ Supporto opzionale a checkbox multiple (es. fino a chiusura scheda/PWA o 7 giorni) e pulsanti multipli
+        const suppressStore = (typeof window !== 'undefined' && (window.__panzerSuppressMem || (window.__panzerSuppressMem = new Map()))) || null;
+        const readSuppress = (key, storageKind) => {
+            if (!key) return false;
+            try {
+                if (storageKind === 'session') {
+                    return sessionStorage.getItem(key) === '1';
+                }
+                if (storageKind === 'local7d') {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return false;
+                    const until = Number(raw);
+                    if (Number.isFinite(until) && Date.now() < until) return true;
+                    localStorage.removeItem(key);
+                    return false;
+                }
+            } catch (_) {
+                if (suppressStore && suppressStore.has(key)) {
+                    const v = suppressStore.get(key);
+                    if (v === true) return true;
+                    if (typeof v === 'number' && Date.now() < v) return true;
+                    suppressStore.delete(key);
+                }
+            }
+            return false;
+        };
+
+        const writeSuppress = (key, storageKind, checked) => {
+            if (!key) return;
+            try {
+                if (storageKind === 'session') {
+                    if (checked) sessionStorage.setItem(key, '1');
+                    else sessionStorage.removeItem(key);
+                    return;
+                }
+                if (storageKind === 'local7d') {
+                    if (checked) localStorage.setItem(key, String(Date.now() + 7 * 24 * 60 * 60 * 1000));
+                    else localStorage.removeItem(key);
+                    return;
+                }
+            } catch (_) {
+                if (suppressStore) {
+                    if (!checked) suppressStore.delete(key);
+                    else suppressStore.set(key, storageKind === 'local7d' ? (Date.now() + 7 * 24 * 60 * 60 * 1000) : true);
+                }
+            }
+        };
+
+        const checkboxes = Array.isArray(cfg.checkboxes) ? cfg.checkboxes : (cfg.checkbox ? [cfg.checkbox] : []);
+        const checkboxRefs = [];
+
+        if (checkboxes.length > 0) {
+            const cbBox = document.createElement('div');
+            cbBox.style.cssText = `
+                text-align: left !important;
+                margin-bottom: 18px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 10px !important;
+            `;
+            checkboxes.forEach((cbCfg, idx) => {
+                if (!cbCfg || !cbCfg.label) return;
+                const row = document.createElement('label');
+                row.style.cssText = `
+                    display: flex !important;
+                    align-items: center !important;
+                    gap: 10px !important;
+                    cursor: pointer !important;
+                    color: ${cbCfg.color || cfg.textColor || '#cbd5e1'} !important;
+                    font-size: 13px !important;
+                    line-height: 1.4 !important;
+                    user-select: none !important;
+                `;
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.id = cbCfg.id || `${targetId}-cb-${idx}`;
+                input.checked = Boolean(cbCfg.defaultChecked) || readSuppress(cbCfg.storageKey, cbCfg.storageKind);
+                input.style.cssText = `
+                    width: 17px !important;
+                    height: 17px !important;
+                    flex: 0 0 auto !important;
+                    cursor: pointer !important;
+                    accent-color: ${cfg.buttonBg || '#3b82f6'} !important;
+                `;
+                const span = document.createElement('span');
+                span.textContent = cbCfg.label;
+                row.appendChild(input);
+                row.appendChild(span);
+                cbBox.appendChild(row);
+                checkboxRefs.push({ cfg: cbCfg, input });
+            });
+            if (checkboxRefs.length > 0) {
+                card.appendChild(cbBox);
+            }
+        }
+
+        const closeBlockerAndRestoreScroll = () => {
+            document.body.style.overflow = '';
+            if (document.documentElement) document.documentElement.style.overflow = '';
+            const currentEl = document.getElementById(targetId);
+            if (currentEl) currentEl.remove();
+        };
+
+        const applyCheckboxPreferences = () => {
+            const states = {};
+            checkboxRefs.forEach(({ cfg: cbCfg, input }, idx) => {
+                const key = cbCfg.key || cbCfg.id || `cb_${idx}`;
+                states[key] = Boolean(input.checked);
+                if (cbCfg.storageKey) {
+                    writeSuppress(cbCfg.storageKey, cbCfg.storageKind || 'session', Boolean(input.checked));
+                }
+                if (typeof cbCfg.onChange === 'function') {
+                    cbCfg.onChange(Boolean(input.checked));
+                }
+            });
+            return states;
+        };
+
+        const buttonsSpec = Array.isArray(cfg.buttons) && cfg.buttons.length > 0
+            ? cfg.buttons
+            : [{
+                text: cfg.buttonText || 'OK',
+                bg: cfg.buttonBg || '#3b82f6',
+                color: cfg.buttonTextCol || '#ffffff',
+                closeOnClick: cfg.closeOnClick !== undefined ? cfg.closeOnClick : true,
+                action: typeof cfg.buttonAction === 'function' ? cfg.buttonAction : () => window.location.reload()
+            }];
+
+        const btnGroup = document.createElement('div');
+        btnGroup.style.cssText = `
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 10px !important;
+            width: 100% !important;
+        `;
+
+        buttonsSpec.forEach((bSpec) => {
+            const btnEl = document.createElement('button');
+            btnEl.type = 'button';
+            btnEl.textContent = bSpec.text || 'OK';
+            btnEl.style.cssText = `
+                width: 100% !important;
+                background: ${bSpec.bg || cfg.buttonBg || '#3b82f6'} !important;
+                color: ${bSpec.color || cfg.buttonTextCol || '#ffffff'} !important;
+                border: ${bSpec.border || 'none'} !important;
+                padding: 12px 20px !important;
+                border-radius: 6px !important;
+                font-weight: 600 !important;
+                font-size: 15px !important;
+                cursor: pointer !important;
+            `;
+            btnEl.onclick = () => {
+                const cbStates = applyCheckboxPreferences();
+                if (bSpec.closeOnClick !== false) {
+                    closeBlockerAndRestoreScroll();
+                }
+                if (typeof bSpec.action === 'function') {
+                    bSpec.action({ checkboxStates: cbStates, close: closeBlockerAndRestoreScroll });
+                }
+            };
+            btnGroup.appendChild(btnEl);
+        });
+
+        card.appendChild(btnGroup);
+        blocker.appendChild(card);
+        (document.documentElement || document.body).appendChild(blocker);
+    }
+    
+    /**
+     * 🔎 Verifica se il browser corrente utilizza il motore Chromium/Blink.
+     * @private
+     * @returns {boolean} - 🟢 True se è Chromium, altrimenti false
+     */
+    _isChromiumEngine() {
+        const ua = navigator.userAgent;
+        const isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+        const isMacSafari = /Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua);
+        const isSafari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR|CriOS|FxiOS/.test(ua);
+
+        if (isIOS || isMacSafari || isSafari) return false;
+
+        const hasUserAgentData = !!navigator.userAgentData;
+        const isChromiumUA = /Chrome|Chromium|Edg|OPR|CriOS/.test(ua);
+
+        return hasUserAgentData || isChromiumUA;
+    }
+
+    /**
+     * 🌐 Configura i listener di rete online/offline.
+     * @private
+     */
+    _setupNetworkListeners() {
+        this._boundOnline = () => {
+            this.onOnline();
+        };
+
+        this._boundOffline = () => {
+            this.onOffline();
+        };
+
+        window.addEventListener('online', this._boundOnline);
+        window.addEventListener('offline', this._boundOffline);
+
+        if (!navigator.onLine) {
+            this.onOffline();
+        }
+    }
+    
+    /** v4.4
+     * 🐺 Watchdog Wipe Cache.
+     * @private
+     */
+    _initCacheWatchdog() {
+        this._watchdogFailures = 0;
+
+        const runWatchdogCheck = async (isImmediate = false) => {
+            // 🛡️🐺 Salta il controllo se è in corso sync, purga, cambio PIN o se il wipe è già confermato
+            if (!('caches' in window) || this._isSyncing || this._isPurging || this._wipeConfirmed || this._isChangingPin || this.vaultManager?._isChangingPin) return;
+
+            try {
+                const everSynced = localStorage.getItem('panzer_has_ever_synced') === 'true';
+
+                const db = await new Promise((res) => {
+                    const req = indexedDB.open("PWA_Vault", 1);
+                    req.onsuccess = () => res(req.result);
+                    req.onerror = () => res(null);
+                });
+
+                if (!db) {
+                    if (everSynced) throw new Error("Database IndexedDB distrutto.");
+                    return;
+                }
+                
+                let hasVault = false;
+                await new Promise((res) => {
+                    try {
+                        const tx = db.transaction("keys", "readonly");
+                        const store = tx.objectStore("keys");
+                        const req = store.get("wrapped_master_key");
+                        req.onsuccess = () => { hasVault = !!req.result; res(); };
+                        req.onerror = () => res();
+                    } catch (_) { res(); }
+                    finally { try { db.close(); } catch(_){} }
+                });
+
+                // 🛡️ Se non c'è il caveau MA l'app era già stata sincronizzata in passato, è un WIPE!
+                if (!hasVault) {
+                    if (everSynced || this._isVaultArmed) {
+                        throw new Error("Caveau IndexedDB svuotato o rimosso dopo la sincronizzazione.");
+                    }
+                    return; // Altrimenti è davvero il setup iniziale
+                }
+                
+                if (!this._sessionSynced && !everSynced) {
+                    return;
+                }
+
+                // 🔍 Controllo integrità stiva Cache
+                const keys = await caches.keys();
+                let targetCacheName = keys.find(k => k.startsWith(this.cacheNamePrefix));
+                if (!targetCacheName) {
+                    targetCacheName = keys.find(k => k.startsWith('PA_PANZER_ENGINE_v'));
+                }
+
+                if (!targetCacheName) {
+                    throw new Error("Stiva Cache rimossa dal browser.");
+                }
+
+                const cache = await caches.open(targetCacheName);
+                const cacheKeys = await cache.keys();
+
+                if (cacheKeys.length === 0) {
+                    throw new Error("Stiva_vuota.");
+                }
+
+                this._watchdogFailures = 0;
+
+            } catch (e) {
+                if (this._isSyncing || this._isChangingPin || this.vaultManager?._isChangingPin) return;
+
+                this._watchdogFailures++;
+                this.onLogMessage('warn', `⚠️🐺 SDK: Anomalia Cache ⚠️🗄️ Retry (${this._watchdogFailures}/3) -> [${e.message}]`);
+
+                // 🛡️ Scatta solo se riceviamo l'input immediato OPPURE se si raggiungono esattamente 3 fallimenti consecutivi.
+                if (isImmediate || this._watchdogFailures >= 3) {
+                    // 🛑🐺 Blocca ulteriori cicli del Watchdog una volta confermato il wipe
+                    this._wipeConfirmed = true;
+                    if (this._watchdogInterval) {
+                        clearInterval(this._watchdogInterval);
+                        this._watchdogInterval = null;
+                    }
+                    this.onLogMessage('error', `🚨🐺 SDK: Cancellazione stiva confermata -> [${e.message}]`);
+                    
+                    sessionStorage.removeItem('panzer_active_session');
+                    this._sessionSynced = false;
+                    this._isSyncing = false;
+                    this._watchdogFailures = 0;
+                    
+                    try {
+                        await new Promise((res) => {
+                            const req = indexedDB.deleteDatabase("PWA_Vault");
+                            req.onsuccess = () => res();
+                            req.onerror = () => res();
+                        });
+                    } catch (err) {}
+                    
+                    // 🧹🛡️ Chiude eventuali modali subordinati prima di mostrare il blocker di wipe
+                    this._dismissSubordinateModals();
+                    this._showCacheWipeBlocker();
+                }
+            }
+        };
+
+        // Avvio intervallo a 5 secondi
+        this._watchdogInterval = setInterval(() => runWatchdogCheck(false), 5000);
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                this.onLogMessage('info', '👁️ SDK: PWA attiva. Verifica stiva...');
+                runWatchdogCheck(false);
+            // runWatchdogCheck(true);
+            }
+        });
+    }
+
+    /**
+     * 🚨 Mostra il blocker in caso di azzeramento anomalo della cache.
+     * @private
+     */
+    _showCacheWipeBlocker() {
+        this._renderModalBlocker(this.cacheWipeBlocker);
+    }
+    
+    /**
+     * ✅ Mostra il blocker di successo in seguito a purga volontaria.
+     * @private
+     */
+    _showPurgeSuccessBlocker() {
+        this._renderModalBlocker(this.purgeSuccessBlocker);
+    }
+
+    /**
+     * 🔍 Rileva la versione attiva della cache nel browser.
+     * @param {string} namecache - 🏷️ Nome base della cache
+     * @param {string} fallbackVersion - 📦 Versione di fallback
+     * @returns {Promise<string>} - 🏷️ Nome completo della cache attiva
+     */
+    async _detectActiveCacheVersion(namecache = this.cacheNamePrefix, fallbackVersion = '') {
+        if (!('caches' in window)) return (namecache + fallbackVersion);
+        try {
+            const keys = await caches.keys();
+            const targetKey = keys.find(k => k.startsWith(namecache));
+            if (targetKey) {
+                const match = targetKey.match(/v(.+)$/);
+                if (match && match[1]) {
+                    this.onLogMessage('info', `🔍🗄️ SDK: Trovata stiva attiva nel browser -> [ ${targetKey} ]`);
+                    return (namecache + match[1]);
+                }
+            }
+        } catch (e) {
+            this.onLogMessage('warn', `⚠️🔎🗄️ SDK: Errore durante la scansione delle cache: ${e.message}`);
+        }
+        return (namecache + fallbackVersion);
+    }
+
+    /**
+     * 🪖 Registra il Service Worker.
+     * @private
+     */
+    async _registerSW() {
+        if ('serviceWorker' in navigator) {
+            try {
+                const swUrl = new URL(this.swPath, window.location.origin + this.scope).href;
+                await navigator.serviceWorker.register(swUrl, { scope: this.scope });
+                this.onLogMessage('success', '✅ SW ⚙️🪖 Core_Panzer registrato con successo.');
+            } catch (err) {
+                this.onLogMessage('warn', `⚠️ Registrazione SW non completata: ${err.message}`);
+            }
+        } else {
+            this.onLogMessage('error', '❌ SW non supportato da questo browser. 🌐🚫');
+        }
+    }
+
+    /**
+     * 📨 Configura il bridge di messaggistica IPC con il Service Worker.
+     * @private
+     */
+    _setupMessageBridge() {
+        if (!('serviceWorker' in navigator)) return;
+
+        this._boundMessage = (event) => {
+            const data = event.data;
+            if (!data || typeof data !== 'object') return;
+
+            switch (data.type) {
+                case 'SYNC_START':
+                    this._isSyncing = true;
+                    if (this._syncTimeoutTimer) clearTimeout(this._syncTimeoutTimer);
+                    this._syncTimeoutTimer = setTimeout(() => {
+                        this._isSyncing = false;
+                        this.onLogMessage('warn', '⚠️ SDK: Timeout di sicurezza sincronizzazione scaduto. Watchdog Wipecache riattivato.');
+                    }, 180000);
+                    
+                    this.onSyncStart({ total: data.total || 0 });
+                    this.onLogMessage('sync', '🚀 SW: Sincronizzazione e cifratura Bunker avviate...');
+                    break;
+
+                case 'SYNC_PROGRESS':
+                    if (this._syncTimeoutTimer) {
+                        clearTimeout(this._syncTimeoutTimer);
+                        this._syncTimeoutTimer = setTimeout(() => {
+                            this._isSyncing = false;
+                            this.onLogMessage('warn', '⚠️ SDK: Timeout di sicurezza sincronizzazione scaduto. Watchdog Wipecache riattivato.');
+                        }, 180000);
+                    }
+
+                    if (data.details) {
+                        const percent = data.details.percent || 0;
+                        const now = performance.now();
+                        if (percent === 100 || (now - this.lastUiUpdate >= 25)) {
+                            this.lastUiUpdate = now;
+                            this.onProgress(data.details);
+                        }
+                    }
+                    break;
+
+                case 'SYNC_END':
+                    if (this._syncTimeoutTimer) clearTimeout(this._syncTimeoutTimer);
+                    this._sessionSynced = true;
+                    this._isVaultArmed = true;
+                    sessionStorage.setItem('panzer_active_session', 'true');
+                    localStorage.setItem('panzer_has_ever_synced', 'true');
+                    this._isSyncing = false;
+                    this.onLogMessage('success', '✅🗄️ Sincronizzazione e cifratura Bunker completate dal 🪖 Service-Worker !');
+                    this.onComplete(data.details || {});
+                    this.lastUiUpdate = 0;
+                    break;
+
+                case 'SYNC_RETRY':
+                    if (this._syncTimeoutTimer) clearTimeout(this._syncTimeoutTimer);
+                    this._isSyncing = false;
+                    this.onSyncRetry(data);
+                    this.onLogMessage('warn', '⚠️🌐 SW: Rete assente o instabile. In attesa di riconnessione... 🔄');
+                    this.lastUiUpdate = 0;
+                    break;
+
+                    case 'CORE_UPDATE_RELOAD':
+                        this.onLogMessage('warn', '🔄 SW: Aggiornamento critico ⚙️CORE rilevato. Ricaricamento in corso... 🔄');
+                        if (data.msg === 'DESTROY_ALL_CACHE') {
+                            // 🧹 Pulizia totale dei flag locali di sessione e installazione
+                            sessionStorage.removeItem('panzer_active_session');
+                            localStorage.removeItem('panzer_has_ever_synced');
+                            localStorage.removeItem('panzer_vault_synced');
+                            this._isVaultArmed = false;
+                            this.onError(new Error("Vault compromesso - Tabula rasa eseguita"));
+                        }
+                        setTimeout(function() {
+                            window.location.reload();
+                        }, 5000);
+                        break;
+
+                default:
+                    break;
+            }
+        };
+
+        navigator.serviceWorker.addEventListener('message', this._boundMessage);
+    }
+
+    /**
+     * 🚀 Inizializza il database e invia i dati al Service Worker via postMessage.
+     * @param {string} version - 🏷️ Versione del DB
+     * @param {Object} manifestData - 📋 Dati del manifest
+     * @param {string[]|null} [overrideCoreAssets=null] - 📦 Asset core sovrascritti
+     */
+    async initDB(version, manifestData, overrideCoreAssets = null) {
+        this.onLogMessage('sync', `🚀 SDK: Invio comando INIT_DB al 🪖 Service-Worker ( Versione: ${version} )...`);
+        const effectiveCoreAssets = (overrideCoreAssets && Array.isArray(overrideCoreAssets))
+            ? Object.freeze(overrideCoreAssets)
+            : this.coreAssets;
+            
+        if (!('serviceWorker' in navigator)) {
+            this.onLogMessage('error', '❌ 🪖 Cache/Service-Worker API non supportata nel browser.');
+            this.onError(new Error('ServiceWorker unsupported'));
+            return;
+        }
+
+        try {
+            await navigator.serviceWorker.ready;
+            
+            if (!navigator.serviceWorker.controller) {
+                this.onLogMessage('warn', '⚠️🎮  Nessun controller attivo trovato. 🔄 Ricarico la pagina per stabilire il bridge...');
+                window.location.reload();
+                return;
+            }
+
+                        const safePayload = Object.freeze({
+                type: 'INIT_DB',
+                version: String(version),
+                data: manifestData,
+                overrideCoreAssets: effectiveCoreAssets
+            });
+
+            navigator.serviceWorker.controller.postMessage(safePayload);
+
+        } catch (err) {
+            this.onLogMessage('error', `❌ 📨 Errore di comunicazione IPC con il 🪖 Service-Worker: ${err.message}`);
+            this.onError(err);
+        }
+    }
+
+    /** v2.0
+     * 🗑️ Esegue la purga volontaria della stiva.
+     */
+    async purgeVault() {
+        if (!('caches' in window)) return;
+        try {
+            // 🧹🛡️ Attiva il flag di purga e ferma il Watchdog per evitare falsi allarmi o sovrapposizioni
+            this._isPurging = true;
+            if (this._watchdogInterval) {
+                clearInterval(this._watchdogInterval);
+                this._watchdogInterval = null;
+            }
+            this._dismissSubordinateModals();
+            this.onLogMessage('warn', '🚨🗑️ SDK: Avvio purga volontaria e pulizia Cache & Caveau... 🗄️');
+            
+            this._sessionSynced = false;
+            this._isVaultArmed = false;
+            sessionStorage.removeItem('panzer_active_session');
+            localStorage.removeItem('panzer_has_ever_synced');
+            localStorage.removeItem('panzer_vault_synced');
+            
+            // 🧹 Elimina tutte le cache
+            const keys = await caches.keys();
+            await Promise.all(keys.map(key => caches.delete(key)));
+
+            // 🧹 Elimina IndexedDB della stiva
+            await new Promise((res) => {
+                const req = indexedDB.deleteDatabase("PWA_Vault");
+                req.onsuccess = () => res();
+                req.onerror = () => res();
+            });
+
+            // 🧹 Avvisa il Service Worker di azzerare la Master Key in RAM (sfrutta il comando esistente)
+            if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
+            }
+        } catch (err) {
+            // 🔄 Ripristina il flag solo se la purga fallisce prima del completamento
+            this._isPurging = false;
+            this.onLogMessage('error', `❌🗑️ SDK: Errore durante la purga: ${err.message}`);
+            return;
+        }
+        this.onLogMessage('success', '✅🗑️ SDK: Purga volontaria completata con successo.');
+        
+        // 🛡️ Mantiene puliti i modali subordinati e mostra il blocker finale di purga
+        this._dismissSubordinateModals();
+        this._showPurgeSuccessBlocker();
+        this.onPurgeComplete();
+    }
+
+    /**
+     * 🕵️ Esegue il controllo ambientale per rilevare eventuali restrizioni o modalità incognito su Chromium.
+     * @param {number} timeoutMs - ⏱️ Timeout espresso in millisecondi
+     */
+    async initPwaEnvironmentCheck(timeoutMs) {
+        if (!('serviceWorker' in navigator)) return;
+
+        if (!this._isChromiumEngine()) {
+            this.onLogMessage('info', "🛡️ SDK: ⚙️🌐 Motore non-Chromium rilevato ( 🕵️ controllo Incognito bypassato ). ✅");
+            return;
+        }
+
+        // ⏱️ Controlla prima la finestra di 60 minuti così non avvia timer/listener inutili se già verificato
+        const savedPoint = localStorage.getItem('pwa_check_point');
+        const now = Date.now();
+
+        if (savedPoint !== null) {
+            const diffMinutes = (now - parseInt(savedPoint, 10)) / (1000 * 60);
+            if (diffMinutes > 60) return;
+        } else {
+            try {
+                localStorage.setItem('pwa_check_point', String(now));
+            } catch (e) {}
+        }
+
+        const pwaEventRace = new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                if (this._boundBeforeInstallPrompt) {
+                    window.removeEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+                    this._boundBeforeInstallPrompt = null;
+                }
+                resolve(false);
+            }, timeoutMs);
+
+            this._boundBeforeInstallPrompt = (e) => {
+                clearTimeout(timer);
+                if (this._boundBeforeInstallPrompt) {
+                    window.removeEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+                    this._boundBeforeInstallPrompt = null;
+                }
+                e.preventDefault();
+                window.deferredPrompt = e;
+                resolve(true);
+            };
+            window.addEventListener('beforeinstallprompt', this._boundBeforeInstallPrompt);
+        });
+
+        let installEventTriggered = await pwaEventRace;
+        const PWAisInstall = localStorage.getItem('pwa_app_Isinstall');
+
+        if (!installEventTriggered) {
+            if (!PWAisInstall) {
+                if (!window.matchMedia('(display-mode: standalone)').matches) {
+                    // 🔄 Alla riapertura scheda/PWA su Chrome mobile beforeinstallprompt può mancare senza essere in Incognito
+                    let isReopenContext = false;
+                    try {
+                        const prevAlive = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0');
+                        if (!prevAlive || (Date.now() - prevAlive) > 4000) {
+                            isReopenContext = true;
+                        }
+                    } catch (_) {}
+
+                    if (isReopenContext) {
+                        this.onLogMessage('info', "🛡️ SDK: 🔄🕵️ Riapertura rilevata senza beforeinstallprompt ( blocker Incognito bypassato ! ).");
+                        return;
+                    }
+
+                    this.onLogMessage('warn', "🛡️ SDK: ✅🕵️ Rilevata modalità Incognito / Sandbox su Chromium.");
+                    // ⏳ Fallback di 3s prima di attivare il blocker.
+                    if (this._incognitoBlockerTimer) {
+                        clearTimeout(this._incognitoBlockerTimer);
+                    }
+                    this._incognitoBlockerTimer = setTimeout(() => {
+                        this._showIncognitoBlocker();
+                    }, 3000);
+                }
+            } else {
+                this.onLogMessage('info', "🛡️ SDK: Utente No Incognito Mode ! 🕵️✅");
+            }
+        } else {
+            this.onLogMessage('info', "🛡️ SDK: Utente No Incognito Mode ! 🕵️✅");
+        }
+    }
+
+    /**
+     * 🕵️⚠️ Mostra il blocker in caso di rilevamento della modalità incognito.
+     * @private
+     */
+    _showIncognitoBlocker() {
+        this._renderModalBlocker(this.incognitoBlocker);
+    }
+
+}
