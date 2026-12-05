@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.55+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.57+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -82,8 +82,8 @@ const BASE_PATH = self.location.pathname.replace(/[^\/]+$/, "").replace(/\/+/g, 
 let globalAbortController = new AbortController();
 const CONFIG = {
     ROOT: BASE_PATH,
-        cacheName:      'PA_PANZER_ENGINE_v7.9.55',
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.55',
+        cacheName:      'PA_PANZER_ENGINE_v7.9.57',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.57',
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	PBKDF2_PIN_Interations: 900000,
 	MAX_PATH_LENGTH: 400,
@@ -1461,23 +1461,33 @@ self.addEventListener('message', (event) => {
             const hasKey = encryptionKey !== null;
             let db = null;
             let isConfigured = false;
+            let remainingMs = null;
             try {
                 db = await openVaultDB();
-                isConfigured = await new Promise((res) => {
+                const vaultMeta = await new Promise((res) => {
                     try {
                         const tx = db.transaction("keys", "readonly");
                         const store = tx.objectStore("keys");
                         const req = store.get("wrapped_master_key");
-                        req.onsuccess = () => res(!!req.result);
-                        req.onerror = () => res(false);
-                        tx.onabort = () => res(false);
-                        tx.onerror = () => res(false);
+                        const sessReq = hasKey ? store.get("session_wrapped_key") : null;
+                        tx.oncomplete = () => {
+                            let rem = null;
+                            if (hasKey && sessReq && sessReq.result && typeof sessReq.result.expiresAt === "number") {
+                                rem = Math.max(0, sessReq.result.expiresAt - Date.now());
+                            }
+                            res({ configured: !!req.result, remainingMs: rem });
+                        };
+                        tx.onerror = () => res({ configured: false, remainingMs: null });
+                        tx.onabort = () => res({ configured: false, remainingMs: null });
                     } catch (_) {
-                        res(false);
+                        res({ configured: false, remainingMs: null });
                     }
                 });
+                isConfigured = vaultMeta.configured;
+                remainingMs = vaultMeta.remainingMs;
             } catch (_) {
                 isConfigured = false;
+                remainingMs = null;
             } finally {
                 if (db) {
                     try {
@@ -1490,7 +1500,9 @@ self.addEventListener('message', (event) => {
                 event.source?.postMessage({
                     type: 'VAULT_STATUS_RESULT',
                     unlocked: hasKey,
-                    configured: isConfigured
+                    configured: isConfigured,
+                    sessionTtlMs: SESSION_TTL_MS,
+                    remainingMs: remainingMs
                 });
             } catch (_) {}
             return;
