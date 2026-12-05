@@ -398,12 +398,119 @@
         document.body.style.cursor = isZoomedMode ? 'grab' : 'default';
     };
 
+    // 📚🛡️ Motore PDF eseguito interamente nell'iframe: nessun download né WebAssembly, tutto arriva dal contesto principale.
+    const MAX_PDF_PAGES = 500;
+    let pdfWorker = null;
+
+    const toModuleUrl = (source) => {
+        const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        currentUrls.push(url);
+        return url;
+    };
+
+    // 🧵 Worker da Blob locale; se il browser lo nega, pdf.js lavora nel thread del frame (sempre isolato).
+    const startPdfWorker = (url) => new Promise((resolve) => {
+        let worker = null;
+        let timer = null;
+        const fail = () => {
+            clearTimeout(timer);
+            if (worker) worker.terminate();
+            resolve(null);
+        };
+        try {
+            worker = new Worker(url);
+        } catch (_) {
+            fail();
+            return;
+        }
+        timer = setTimeout(fail, 5000);
+        worker.addEventListener('error', fail, { once: true });
+        const onBoot = (e) => {
+            if (!e.data || e.data.panzerBoot !== true) return;
+            clearTimeout(timer);
+            worker.removeEventListener('message', onBoot);
+            worker.removeEventListener('error', fail);
+            resolve(worker);
+        };
+        worker.addEventListener('message', onBoot);
+    });
+
+    const rasterizePdf = async (data) => {
+        if (root) root.textContent = '⏳📄 Elaborazione isolata...';
+        const lib = await import(toModuleUrl(data.libSource));
+        // Chromium rifiuta i worker "module" a origine opaca: si crea un worker classico adattando la coda ESM in memoria.
+        // 🧩 Decoder JS (scansioni JBIG2 / JPEG2000): il worker li importa da Blob locali, senza rete né WebAssembly.
+        const decoderUrls = {};
+        for (const [name, source] of Object.entries(data.decoders || {})) decoderUrls[name] = toModuleUrl(source);
+        const decoderImport = /`\$\{WasmImage\.#\w+\}\$\{this\._noWasmFilename\}`/;
+        if (!decoderImport.test(data.workerSource)) throw new Error('Versione di pdf.js non compatibile con il visore.');
+        const workerSource = `self.panzerDecoders = ${JSON.stringify(decoderUrls)};\n` +
+            data.workerSource.replace(decoderImport, 'self.panzerDecoders[this._noWasmFilename]');
+        const classicSource = workerSource
+            .replace(/export\s*\{\s*WorkerMessageHandler\s*\};?\s*$/, '')
+            .replace(/import\.meta\.url/g, 'self.location.href');
+        pdfWorker = await startPdfWorker(toModuleUrl(`${classicSource}\n;self.postMessage({ panzerBoot: true });`));
+        if (pdfWorker) {
+            lib.GlobalWorkerOptions.workerPort = pdfWorker;
+        } else {
+            const workerUrl = toModuleUrl(workerSource);
+            await import(workerUrl);
+            lib.GlobalWorkerOptions.workerSrc = workerUrl;
+        }
+
+        const loadingTask = lib.getDocument({
+            data: new Uint8Array(data.buffer),
+            useWorkerFetch: false,
+            useWasm: false,
+            useSystemFonts: true,
+            // 🏷️ Prefisso fittizio richiesto da pdf.js: il percorso reale è sostituito sopra.
+            wasmUrl: 'panzer:/js/'
+        });
+
+        const pageBuffers = [];
+        try {
+            const pdfDoc = await loadingTask.promise;
+            postUpstream({ type: 'PANZER_PDF_INFO', pages: pdfDoc.numPages, engine: pdfWorker ? 'worker' : 'frame' });
+            const total = Math.min(pdfDoc.numPages, MAX_PDF_PAGES);
+            for (let pageNum = 1; pageNum <= total; pageNum++) {
+                if (channelSealed) return null;
+                const page = await pdfDoc.getPage(pageNum);
+                const viewport = page.getViewport({ scale: data.scale === 1.5 ? 1.5 : 1.2 });
+                const canvas = document.createElement('canvas');
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                try {
+                    await page.render({ canvas, viewport, intent: 'print' }).promise;
+                    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+                    if (blob) pageBuffers.push(await blob.arrayBuffer());
+                } finally {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                    page.cleanup();
+                }
+                if (root) root.textContent = `⏳📄 Pagina ${pageNum} / ${total}`;
+                postUpstream({ type: 'PANZER_PDF_PROGRESS', page: pageNum });
+            }
+        } finally {
+            try { await loadingTask.destroy(); } catch (_) {}
+            if (pdfWorker) {
+                pdfWorker.terminate();
+                pdfWorker = null;
+            }
+        }
+        return pageBuffers;
+    };
+
     // 🔒 Bonifica completa locale di DOM, URL, stato PDF ibrido e chiusura porta MessageChannel.
     const sealAndWipeViewer = () => {
         if (channelSealed) return;
         channelSealed = true;
         cleanupPdfHybridState();
         revokeLocalUrls();
+        if (pdfWorker) {
+            pdfWorker.terminate();
+            pdfWorker = null;
+        }
         if (root) root.replaceChildren();
         currentZoomVal = 1.0;
         document.body.style.touchAction = '';
@@ -485,8 +592,28 @@
                 return;
             }
 
-            const allowedTypes = ['PANZER_RENDER_VIEWER', 'PANZER_ZOOM_VIEWER', 'PANZER_CLEAR_VIEWER'];
+            const allowedTypes = ['PANZER_RENDER_VIEWER', 'PANZER_RENDER_PDF', 'PANZER_ZOOM_VIEWER', 'PANZER_CLEAR_VIEWER'];
             if (!allowedTypes.includes(data.type)) return;
+
+            // 📄 Rasterizzazione isolata del PDF, poi montaggio con la modalità ibrida esistente.
+            if (data.type === 'PANZER_RENDER_PDF') {
+                if (!(data.buffer instanceof ArrayBuffer) || typeof data.libSource !== 'string' || typeof data.workerSource !== 'string') return;
+                rasterizePdf(data).then((pageBuffers) => {
+                    if (!pageBuffers || channelSealed) return;
+                    handleViewerCommand({
+                        data: {
+                            type: 'PANZER_RENDER_VIEWER',
+                            nonce: data.nonce,
+                            mimeType: 'application/pdf',
+                            pageBuffers,
+                            zoom: data.zoom
+                        }
+                    });
+                }).catch((pdfErr) => {
+                    postUpstream({ type: 'PANZER_VIEWER_ERR', msg: String((pdfErr && pdfErr.message) || 'PdfError') });
+                });
+                return;
+            }
 
             // 🔭 Aggiornamento dinamico dello zoom sulla vista corrente.
             if (data.type === 'PANZER_ZOOM_VIEWER') {

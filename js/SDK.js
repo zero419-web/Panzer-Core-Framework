@@ -1412,13 +1412,22 @@ export class PanzerSDK {
         this.cacheNamePrefix = options.cacheNamePrefix || 'PA_PANZER_ENGINE_v';
 
         this.coreAssets = Object.freeze(options.coreAssets || [
+            // PWA
             './',
             './index.html',
-            './Res-PA-manifest.json',
-            './PA_PWA.webmanifest',
-            './ServiceWorker.js',
+            './js/app.js',
             './js/SDK.js',
-            './js/app.js'
+            './js/sandbox_viewer.js',
+            './ServiceWorker.js',
+            './PA_PWA.webmanifest',
+            './icon.png',
+            './Res-PA-manifest.json',
+            
+            // pdf.js
+            './js/pdf_min.js',
+            './js/pdf_worker_min.js',
+            './js/pdfjs/wasm/jbig2_nowasm_fallback.js',
+            './js/pdfjs/wasm/openjpeg_nowasm_fallback.js'
         ]);
 
         this.checkTimeout = Math.max(options.checkTimeout || 7000, 7000);

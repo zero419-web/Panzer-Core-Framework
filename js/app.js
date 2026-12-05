@@ -22,37 +22,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     const getDefined_scope = baseDir;
     const getDefined_swPath = './ServiceWorker.js';
 
-        // ⚙️📄 Core Assets allineati con percorsi relativi sicuri per il Service Worker
+    // ⚙️📄 Core Assets allineati con percorsi relativi sicuri per il Service Worker.
     const getDefinedCoreAssets = () => Object.freeze([
+        // PWA
         './',
         './index.html',
-        './js/sandbox_viewer.js',
-        './js/pdf_min.js',
-        './js/pdf_worker_min.js',
-        './js/pdfjs/wasm/jbig2_nowasm_fallback.js',
-        './js/pdfjs/wasm/openjpeg_nowasm_fallback.js',
-        './js/pdfjs/standard_fonts/FoxitDingbats.pfb',
-        './js/pdfjs/standard_fonts/FoxitFixed.pfb',
-        './js/pdfjs/standard_fonts/FoxitFixedBold.pfb',
-        './js/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb',
-        './js/pdfjs/standard_fonts/FoxitFixedItalic.pfb',
-        './js/pdfjs/standard_fonts/FoxitSerif.pfb',
-        './js/pdfjs/standard_fonts/FoxitSerifBold.pfb',
-        './js/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb',
-        './js/pdfjs/standard_fonts/FoxitSerifItalic.pfb',
-        './js/pdfjs/standard_fonts/FoxitSymbol.pfb',
-        './js/pdfjs/standard_fonts/LiberationSans-Bold.ttf',
-        './js/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf',
-        './js/pdfjs/standard_fonts/LiberationSans-Italic.ttf',
-        './js/pdfjs/standard_fonts/LiberationSans-Regular.ttf',
         './js/app.js',
         './js/SDK.js',
+        './js/sandbox_viewer.js',
         './ServiceWorker.js',
         './PA_PWA.webmanifest',
         './icon.png',
-        './Res-PA-manifest.json'
-    ]);
-    
+        './Res-PA-manifest.json',
+        
+        // pdf.js
+        './js/pdf_min.js',
+        './js/pdf_worker_min.js',
+        './js/pdfjs/wasm/jbig2_nowasm_fallback.js',
+        './js/pdfjs/wasm/openjpeg_nowasm_fallback.js'
+]);
     
     // 🔎🏷️🗄️ Prefisso identificativo della cache scannerizzato dall'SDK (Immutabile)
     const getDefined_CacheNamePrefix = 'PA_PANZER_ENGINE_v';
@@ -1662,6 +1650,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // 📥 Lettura di un file del visore dal contesto principale (passa dal Service Worker).
+    const fetchViewerAsset = async (path) => {
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(`${path} non disponibile (HTTP ${res.status})`);
+        return res;
+    };
+
     // 🖼️📄 Generatore del visore protetto.
 const renderAndMountSandbox = async () => {
     const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
@@ -1692,6 +1687,7 @@ const renderAndMountSandbox = async () => {
 <html>
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src data: blob:; worker-src blob:; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; object-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
 * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none; }
@@ -1707,7 +1703,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 .generic-stage object { width:100%; height:100%; transition:width 0.15s ease, height 0.15s ease; }
 </style>
 </head>
-<body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
+<body>
 <div id="panzer-viewer-root"></div>
 <script src="${viewerDataUrl}" data-panzer-nonce="${safeNonceAttr}"></script>
 </body>
@@ -1772,19 +1768,25 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             buffer: copyBuf,
             zoom: currentZoom
         };
-    } else if (activeMimeType && activeMimeType.includes('pdf') && Array.isArray(activePageBlobs)) {
-        const pageBuffers = [];
-        for (const pBlob of activePageBlobs) {
-            if (pBlob instanceof Blob) {
-                const ab = await pBlob.arrayBuffer();
-                pageBuffers.push(ab);
-                transferList.push(ab);
-            }
-        }
+    } else if (activeMimeType && activeMimeType.includes('pdf') && activeRawBuffer) {
+        // 📦 L'iframe a origine opaca non può scaricare nulla: libreria e documento gli vengono consegnati.
+        const [libSource, workerSource, jbig2Source, jpxSource] = await Promise.all([
+            'js/pdf_min.js',
+            'js/pdf_worker_min.js',
+            'js/pdfjs/wasm/jbig2_nowasm_fallback.js',
+            'js/pdfjs/wasm/openjpeg_nowasm_fallback.js'
+        ].map(async (path) => (await fetchViewerAsset(path)).text()));
+        if (activeSandboxNonce !== currentNonce || !activeRawBuffer) return false;
+        const copyBuf = activeRawBuffer.slice(0);
+        transferList.push(copyBuf);
         payload = {
-            type: 'PANZER_RENDER_VIEWER',
+            type: 'PANZER_RENDER_PDF',
             mimeType: activeMimeType,
-            pageBuffers,
+            buffer: copyBuf,
+            libSource,
+            workerSource,
+            decoders: { 'jbig2_nowasm_fallback.js': jbig2Source, 'openjpeg_nowasm_fallback.js': jpxSource },
+            scale: window.devicePixelRatio > 1 ? 1.5 : 1.2,
             zoom: currentZoom
         };
     } else if (activeRawBuffer) {
@@ -1804,44 +1806,59 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
         return;
     }
 
-    // 📩 Attesa del riscontro di montaggio (PANZER_RENDER_ACK / PANZER_VIEWER_ERR) su porta o window.
-    const ackPromise = new Promise((resolve) => {
+    // 📩 Attesa del riscontro di montaggio; per i PDF il timeout riparte a ogni segnale di avanzamento.
+    const isPdfJob = payload.type === 'PANZER_RENDER_PDF';
+    const ackPort = activeSandboxPort;
+    const ackPromise = new Promise((resolve, reject) => {
         let done = false;
-        const cleanup = () => {
+        let timeoutTimer = null;
+        let closeWatcher = null;
+        const finish = (settle, value) => {
             if (done) return;
             done = true;
             clearTimeout(timeoutTimer);
-            window.removeEventListener('message', onDiagMsg);
-            if (activeSandboxPort) {
-                activeSandboxPort.removeEventListener('message', onDiagMsg);
-            }
-            resolve();
+            clearInterval(closeWatcher);
+            ackPort.removeEventListener('message', onDiagMsg);
+            settle(value);
+        };
+        const armTimeout = () => {
+            clearTimeout(timeoutTimer);
+            timeoutTimer = setTimeout(() => {
+                if (isPdfJob) {
+                    finish(reject, new Error('Il visore isolato non risponde.'));
+                } else {
+                    logToTerminal('warn', '⚠️ Nessun ACK dal visore sandbox entro il timeout.');
+                    finish(resolve, true);
+                }
+            }, isPdfJob ? 60000 : 1800);
         };
 
         const onDiagMsg = (event) => {
-            if (event.source && event.source !== targetWin) return;
             const d = event.data;
             if (!d || typeof d !== 'object' || d.nonce !== currentNonce) return;
-            if (d.type === 'PANZER_RENDER_ACK') {
+            if (d.type === 'PANZER_PDF_PROGRESS') {
+                armTimeout();
+            } else if (d.type === 'PANZER_RENDER_ACK') {
                 logToTerminal('vault', `📩 Sandbox ACK: montati ${d.count ?? 0} elementi.`);
-                cleanup();
+                finish(resolve, true);
+            } else if (d.type === 'PANZER_PDF_INFO') {
+                logToTerminal('vault', `✅🔎 PDF - Pagine totali: ${Number(d.pages) || 0} (motore: ${d.engine === 'worker' ? 'worker isolato' : 'thread del frame'})`);
             } else if (d.type === 'PANZER_VIEWER_ERR') {
-                logToTerminal('error', `❌ Sandbox ERR: ${d.msg || 'errore interno'}`);
-                cleanup();
+                const message = `Sandbox: ${String(d.msg || 'errore interno').slice(0, 300)}`;
+                if (isPdfJob) {
+                    finish(reject, new Error(message));
+                } else {
+                    logToTerminal('error', `❌ ${message}`);
+                    finish(resolve, true);
+                }
             }
         };
 
-        const timeoutTimer = setTimeout(() => {
-            if (!done) {
-                logToTerminal('warn', '⚠️ Nessun ACK dal visore sandbox entro il timeout.');
-            }
-            cleanup();
-        }, 1800);
-
-        window.addEventListener('message', onDiagMsg);
-        if (activeSandboxPort) {
-            activeSandboxPort.addEventListener('message', onDiagMsg);
-        }
+        armTimeout();
+        closeWatcher = setInterval(() => {
+            if (activeSandboxNonce !== currentNonce) finish(resolve, false);
+        }, 250);
+        ackPort.addEventListener('message', onDiagMsg);
     });
 
     try {
@@ -1860,7 +1877,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
         return;
     }
 
-    await ackPromise;
+    return ackPromise;
 };
 
     // 🔒 Visore Sandbox Protetto per la consultazione in sola lettura di atti, immagini e documenti PA.
@@ -1965,67 +1982,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 const imgBlob = new Blob([activeRawBuffer], { type: activeMimeType });
                 activeFallbackObjectUrl = URL.createObjectURL(imgBlob);
             } else if (activeMimeType.includes('pdf')) {
-                if (typeof pdfjsLib === 'undefined') {
-                    await new Promise((resolve, reject) => {
-                        const scriptEl = document.createElement('script');
-                        scriptEl.src = 'js/pdf_min.js';
-                        scriptEl.onload = resolve;
-                        scriptEl.onerror = () => reject(new Error("Impossibile caricare js/pdf_min.js"));
-                        document.head.appendChild(scriptEl);
-                    });
-                }
-
-                if (typeof pdfjsLib === 'undefined') {
-                    throw new Error("Lib. pdf_min.js non caricata nel contesto principale.");
-                }
-
-                pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/pdf_worker_min.js';
-                const pdfDataBytes = new Uint8Array(activeRawBuffer);
-                const pdfAssetsBase = new URL('./pdfjs/', import.meta.url).href;
-
-                const loadingTask = pdfjsLib.getDocument({
-                    data: pdfDataBytes,
-                    disableWorker: false,
-                    isEvalSupported: false,
-                    standardFontDataUrl: `${pdfAssetsBase}standard_fonts/`,
-                    cMapUrl: `${pdfAssetsBase}cmaps/`,
-                    cMapPacked: true
-                });
-
-                const pdfDoc = await loadingTask.promise;
-                logToTerminal('vault', `✅🔎 PDF - Pagine totali: ${pdfDoc.numPages}`);
-
-                // 🖼️ Rasterizzazione pagina per pagina su canvas temporaneo e rilascio garantito del buffer canvas.
-                for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
-                    const page = await pdfDoc.getPage(pageNum);
-                    const scale = window.devicePixelRatio > 1 ? 1.5 : 1.2;
-                    const viewport = page.getViewport({ scale: scale });
-
-                    const canvas = document.createElement('canvas');
-                    const context = canvas.getContext('2d');
-                    canvas.height = viewport.height;
-                    canvas.width = viewport.width;
-
-                    try {
-                        await page.render({
-                            canvasContext: context,
-                            viewport: viewport
-                        }).promise;
-
-                        const pageBlob = await new Promise((resolve) => {
-                            canvas.toBlob((blob) => resolve(blob), 'image/png');
-                        });
-
-                        if (pageBlob) {
-                            activePageBlobs.push(pageBlob);
-                        } else {
-                            logToTerminal('warn', `⚠️ Rasterizzazione pagina PDF ${pageNum} non disponibile (Blob nullo).`);
-                        }
-                    } finally {
-                        canvas.width = 0;
-                        canvas.height = 0;
-                    }
-                }
+                // 🛡️ Nessun parsing qui: i byte vengono elaborati da pdf.js solo dentro l'iframe isolato.
             } else {
                 const genericBlob = new Blob([activeRawBuffer], { type: activeMimeType });
                 activeFallbackObjectUrl = URL.createObjectURL(genericBlob);
@@ -2033,8 +1990,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
             if (abortedByLock()) return;
-            await renderAndMountSandbox();
+            const mounted = await renderAndMountSandbox();
             if (abortedByLock()) return;
+            if (mounted === false) return; // Visore chiuso dall'utente durante l'elaborazione.
             armViewerTimer(true);
 
             if (sandboxTitle) {
@@ -2054,9 +2012,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             logToTerminal('success', `🛡📦️ Documento Aperto nel visore protetto.`);
         } catch (err) {
             if (abortedByLock()) return;
-            if (sandboxModal) {
-                sandboxModal.classList.remove('active');
-            }
+            closeSandbox();
             logToTerminal('error', `❌ 👁️‍🗨️Errore apertura visore: ${err.message}`);
         }
     };
