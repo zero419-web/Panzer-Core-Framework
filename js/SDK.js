@@ -1637,7 +1637,170 @@ export class PanzerSDK {
             }
         };
 
-        card.appendChild(button);
+        // ☑️ Supporto opzionale a checkbox multiple (es. fino a chiusura scheda/PWA o 7 giorni) e pulsanti multipli
+        const suppressStore = (typeof window !== 'undefined' && (window.__panzerSuppressMem || (window.__panzerSuppressMem = new Map()))) || null;
+        const readSuppress = (key, storageKind) => {
+            if (!key) return false;
+            try {
+                if (storageKind === 'session') {
+                    return sessionStorage.getItem(key) === '1';
+                }
+                if (storageKind === 'local7d') {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return false;
+                    const until = Number(raw);
+                    if (Number.isFinite(until) && Date.now() < until) return true;
+                    localStorage.removeItem(key);
+                    return false;
+                }
+            } catch (_) {
+                if (suppressStore && suppressStore.has(key)) {
+                    const v = suppressStore.get(key);
+                    if (v === true) return true;
+                    if (typeof v === 'number' && Date.now() < v) return true;
+                    suppressStore.delete(key);
+                }
+            }
+            return false;
+        };
+
+        const writeSuppress = (key, storageKind, checked) => {
+            if (!key) return;
+            try {
+                if (storageKind === 'session') {
+                    if (checked) sessionStorage.setItem(key, '1');
+                    else sessionStorage.removeItem(key);
+                    return;
+                }
+                if (storageKind === 'local7d') {
+                    if (checked) localStorage.setItem(key, String(Date.now() + 7 * 24 * 60 * 60 * 1000));
+                    else localStorage.removeItem(key);
+                    return;
+                }
+            } catch (_) {
+                if (suppressStore) {
+                    if (!checked) suppressStore.delete(key);
+                    else suppressStore.set(key, storageKind === 'local7d' ? (Date.now() + 7 * 24 * 60 * 60 * 1000) : true);
+                }
+            }
+        };
+
+        const checkboxes = Array.isArray(cfg.checkboxes) ? cfg.checkboxes : (cfg.checkbox ? [cfg.checkbox] : []);
+        const checkboxRefs = [];
+
+        if (checkboxes.length > 0) {
+            const cbBox = document.createElement('div');
+            cbBox.style.cssText = `
+                text-align: left !important;
+                margin-bottom: 18px !important;
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 10px !important;
+            `;
+            checkboxes.forEach((cbCfg, idx) => {
+                if (!cbCfg || !cbCfg.label) return;
+                const row = document.createElement('label');
+                row.style.cssText = `
+                    display: flex !important;
+                    align-items: center !important;
+                    gap: 10px !important;
+                    cursor: pointer !important;
+                    color: ${cbCfg.color || cfg.textColor || '#cbd5e1'} !important;
+                    font-size: 13px !important;
+                    line-height: 1.4 !important;
+                    user-select: none !important;
+                `;
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.id = cbCfg.id || `${targetId}-cb-${idx}`;
+                input.checked = Boolean(cbCfg.defaultChecked) || readSuppress(cbCfg.storageKey, cbCfg.storageKind);
+                input.style.cssText = `
+                    width: 17px !important;
+                    height: 17px !important;
+                    flex: 0 0 auto !important;
+                    cursor: pointer !important;
+                    accent-color: ${cfg.buttonBg || '#3b82f6'} !important;
+                `;
+                const span = document.createElement('span');
+                span.textContent = cbCfg.label;
+                row.appendChild(input);
+                row.appendChild(span);
+                cbBox.appendChild(row);
+                checkboxRefs.push({ cfg: cbCfg, input });
+            });
+            if (checkboxRefs.length > 0) {
+                card.appendChild(cbBox);
+            }
+        }
+
+        const closeBlockerAndRestoreScroll = () => {
+            document.body.style.overflow = '';
+            if (document.documentElement) document.documentElement.style.overflow = '';
+            const currentEl = document.getElementById(targetId);
+            if (currentEl) currentEl.remove();
+        };
+
+        const applyCheckboxPreferences = () => {
+            const states = {};
+            checkboxRefs.forEach(({ cfg: cbCfg, input }, idx) => {
+                const key = cbCfg.key || cbCfg.id || `cb_${idx}`;
+                states[key] = Boolean(input.checked);
+                if (cbCfg.storageKey) {
+                    writeSuppress(cbCfg.storageKey, cbCfg.storageKind || 'session', Boolean(input.checked));
+                }
+                if (typeof cbCfg.onChange === 'function') {
+                    cbCfg.onChange(Boolean(input.checked));
+                }
+            });
+            return states;
+        };
+
+        const buttonsSpec = Array.isArray(cfg.buttons) && cfg.buttons.length > 0
+            ? cfg.buttons
+            : [{
+                text: cfg.buttonText || 'OK',
+                bg: cfg.buttonBg || '#3b82f6',
+                color: cfg.buttonTextCol || '#ffffff',
+                closeOnClick: cfg.closeOnClick !== undefined ? cfg.closeOnClick : true,
+                action: typeof cfg.buttonAction === 'function' ? cfg.buttonAction : () => window.location.reload()
+            }];
+
+        const btnGroup = document.createElement('div');
+        btnGroup.style.cssText = `
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 10px !important;
+            width: 100% !important;
+        `;
+
+        buttonsSpec.forEach((bSpec) => {
+            const btnEl = document.createElement('button');
+            btnEl.type = 'button';
+            btnEl.textContent = bSpec.text || 'OK';
+            btnEl.style.cssText = `
+                width: 100% !important;
+                background: ${bSpec.bg || cfg.buttonBg || '#3b82f6'} !important;
+                color: ${bSpec.color || cfg.buttonTextCol || '#ffffff'} !important;
+                border: ${bSpec.border || 'none'} !important;
+                padding: 12px 20px !important;
+                border-radius: 6px !important;
+                font-weight: 600 !important;
+                font-size: 15px !important;
+                cursor: pointer !important;
+            `;
+            btnEl.onclick = () => {
+                const cbStates = applyCheckboxPreferences();
+                if (bSpec.closeOnClick !== false) {
+                    closeBlockerAndRestoreScroll();
+                }
+                if (typeof bSpec.action === 'function') {
+                    bSpec.action({ checkboxStates: cbStates, close: closeBlockerAndRestoreScroll });
+                }
+            };
+            btnGroup.appendChild(btnEl);
+        });
+
+        card.appendChild(btnGroup);
         blocker.appendChild(card);
         (document.documentElement || document.body).appendChild(blocker);
     }

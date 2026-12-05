@@ -281,32 +281,210 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (warnEl) warnEl.remove();
     };
 
-    const showLockedVaultAlert = (detailText = '🔒 Caveau bloccato: sblocca la sessione con PIN o Passkey per accedere alle risorse protette.') => {
-        renderUniversalNotice({
-            kind: 'vault_locked',
-            priority: 'critical',
-            detailText,
-            actionLabel: '🔑 Sblocca',
-            actionStyle: 'primary',
-            placement: 'top',
-            onAction: () => {
-                if (typeof showPinModal === 'function') {
-                    showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
-                }
+    const VAULT_CLOSED_CARD_ID = 'PA-caveau-chiuso-blocker';
+    const SESSION_ACTIVITY_CARD_ID = 'PA-session-activity-blocker';
+    const VAULT_CLOSED_SUPPRESS_SESSION_KEY = 'pa_caveau_chiuso_suppress_tab_v1';
+    const VAULT_CLOSED_SUPPRESS_7D_KEY = 'pa_caveau_chiuso_suppress_7d_v1';
+    const SESSION_ACTIVITY_TIMER_MS = Math.min(
+        Math.max(Number(getDefined_LockIdleMs) || 5 * 60 * 1000, 60 * 1000),
+        10 * 60 * 1000
+    );
+    let sessionActivityTimer = null;
+
+    const getSdkInstance = () => (typeof sdk !== 'undefined' && sdk) ? sdk : null;
+
+    const isVaultClosedSuppressed = () => {
+        const mem = (typeof window !== 'undefined' && window.__panzerSuppressMem) || null;
+        try {
+            if (sessionStorage.getItem(VAULT_CLOSED_SUPPRESS_SESSION_KEY) === '1') return true;
+        } catch (_) {
+            if (mem && mem.get(VAULT_CLOSED_SUPPRESS_SESSION_KEY) === true) return true;
+        }
+        try {
+            const raw7d = localStorage.getItem(VAULT_CLOSED_SUPPRESS_7D_KEY);
+            if (raw7d) {
+                const until = Number(raw7d);
+                if (Number.isFinite(until) && Date.now() < until) return true;
+                localStorage.removeItem(VAULT_CLOSED_SUPPRESS_7D_KEY);
             }
-        });
+        } catch (_) {
+            if (mem && mem.has(VAULT_CLOSED_SUPPRESS_7D_KEY)) {
+                const until = mem.get(VAULT_CLOSED_SUPPRESS_7D_KEY);
+                if (typeof until === 'number' && Date.now() < until) return true;
+                mem.delete(VAULT_CLOSED_SUPPRESS_7D_KEY);
+            }
+        }
+        return false;
     };
 
-    const showVaultClosedNotice = (detailText = '🔒 Caveau chiuso, sessione terminata e visore bonificato.') => {
-        renderUniversalNotice({
-            kind: 'vault_closed',
-            priority: 'warning',
-            detailText,
-            actionLabel: 'OK',
-            actionStyle: 'primary',
-            placement: 'top'
-        });
+    const renderCardBlockerViaSdk = (blockerCfg) => {
+        const sdkInst = getSdkInstance();
+        if (sdkInst && typeof sdkInst._renderModalBlocker === 'function') {
+            sdkInst._renderModalBlocker(blockerCfg);
+            return true;
+        }
+        return false;
     };
+
+    const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+        if (isVaultClosedSuppressed()) {
+            logToTerminal('vault', '🔕 Avviso "Caveau Chiuso" silenziato da preferenza attiva (scheda/PWA o 7 giorni).');
+            return;
+        }
+
+        const rendered = renderCardBlockerViaSdk({
+            Icons: '🔒🗄️',
+            blockerID: VAULT_CLOSED_CARD_ID,
+            title: 'Caveau Chiuso',
+            message: detailText,
+            overlayBg: 'rgba(15, 23, 42, 0.82)',
+            cardBg: '#1e293b',
+            borderColor: '#334155',
+            titleColor: '#facc15',
+            textColor: '#e2e8f0',
+            checkboxes: [
+                {
+                    id: 'pa-suppress-tab-pwa',
+                    key: 'suppressTabOrPwa',
+                    label: 'Non mostrare più finché non chiudi la scheda browser o la PWA',
+                    storageKey: VAULT_CLOSED_SUPPRESS_SESSION_KEY,
+                    storageKind: 'session',
+                    color: '#cbd5e1'
+                },
+                {
+                    id: 'pa-suppress-7-days',
+                    key: 'suppress7Days',
+                    label: 'Non mostrare per 7 giorni',
+                    storageKey: VAULT_CLOSED_SUPPRESS_7D_KEY,
+                    storageKind: 'local7d',
+                    color: '#cbd5e1'
+                }
+            ],
+            buttons: [
+                {
+                    text: '🔓 Sblocca ora',
+                    bg: '#2563eb',
+                    color: '#ffffff',
+                    closeOnClick: true,
+                    action: () => {
+                        if (typeof showPinModal === 'function') {
+                            showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
+                        }
+                    }
+                },
+                {
+                    text: '📖 Continua a leggere',
+                    bg: '#334155',
+                    color: '#f8fafc',
+                    border: '1px solid #475569',
+                    closeOnClick: true,
+                    action: () => {
+                        logToTerminal('vault', '📖 Utente ha scelto di continuare a leggere con il caveau chiuso.');
+                    }
+                }
+            ]
+        });
+
+        if (!rendered) {
+            renderUniversalNotice({
+                kind: 'vault_locked',
+                priority: 'critical',
+                detailText: '🔒 Caveau Chiuso: sblocca la sessione con PIN o Passkey per accedere alle risorse protette.',
+                actionLabel: '🔓 Sblocca ora',
+                actionStyle: 'primary',
+                placement: 'top',
+                onAction: () => {
+                    if (typeof showPinModal === 'function') {
+                        showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
+                    }
+                }
+            });
+        }
+    };
+
+    const showLockedVaultAlert = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+        showCaveauChiusoModal(detailText);
+    };
+
+    const showVaultClosedNotice = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+        showCaveauChiusoModal(detailText);
+    };
+
+    const showSessionActivityPrompt = (secsLeft = Math.ceil(SESSION_ACTIVITY_TIMER_MS / 1000)) => {
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        const rendered = renderCardBlockerViaSdk({
+            Icons: '⏱️🛡️',
+            blockerID: SESSION_ACTIVITY_CARD_ID,
+            title: 'Verifica Attività di Sessione',
+            message: `Il timer di attività/sessione (indipendente dal TTL del Service Worker) è scaduto o in scadenza (~${secsLeft}s) mentre la scheda è in primo piano.<br><br>Conferma con <strong>Continua</strong> per registrare l'interazione e riallineare i timer rinnovabili senza toccare il TTL del Service Worker.`,
+            overlayBg: 'rgba(15, 23, 42, 0.82)',
+            cardBg: '#1e293b',
+            borderColor: '#334155',
+            titleColor: '#38bdf8',
+            textColor: '#e2e8f0',
+            buttons: [
+                {
+                    text: '▶ Continua',
+                    bg: '#2563eb',
+                    color: '#ffffff',
+                    closeOnClick: true,
+                    action: () => {
+                        const sdkInst = getSdkInstance();
+                        if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.resetInactivityTimer === 'function') {
+                            sdkInst.vaultManager.resetInactivityTimer();
+                        }
+                        if (sandboxModal && sandboxModal.classList.contains('active')) {
+                            armViewerTimer(true);
+                        }
+                        armSessionActivityTimer(true);
+                        logToTerminal('vault', '▶✅ Interazione registrata: timer di attività/sessione e inattività riallineati.');
+                    }
+                }
+            ]
+        });
+
+        if (!rendered) {
+            renderUniversalNotice({
+                kind: 'viewer_expiry',
+                priority: 'warning',
+                detailText: `⏳ Timer di attività/sessione scaduto (~${secsLeft}s). Premi Continua per proseguire.`,
+                actionLabel: '▶ Continua',
+                actionStyle: 'warn',
+                placement: 'bottom',
+                suppressIfDuplicate: true,
+                onAction: () => {
+                    const sdkInst = getSdkInstance();
+                    if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.resetInactivityTimer === 'function') {
+                        sdkInst.vaultManager.resetInactivityTimer();
+                    }
+                    armSessionActivityTimer(true);
+                }
+            });
+        }
+    };
+
+    const armSessionActivityTimer = (forceReset = false) => {
+        if (forceReset) {
+            clearTimeout(sessionActivityTimer);
+            sessionActivityTimer = null;
+        }
+        if (sessionActivityTimer) return;
+        sessionActivityTimer = setTimeout(() => {
+            sessionActivityTimer = null;
+            if (document.visibilityState === 'visible') {
+                showSessionActivityPrompt(Math.ceil(SESSION_ACTIVITY_TIMER_MS / 1000));
+            }
+        }, SESSION_ACTIVITY_TIMER_MS);
+    };
+
+    ['pointerdown', 'keydown', 'scroll'].forEach((evtName) => {
+        window.addEventListener(evtName, () => {
+            if (!document.getElementById(SESSION_ACTIVITY_CARD_ID)) {
+                armSessionActivityTimer(true);
+            }
+        }, { passive: true });
+    });
+    armSessionActivityTimer(true);
 
     const showViewerExpiryWarning = (secsLeft) => {
         if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
@@ -321,9 +499,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             suppressIfDuplicate: true,
             onAction: () => {
                 armViewerTimer(true);
-                if (sdk && sdk.vaultManager && typeof sdk.vaultManager.resetInactivityTimer === 'function') {
-                    sdk.vaultManager.resetInactivityTimer();
+                const sdkInst = getSdkInstance();
+                if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.resetInactivityTimer === 'function') {
+                    sdkInst.vaultManager.resetInactivityTimer();
                 }
+                armSessionActivityTimer(true);
                 logToTerminal('vault', '⏳✅ Timer visore e inattività riarmati su conferma operatore.');
             }
         });
@@ -368,7 +548,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             viewerSessionDeadline = 0;
             logToTerminal('vault', '⏱️🧹 Tempo di inattività scaduto: chiusura visore e bonifica RAM.');
             closeSandbox();
-            showVaultClosedNotice('⏱️🔒 Tempo di inattività scaduto: visore chiuso e RAM bonificata.');
+            showVaultClosedNotice();
         }, remaining);
     };
 
@@ -1981,11 +2161,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 closeSandbox();
             }
             if (reason === 'inactivity') {
-                showVaultClosedNotice('⏱️🔒 Caveau chiuso per inattività: visore e sessione terminati.');
+                showVaultClosedNotice();
             } else if (reason === 'background_timeout' || reason === 'inactivity_hidden') {
-                showVaultClosedNotice('🔒 Caveau chiuso in background: visore e sessione terminati.');
+                showVaultClosedNotice();
             } else {
-                showLockedVaultAlert('🔒 Caveau bloccato: visore chiuso e risorse protette inaccessibili fino allo sblocco.');
+                showLockedVaultAlert();
             }
         },
         onError: (err) => {
