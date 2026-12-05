@@ -171,6 +171,68 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (warnEl) warnEl.remove();
     };
 
+    const VAULT_LOCKED_NOTICE_ID = 'PA-vault-locked-blocker-notice';
+
+    const showLockedVaultAlert = (detailText = '🔒 Caveau bloccato: sblocca la sessione con PIN o Passkey per accedere alle risorse protette.') => {
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        const existing = document.getElementById(VAULT_LOCKED_NOTICE_ID);
+        if (existing) existing.remove();
+
+        const banner = document.createElement('div');
+        banner.id = VAULT_LOCKED_NOTICE_ID;
+        banner.setAttribute('role', 'alert');
+        banner.style.cssText = `
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2147483646;
+            max-width: min(580px, calc(100vw - 24px));
+            width: 100%;
+            background: #1e293b;
+            border: 1px solid #f87171;
+            border-radius: 10px;
+            padding: 12px 16px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.78);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            color: #fecaca;
+            font-family: system-ui, sans-serif;
+            font-size: 0.88rem;
+            box-sizing: border-box;
+        `;
+
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = detailText;
+        msgSpan.style.cssText = 'line-height: 1.4;';
+
+        const actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.textContent = '🔑 Sblocca';
+        actionBtn.style.cssText = `
+            flex-shrink: 0;
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            border-radius: 6px;
+            padding: 6px 12px;
+            font-weight: 600;
+            cursor: pointer;
+        `;
+        actionBtn.addEventListener('click', () => {
+            banner.remove();
+            if (typeof showPinModal === 'function') {
+                showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
+            }
+        });
+
+        banner.appendChild(msgSpan);
+        banner.appendChild(actionBtn);
+        (document.documentElement || document.body).appendChild(banner);
+    };
+
     const showVaultClosedNotice = (detailText = '🔒 Caveau chiuso, sessione terminata e visore bonificato.') => {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
         const existing = document.getElementById(VAULT_CLOSED_BANNER_ID);
@@ -1108,6 +1170,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                                         regBtn.textContent = '⏳ Registrazione Passkey in corso...';
 
                                         const regRes = await sdk.vaultManager.registerPrfCredential(setupPinTemp);
+                                        if (setupPinTemp) {
+                                            setupPinTemp = '0'.repeat(setupPinTemp.length);
+                                            setupPinTemp = '';
+                                        }
                                         if (regRes && regRes.success) {
                                             logToTerminal('success', '🔐🧬 Passkey PRF associata al caveau.');
                                             closeModalCleanly();
@@ -1939,6 +2005,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 showVaultClosedNotice('⏱️🔒 Caveau chiuso per inattività: visore e sessione terminati.');
             } else if (reason === 'background_timeout' || reason === 'inactivity_hidden') {
                 showVaultClosedNotice('🔒 Caveau chiuso in background: visore e sessione terminati.');
+            } else {
+                showLockedVaultAlert('🔒 Caveau bloccato: visore chiuso e risorse protette inaccessibili fino allo sblocco.');
             }
         },
         onError: (err) => {

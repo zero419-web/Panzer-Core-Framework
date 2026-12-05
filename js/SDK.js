@@ -422,7 +422,8 @@ export class PanzerVaultManager {
                 if (!event.data) return;
                 if (event.data.type === 'VAULT_LOCKED') {
                     this._setPersistedLockFlag(true);
-                    if (this.onLockCallback) this.onLockCallback();
+                    this._isUnlockPromptActive = false;
+                    if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
                 }
             });
         }
@@ -720,7 +721,7 @@ export class PanzerVaultManager {
 
         const enc = new TextEncoder();
         const pinBytes = enc.encode(pinString);
-        const pinBuffer = pinBytes.buffer.slice(0);
+        let pinBuffer = pinBytes.buffer.slice(0);
         pinBytes.fill(0);
 
         if (!('serviceWorker' in navigator)) {
@@ -771,6 +772,7 @@ export class PanzerVaultManager {
             { type: 'SUBMIT_PIN', pinBuffer, mode: normalizedMode },
             [pinBuffer]
         );
+        pinBuffer = null;
     }
 
     /**
