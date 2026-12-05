@@ -298,6 +298,7 @@ document.addEventListener('DOMContentLoaded', async () => {
      * nel Service Worker non è ancora scaduto.
      * @returns {boolean} True se era attiva una chiusura in background gestita al rientro.
      */
+    let foregroundResumePromise = null;
     const handleForegroundVaultResume = () => {
         // ☀️ Esegue il riallineamento solo quando il documento è effettivamente visibile
         if (document.visibilityState !== 'visible') return false;
@@ -305,28 +306,43 @@ document.addEventListener('DOMContentLoaded', async () => {
             return false;
         }
 
-        // 🔒 Forza chiusura sessione, stampa del log accodato e richiesta PIN/Passkey
-        const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
-        if (wasLockedHidden && typeof wasLockedHidden.then === 'function') {
-            void wasLockedHidden.then((locked) => {
-                if (locked) {
-                    dismissViewerExpiryWarning();
-                    if (typeof closeSandbox === 'function') {
-                        closeSandbox();
-                    }
-                    vaultLockingInProgress = false;
-                }
-            });
-            return true;
-        }
-        if (wasLockedHidden) {
+        // 🔒 Se il caveau risulta marcato come bloccato o nascosto, chiude subito il visore
+        // e serializza la procedura asincrona di rientro/blocco con PIN/Passkey.
+        const likelyLocked = Boolean(
+            sdk.vaultManager._lockedWhileHidden ||
+            (typeof sdk.vaultManager._hasPersistedLockFlag === 'function' && sdk.vaultManager._hasPersistedLockFlag())
+        );
+        if (likelyLocked) {
             dismissViewerExpiryWarning();
+            viewerSessionDeadline = 0;
             if (typeof closeSandbox === 'function') {
                 closeSandbox();
             }
-            vaultLockingInProgress = false;
         }
-        return Boolean(wasLockedHidden);
+
+        if (foregroundResumePromise) {
+            return true;
+        }
+
+        foregroundResumePromise = Promise.resolve()
+            .then(() => sdk.vaultManager.handleVisibilityResume())
+            .then((locked) => {
+                if (locked) {
+                    dismissViewerExpiryWarning();
+                    viewerSessionDeadline = 0;
+                    if (typeof closeSandbox === 'function') {
+                        closeSandbox();
+                    }
+                }
+                return Boolean(locked);
+            })
+            .catch(() => false)
+            .finally(() => {
+                vaultLockingInProgress = false;
+                foregroundResumePromise = null;
+            });
+
+        return likelyLocked;
     };
     
     /**
@@ -1718,7 +1734,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     btnCloseSandbox.addEventListener('click', closeSandbox);
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
-    window.addEventListener('pagehide', () => { closeSandbox(); });
+    window.addEventListener('pagehide', () => {
+        dismissViewerExpiryWarning();
+        viewerSessionDeadline = 0;
+        closeSandbox();
+    });
     
     /**
      * 👁️📡 Listener di visibilità della scheda / PWA.
@@ -1898,7 +1918,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         onVaultLocked: (reason) => {
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
-            if (reason === 'background_timeout' && typeof closeSandbox === 'function') {
+            if ((reason === 'background_timeout' || reason === 'inactivity_hidden') && typeof closeSandbox === 'function') {
                 closeSandbox();
             }
         },
