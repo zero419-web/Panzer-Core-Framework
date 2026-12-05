@@ -2893,7 +2893,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     // 🚧 SEZIONE I B : GESTIONE CACHE & FALLBACK...
-    respondBehindGate(event, cleanPath, async () => {
+    event.respondWith((async () => {
         // ⏱️ Marcatore iniziale:
         const startFetchTime = performance.now();
         let finalPath = cleanPath;
