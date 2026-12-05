@@ -266,6 +266,10 @@ const CONFIG = {
 	extExlPHr: [
 		'pdf', 'zip', 'doc', 'docx'
 	],
+    // 🌐📄 Estensioni essenziali di codice/struttura pagina da servire via rete quando il caveau è chiuso (usa il controllo online di NetworkFirst)
+    VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY: [
+        'html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest'
+    ],
 
     get syncRegex() {
         return new RegExp(`\\.(${this.extensions.join('|')})$`, 'i');
@@ -1418,7 +1422,7 @@ self.addEventListener('message', (event) => {
             encryptionKey = null;
             lastVaultCheck = 0;
             try {
-                await sessionKeyStore.clear();
+                await purgeSessionKey();
             } catch (_) {}
 
             try {
@@ -2876,7 +2880,7 @@ self.addEventListener('fetch', (event) => {
 
                 // 🗄️ Svuota la chiave di sessione persistita per impedire il riutilizzo dopo la chiusura
                 try {
-                    await sessionKeyStore.clear();
+                    await purgeSessionKey();
                 } catch (_) {}
 
                 // ✅ Risponde in locale con 204 No Content senza toccare la rete
@@ -2889,7 +2893,7 @@ self.addEventListener('fetch', (event) => {
     }
 
     // 🚧 SEZIONE I B : GESTIONE CACHE & FALLBACK...
-    event.respondWith((async () => {
+    respondBehindGate(event, cleanPath, async () => {
         // ⏱️ Marcatore iniziale:
         const startFetchTime = performance.now();
         let finalPath = cleanPath;
@@ -3095,8 +3099,19 @@ self.addEventListener('fetch', (event) => {
 		// o avviando la routine di sincronizzazione asincrona e aggiornamento dei magazzini in background.
 		const finalStrategy = assegnaFlussoPolimorfo(cached, self.navigator);
 		const currentMethod = event.request.method.toUpperCase();
+
+		// 🔐🌐 Estensione essenziale di pagina web a caveau chiuso: delegata a NetworkFirst (che verifica la rete reale tramite fetch)
+		const cleanReqPath = finalPath.split('?')[0].split('#')[0].toLowerCase();
+		const isRootEntry = cleanReqPath === '/' || cleanReqPath === normalize(BASE_PATH).toLowerCase() || cleanReqPath.endsWith('/');
+		const reqExt = isRootEntry
+			? 'html'
+			: (cleanReqPath.includes('.') ? cleanReqPath.split('.').pop() : '');
+		const isVaultClosedCodeOnlineOnly = !encryptionKey &&
+			Array.isArray(CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY) &&
+			CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY.includes(reqExt);
+
 		// 🎯 STRATEGIA: Network-First, altrimenti SWR se c'è cache ( zero attese su reti lente ).
-		if (finalStrategy === 'NetworkFirst' || (isCoreAsset && !cached) || isNewInstallation) {
+		if (finalStrategy === 'NetworkFirst' || (isCoreAsset && !cached) || isNewInstallation || isVaultClosedCodeOnlineOnly) {
 			// 🌐❌ Se NetworkFirst fallisce per rete assente, errore 5xx o DNA non valido ma c'è la cache, passiamo alla cache
 			const netRes = await SWR_SAVE(event, currentMethod, true);
 			if (netRes !== null) {
@@ -3190,7 +3205,7 @@ self.addEventListener('fetch', (event) => {
                         // 🚧🔐 Errore temporaneo: caveau bloccato o chiave assente. Nessuna cancellazione della risorsa.
                         // 🖥️ Navigazione HTML: il SW genera la pagina di sblocco (PIN / Passkey) al posto dell'errore.
                         // 🛡️ Risorse non HTML (immagini, PDF, script): restano negate (403) finché il caveau è chiuso.
-                        if (isHTML) {
+                        if (isHTML && event.request.mode === 'navigate') {
                             return generateUnlockPage();
                         }
                         return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
@@ -3532,7 +3547,7 @@ self.addEventListener('fetch', (event) => {
 		    }));
         }
 		
-    })());
+    });
 });
 
 
@@ -4117,6 +4132,18 @@ Object.freeze(openVaultDB);
  * senza esporre chiavi in chiaro o estendere la sessione oltre il limite.
  */
 const SESSION_TTL_MS = 10 * 60 * 1000;
+// 🔒 Coordinamento blocco/ripristino: dopo un blocco nessuna lettura concorrente può riportare la chiave in RAM.
+let vaultLockEpoch = 0;
+let vaultLockInFlight = null;
+const purgeSessionKey = () => {
+    vaultLockEpoch++;
+    const task = sessionKeyStore.clear().finally(() => {
+        if (vaultLockInFlight === task) vaultLockInFlight = null;
+    });
+    vaultLockInFlight = task;
+    return task;
+};
+
 const sessionKeyStore = {
     /**
      * Salva in IndexedDB la chiave di sessione avvolta con AES-GCM e scadenza temporale.
@@ -4207,6 +4234,8 @@ const sessionKeyStore = {
         let decryptedView = null;
 
         try {
+            while (vaultLockInFlight) await vaultLockInFlight;
+            const epochAtStart = vaultLockEpoch;
             db = await openVaultDB();
             const { wrapKey, rec } = await new Promise((res, rej) => {
                 try {
@@ -4254,7 +4283,7 @@ const sessionKeyStore = {
                 ["encrypt", "decrypt"]
             );
 
-            return imported;
+            return epochAtStart === vaultLockEpoch ? imported : null;
         } catch (_) {
             return null;
         } finally {
@@ -4310,8 +4339,9 @@ const getStoredKey = async (pinBytes = null) => {
     if (encryptionKey !== null) return encryptionKey;
 
     if (!pinBytes) {
+        const epochAtStart = vaultLockEpoch;
         const restored = await sessionKeyStore.get();
-        if (restored) {
+        if (restored && epochAtStart === vaultLockEpoch) {
             encryptionKey = restored;
             if (typeof lastVaultCheck !== "undefined") {
                 lastVaultCheck = Date.now();
