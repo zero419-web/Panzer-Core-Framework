@@ -268,7 +268,7 @@ const CONFIG = {
 	],
     // 🌐📄 Estensioni essenziali di codice/struttura pagina da servire via rete quando il caveau è chiuso (usa il controllo online di NetworkFirst)
     VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY: [
-        'html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest'
+        'html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest', 'ttf', 'pfb'
     ],
 
     get syncRegex() {
