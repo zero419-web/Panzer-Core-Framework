@@ -36,13 +36,10 @@
 >
 
 > [!IMPORTANT]
-> **🔐 PIN per provare la `Demo`**
+> **🔐 PIN per provare la `Demo Live` :**
+>    * 📏 **Lunghezza <br> ( `16–32 caratteri` ).**
+>    * 🎲 **Regole base <br> ( `entropia >= 2.35, min. 6 caratteri distinti` ).**
 >
-> * 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
->    * Password a **15 caratteri** `Generate da alcuni Gestori` vengono rifiutate.
->
-> * 🎲 **Regole base <br> ( `entropia >= 2.35, min. 6 caratteri distinti` ) :**
->    * niente sequenze continue o invertite di 6+ caratteri, niente ripetizioni banali o parole/sequenze comuni.
 
 - 🧪 **Esempio PIN conforme da 32 caratteri :**
 ```text
@@ -416,7 +413,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>📐🏛️ Mappatura di Conformità agli Standard Internazionali (<code>NIST SP 800-63B AAL3, OWASP MASVS/ASVS & AgID</code>)</strong></summary>
 <br>
 
-* ℹ️ Sebbene operi interamente nel perimetro standard del browser (*Zero-Dependency*), **⚙️🪖 Panzer-Core-Framework** implementa controlli crittografici, di sessione e di resilienza allineati ai requisiti dei profili ad alta garanzia **🇺🇸 NIST SP 800-63B (AAL3)**, **🛡️ OWASP MASVS / ASVS**, **🇪🇺 Direttiva NIS2** e alle **🇮🇹 Linee Guida AgID** per lo sviluppo sicuro:
+* ℹ️ Sebbene operi interamente nel perimetro standard del browser ( *Zero-Dependency* ), <br> **⚙️🪖 Panzer-Core-Framework** implementa controlli crittografici, di sessione e di resilienza allineati ai requisiti dei profili ad alta garanzia <br> **🇺🇸 NIST SP 800-63B ( AAL3 )**, <br> **🛡️ OWASP MASVS / ASVS**, <br> **🇪🇺 Direttiva NIS2**, <br> **🇮🇹 Linee Guida AgID** per lo sviluppo sicuro :
 
 | 🎯 Requisito / Controllo di Sicurezza | 📜 Standard di Riferimento | ⚙️ Implementazione in Panzer-Core-Framework | 📊 Copertura |
 | :--- | :--- | :--- | :--- |
@@ -431,7 +428,7 @@ location ~* \.(webmanifest|js)$ {
 | **❄️🛡️ Immutabilità Runtime & Hardening HTTP** | **OWASP ASVS V5 / V14** <br> **Linee Guida AgID Web Security** | Sigillatura ricorsiva degli oggetti critici (`deepFreeze` anti-*Prototype Pollution*), sanificazione IPC (`Origin Guard`, anti-*Path Traversal*) e iniezione automatica di header difensivi (`CSP Nonce`, `X-Frame-Options: DENY`, `nosniff`, `CORP`). | ✅ **Allineato** |
 | **📱🛡️ Attestazione Dispositivo & Controllo OS** | **NIST SP 800-63B (AAL3)** <br> *Enterprise Device Management* | Coperto tramite **Modello Ibrido** (abbinamento con funzioni native OS: blocco chiosco/singola app e *Trova il mio dispositivo* per tracciamento e remote wipe hardware). | 🟡 **Ibrido (OS + PWA)** |
 
-* **ℹ️⚖️ Nota per Auditor, DPO e CISO:** La conformità al livello **AAL3** si riferisce all'architettura crittografica, al binding dell'autenticatore hardware (`WebAuthn PRF`) e alla gestione rigorosa dei timeout di sessione applicativa. Per la piena conformità di sistema in scenari critici, l'ente deve abbinare il framework alle policy native del dispositivo (*Modello Ibrido* descritto nella sezione precedente) e a una regolare procedura di gestione delle credenziali (*Break-Glass*).
+* **ℹ️⚖️ Nota per Auditor, DPO e CISO :** La conformità al livello **AAL3** si riferisce all'architettura crittografica, al binding dell'autenticatore hardware (`WebAuthn PRF`) e alla gestione rigorosa dei timeout di sessione applicativa. Per la piena conformità di sistema in scenari critici, l'ente deve abbinare il framework alle policy native del dispositivo ( 🟡 *Modello Ibrido* descritto nella sezione precedente ) e a una regolare procedura di gestione delle credenziali ( 🆘 *Break-Glass* ).
 
 </details>
 <br>
@@ -441,7 +438,7 @@ location ~* \.(webmanifest|js)$ {
 ## 🛠️ Architettura e Caratteristiche Principali
 
 <details>
-<summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (Core Engine + Client SDK, App & Viewer)</strong></summary>
+<summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (<code>Core Engine + Client SDK, App & Viewer</code>)</strong></summary>
 <br>
 
 Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.55+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.0` / `app.js` `v2.4.4.2`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per la visualizzazione protetta in `iframe`.
@@ -449,7 +446,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 <details>
-<summary><b>🧠 Paradigma Architetturale: Dal Proxy Web al Micro-Kernel Zero-Trust</b></summary>
+<summary><b>🧠 Paradigma Architetturale : Dal Proxy Web al Micro-Kernel Zero-Trust</b></summary>
 
 <br>
 
@@ -466,32 +463,32 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 | **📡 Gestione Errori & Rete** | ⚠️ **Fallback passivo:** Mostra un avviso offline se cade la connessione. | ✅ **Difesa Attiva & *Tabula Rasa* ☢️:** Gestisce reti *Lie-Fi* 🤥🛜, inietta header difensivi (`CSP`, `DENY`) ed esegue il wipe atomico in caso di manomissione. |
 | **⏳🔑 Ciclo di Vita Worker** | ⚠️ **Effimero:** Terminato dal browser dopo ~30s di inattività. | ✅ **Persistenza Controllata:** Mantiene lo stato di sblocco tramite `sessionKeyStore` cifrato con TTL (10 min) e bonifica RAM (`.fill(0)`). |
 
-> **💡🛡️ Perché questo isolamento è critico ( `Difesa contro XSS` ):** Anche qualora uno script esterno riuscisse a compromettere il DOM dell'interfaccia grafica, **non avrebbe accesso diretto alla Master Key né ai file decifrati a riposo**, poiché il perimetro crittografico risiede nel contesto isolato del Service Worker.
+* **💡🛡️ Perché questo isolamento è critico ( `Difesa contro XSS` ) :** Anche qualora uno script esterno riuscisse a compromettere il DOM dell'interfaccia grafica, **non avrebbe accesso diretto alla Master Key né ai file decifrati a riposo**, poiché il perimetro crittografico risiede nel contesto isolato del Service Worker.
 
 </details>
 <br>
 
 <details>
-<summary><strong>🔹 1. Espandi Core Engine ( `ServiceWorker.js` - v7.9.55+ )</strong></summary>
+<summary><strong>🔹 1. Espandi Core Engine ( <code>`ServiceWorker.js` - v7.9.55+</code> )</strong></summary>
 <br>
 
-- **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`):** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`CONFIG.PBKDF2_PIN_Interations: 900000, iterazioni PBKDF2, SHA-256`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale), con bonifica RAM garantita in `finally` e slicing esatto delle viste (`byteOffset` / `byteLength`).
+- **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`) :** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`CONFIG.PBKDF2_PIN_Interations: 900000, iterazioni PBKDF2, SHA-256`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale), con bonifica RAM garantita in `finally` e slicing esatto delle viste (`byteOffset` / `byteLength`).
 
-- **⏳🔑 Session Key Store con TTL (`sessionKeyStore`):** <br> Stiva temporanea cifrata in IndexedDB con scadenza a 10 minuti (`SESSION_TTL_MS = 600.000 ms`) per preservare in sicurezza la chiave di sessione anche durante la sospensione/ibernazione del Service Worker senza estendere la durata della sessione.
+- **⏳🔑 Session Key Store con TTL (`sessionKeyStore`) :** <br> Stiva temporanea cifrata in IndexedDB con scadenza a 10 minuti (`SESSION_TTL_MS = 600.000 ms`) per preservare in sicurezza la chiave di sessione anche durante la sospensione/ibernazione del Service Worker senza estendere la durata della sessione.
 
-- **🔐🌡️🛡️ Jittered Thermal Shield Race:** <br> Ispezione forense profonda sul modulo `deepVaultValidation()` con gara asincrona tra lettura del caveau e **Scudo Termico Adattivo** (`waitTillIdle`) per distinguere saturazione CPU/I/O da manomissioni reali.
+- **🔐🌡️🛡️ Jittered Thermal Shield Race :** <br> Ispezione forense profonda sul modulo `deepVaultValidation()` con gara asincrona tra lettura del caveau e **Scudo Termico Adattivo** (`waitTillIdle`) per distinguere saturazione CPU/I/O da manomissioni reali.
 
-- **🔄🌐🛡️🔗 Dynamic Adaptive Network Resiliency:** <br> Algoritmo proprietario che adatta dinamicamente i timeout e il parallelismo di rete basandosi su 5 profili telemetrici (`Ultrafast`, `Fast`, `Medium`, `Low`, `Verylow`) e controllo reale della connettività (`checkRealOnline`).
+- **🔄🌐🛡️🔗 Dynamic Adaptive Network Resiliency :** <br> Algoritmo proprietario che adatta dinamicamente i timeout e il parallelismo di rete basandosi su 5 profili telemetrici (`Ultrafast`, `Fast`, `Medium`, `Low`, `Verylow`) e controllo reale della connettività (`checkRealOnline`).
 
-- **🌐➡️💾 Network-First Predittivo con Cache Fallback & SWR:** <br> Intercettazione condizionale degli eventi di `fetch` con abort atomico (`AbortController` / `AbortSignal.any`) in caso di latenza degradata o interruzione sync e rilascio immediato della risorsa locale.
+- **🌐➡️💾 Network-First Predittivo con Cache Fallback & SWR :** <br> Intercettazione condizionale degli eventi di `fetch` con abort atomico (`AbortController` / `AbortSignal.any`) in caso di latenza degradata o interruzione sync e rilascio immediato della risorsa locale.
 
-- **🔬🧬 SW Forensics (DNA Check & Binary Validation - v5.0):** <br> Controllo sequenziale su tre scomparti (**🤯 Testa**, **👣 Coda**, **🪵 Corpo**) tramite `isValidBlob()` per prevenire attacchi di *☠️ Cache Poisoning*, bloccare file polyglot (`SVG`, `PNG`, `WEBP`, `JPEG`, `AVIF`), ispezionare `PDF` / `PAdES` / `CAdES` (anche su stream compressi `/flatedecode` fino a 50 MB) e bonificare la RAM (`fill(0)`).
+- **🔬🧬 SW Forensics (<code>DNA Check & Binary Validation - v5.0</code>) :** <br> Controllo sequenziale su tre scomparti (**🤯 Testa**, **👣 Coda**, **🪵 Corpo**) tramite `isValidBlob()` per prevenire attacchi di *☠️ Cache Poisoning*, bloccare file polyglot (`SVG`, `PNG`, `WEBP`, `JPEG`, `AVIF`), ispezionare `PDF` / `PAdES` / `CAdES` (anche su stream compressi `/flatedecode` fino a 50 MB) e bonificare la RAM (`fill(0)`).
 
-- **🛡️📴 Offline Bunker Mode, Canary Loopback & Emergency Wipe:** <br> Verifica tramite test canarino (`CONFIG.vaultCanaryText`, con bonifica in `finally` dei relativi buffer), tolleranza ai fallimenti temporanei e, in caso di violazione confermata o 3 tentativi errati di PIN, attivazione della distruzione totale (*Tabula Rasa ☢️*): azzeramento chiavi in RAM, cancellazione di `Cache Storage` e `indexedDB.deleteDatabase("PWA_Vault")`.
+- **🛡️📴 Offline Bunker Mode, Canary Loopback & Emergency Wipe :** <br> Verifica tramite test canarino (`CONFIG.vaultCanaryText`, con bonifica in `finally` dei relativi buffer), tolleranza ai fallimenti temporanei e, in caso di violazione confermata o 3 tentativi errati di PIN, attivazione della distruzione totale (*Tabula Rasa ☢️*): azzeramento chiavi in RAM, cancellazione di `Cache Storage` e `indexedDB.deleteDatabase("PWA_Vault")`.
 
-- **🔀📡 Architettura di Instradamento, Cache Hit Layer & Security Headers (`injectSecurityHeaders`):** <br> Instradamento compartimentato su `mainCache` (`Bunker` cifrato) e `userCache` (`Magazzino` con TTL e impronta vincolata a contesto/salt), bonifica ordinata dei buffer decifrati su cache hit, varianti immagine e placeholder, fallback HTML coerente (`generateErrorPage`) e iniezione automatica delle intestazioni HTTP difensive (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `X-XSS-Protection`).
+- **🔀📡 Architettura di Instradamento, Cache Hit Layer & Security Headers (`injectSecurityHeaders`) :** <br> Instradamento compartimentato su `mainCache` (`Bunker` cifrato) e `userCache` (`Magazzino` con TTL e impronta vincolata a contesto/salt), bonifica ordinata dei buffer decifrati su cache hit, varianti immagine e placeholder, fallback HTML coerente (`generateErrorPage`) e iniezione automatica delle intestazioni HTTP difensive (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `X-XSS-Protection`).
 
-- **✉️↔️📬 Canale IPC PostMessage Hardened:** <br> Origin guard (`event.origin === self.origin`), lista esplicita dei comandi autorizzati (`INIT_DB`, `LOCK_VAULT`, `SUBMIT_PIN`, `CHANGE_PIN`, `CHECK_VAULT_STATUS`, `GET_PRF_CONFIG`, `UNLOCK_PRF`, `REGISTER_PRF`), `validateAndSanitizeAssetPath` (anti-SSRF e anti-path traversal), limite `MAX_ALLOWED_ASSETS = 500` e `universalScanner` (`MAX_NODES_LIMIT = 999`, profondità max 12).
+- **✉️↔️📬 Canale IPC PostMessage Hardened :** <br> Origin guard (`event.origin === self.origin`), lista esplicita dei comandi autorizzati (`INIT_DB`, `LOCK_VAULT`, `SUBMIT_PIN`, `CHANGE_PIN`, `CHECK_VAULT_STATUS`, `GET_PRF_CONFIG`, `UNLOCK_PRF`, `REGISTER_PRF`), `validateAndSanitizeAssetPath` (anti-SSRF e anti-path traversal), limite `MAX_ALLOWED_ASSETS = 500` e `universalScanner` (`MAX_NODES_LIMIT = 999`, profondità max 12).
 
 </details>
 
@@ -499,19 +496,19 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.0, `app.js` v2.4.4.2 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
 <br>
 
-- **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s) & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività di 10 minuti, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
+- **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s) & Sblocco all'Avvio (`initVaultCheck`) :** <br> Gestione del timer di inattività di 10 minuti, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
 
-- **🔐🧬 WebAuthn PRF con Catena di Fallback Multilivello:** <br> `registerPrfCredential` esegue la registrazione con bonifica dei buffer sensibili in RAM e fallback progressivo (`platform` con PRF → authenticator esterno/roaming `USB/NFC/QR` con PRF → esterno senza PRF in fase di creazione), mentre `unlockVaultWithFallback` tenta lo sblocco con Passkey/Biometria e ripiega in modo trasparente sul PIN senza bruciare i tentativi PIN.
+- **🔐🧬 WebAuthn PRF con Catena di Fallback Multilivello :** <br> `registerPrfCredential` esegue la registrazione con bonifica dei buffer sensibili in RAM e fallback progressivo (`platform` con PRF → authenticator esterno/roaming `USB/NFC/QR` con PRF → esterno senza PRF in fase di creazione), mentre `unlockVaultWithFallback` tenta lo sblocco con Passkey/Biometria e ripiega in modo trasparente sul PIN senza bruciare i tentativi PIN.
 
-- **🐺🗄️ Watchdog Integrità Stiva Anti-Wipe:** <br> Controllo periodico (ogni 5 secondi e al ritorno in primo piano) su `PWA_Vault` e `Cache Storage` con tolleranza a 3 tentativi e modale di ripristino guidato.
+- **🐺🗄️ Watchdog Integrità Stiva Anti-Wipe:** <br> Controllo periodico (`ogni 5 secondi e al ritorno in primo piano`) su `PWA_Vault` e `Cache Storage` con tolleranza a 3 tentativi e modale di ripristino guidato.
 
-- **🐺 Watchdog Anti-Incognito ❌🕵️:** <br> Rilevamento selettivo della navigazione in incognito o sandbox restrittive sui motori Chromium/Blink con timeout adattivo.
+- **🐺 Watchdog Anti-Incognito ❌🕵️ :** <br> Rilevamento selettivo della navigazione in incognito o sandbox restrittive sui motori Chromium/Blink con timeout adattivo.
 
-- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), trasferimento tramite `ArrayBuffer`, rendering rasterizzato delle pagine PDF tramite `pdfjsLib`, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
+- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`) :** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), trasferimento tramite `ArrayBuffer`, rendering rasterizzato delle pagine PDF tramite `pdfjsLib`, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
 
-- **❄️ Immutabilità & Hardening Client:** <br> Sigillatura delle configurazioni e del manifesto in memoria (`Object.freeze` / `deepFreeze`), sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
+- **❄️ Immutabilità & Hardening Client :** <br> Sigillatura delle configurazioni e del manifesto in memoria (`Object.freeze` / `deepFreeze`), sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
 
-- **🎖️ Zero-Dipendenze:** <br> Sviluppato interamente in **🍦 Vanilla JS**, senza framework esterni e allineato ai principi di riuso dell'**Art. 69 del CAD**.
+- **🎖️ Zero-Dipendenze :** <br> Sviluppato interamente in **🍦 Vanilla JS**, senza framework esterni e allineato ai principi di riuso dell'**Art. 69 del CAD**.
 
 </details>
 
@@ -563,11 +560,11 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - 📌 **Perito Industriale Informatico** ( *2013* )
 
-- 👩‍💻 **Istruttore Informatico:** <br> Qualificatosi *Idoneo nel Concorso Nazionale ASMEL 2025* per **Profili IT della Pubblica Amministrazione**.
+- 👩‍💻 **Istruttore Informatico :** <br> Qualificatosi *Idoneo nel Concorso Nazionale ASMEL 2025* per **Profili IT della Pubblica Amministrazione**.
 
-- ⚙️🛡️ **Specializzazione:** <br> Ingegneria difensiva, architetture PWA in *Bunker Mode* e cybersecurity applicata (**🟣 Purple Team:** bilanciamento tra mentalità offensiva *Red Team 🔴* e blindatura difensiva *Blue Team 🔵*).
+- ⚙️🛡️ **Specializzazione :** <br> Ingegneria difensiva, architetture PWA in *Bunker Mode* e cybersecurity applicata (**🟣 Purple Team:** bilanciamento tra mentalità offensiva *Red Team 🔴* e blindatura difensiva *Blue Team 🔵*).
 
-- 🏥 **Production Case Study ( *2014 - 2018* ) – Sanità Pubblica ( *ASP8 SR*.):** <br>
+- 🏥 **Production Case Study ( *2014 - 2018* ) – Sanità Pubblica ( *ASP8 SR*.) :** <br>
   Sviluppo di **APP Gestionale Turnistica Infermieristica** ad altissima affidabilità (zero downtime in ambiente ospedaliero). <br>
   *Security & Stack:* Cifratura *SQLite via DLL*, `💾 Dongle USB Hardware Binding con Auto-Kill su WMI`, RBAC granulare, Engine `AutoIt3 + UI HTML4/CSS/JS + DB SQLite`.
 
