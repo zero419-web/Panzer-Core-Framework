@@ -268,7 +268,7 @@ const CONFIG = {
 	],
     // 🌐📄 Estensioni essenziali di codice/struttura pagina da servire via rete quando il caveau è chiuso (usa il controllo online di NetworkFirst)
     VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY: [
-        'html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest', 'ttf', 'pfb'
+        'html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest'
     ],
 
     get syncRegex() {
@@ -1418,9 +1418,23 @@ self.addEventListener('message', (event) => {
     // ✅ Tutto il lavoro asincrono è agganciato a waitUntil: il worker non viene terminato a metà.
     event.waitUntil((async () => {
 
+        /**
+         * 🔒🛑 Blocca immediatamente il caveau rimuovendo la Master Key dalla RAM,
+         * azzerando l'ancora temporale di verifica, invalidando la sessione persistita
+         * (`purgeSessionKey`), interrompendo eventuali sincronizzazioni attive e notificando
+         * tutti i client con l'evento `VAULT_LOCKED`.
+         * @returns {Promise<void>} Completa il blocco della sessione e notifica i client connessi.
+         */
         if (eventDataSnapshot.type === 'LOCK_VAULT') {
             encryptionKey = null;
             lastVaultCheck = 0;
+
+            try {
+                if (syncAbortController && typeof syncAbortController.abort === 'function') {
+                    syncAbortController.abort();
+                }
+            } catch (_) {}
+
             try {
                 await purgeSessionKey();
             } catch (_) {}
@@ -1437,8 +1451,13 @@ self.addEventListener('message', (event) => {
             console.info("🔒 SW: Sessione terminata. Master Key rimossa dalla RAM.");
             return;
         }
-        
 
+        /**
+         * 📡🔐 Verifica e allinea lo stato operativo del caveau (chiave in RAM, sessione persistita
+         * con TTL e presenza della configurazione su IndexedDB) e invia l'esito `VAULT_STATUS_RESULT`
+         * al client mittente preservando la compatibilità con chiavi legacy, PRF e lock concorrenti.
+         * @returns {Promise<void>} Completa la verifica di stato e notifica il mittente via `postMessage`.
+         */
         if (eventDataSnapshot.type === 'CHECK_VAULT_STATUS') {
             if (encryptionKey !== null) {
                 // ⏳ La sessione è scaduta? Verifica la sessione persistita prima di bonificare.
@@ -1472,16 +1491,34 @@ self.addEventListener('message', (event) => {
                 db = await openVaultDB();
                 const vaultMeta = await new Promise((res) => {
                     try {
+                        let wrappedRes = null;
+                        let legacyRes = null;
+                        let prfRes = null;
+                        let sessionRes = null;
+
                         const tx = db.transaction("keys", "readonly");
                         const store = tx.objectStore("keys");
                         const req = store.get("wrapped_master_key");
+                        const legacyReq = store.get("master_key");
+                        const prfReq = store.get("prf_wrapped_master_key");
                         const sessReq = hasKey ? store.get("session_wrapped_key") : null;
+
+                        req.onsuccess = () => { wrappedRes = req.result; };
+                        legacyReq.onsuccess = () => { legacyRes = legacyReq.result; };
+                        prfReq.onsuccess = () => { prfRes = prfReq.result; };
+                        if (sessReq) {
+                            sessReq.onsuccess = () => { sessionRes = sessReq.result; };
+                        }
+
                         tx.oncomplete = () => {
                             let rem = null;
-                            if (hasKey && sessReq && sessReq.result && typeof sessReq.result.expiresAt === "number") {
-                                rem = Math.max(0, sessReq.result.expiresAt - Date.now());
+                            if (hasKey && sessionRes && typeof sessionRes.expiresAt === "number") {
+                                rem = Math.max(0, sessionRes.expiresAt - Date.now());
                             }
-                            res({ configured: !!req.result, remainingMs: rem });
+                            res({
+                                configured: Boolean(wrappedRes || legacyRes || prfRes),
+                                remainingMs: rem
+                            });
                         };
                         tx.onerror = () => res({ configured: false, remainingMs: null });
                         tx.onabort = () => res({ configured: false, remainingMs: null });
@@ -1502,7 +1539,32 @@ self.addEventListener('message', (event) => {
                 }
             }
 
+            const finalUnlocked = encryptionKey !== null;
+            const finalRemainingMs = finalUnlocked ? remainingMs : null;
+
             const safeMaxIdleMs = (typeof SESSION_TTL_MS === 'number' && Number.isFinite(SESSION_TTL_MS) && SESSION_TTL_MS >= 60000)
+                ? SESSION_TTL_MS
+                : (10 * 60 * 1000);
+            try {
+                event.source?.postMessage({
+                    type: 'VAULT_STATUS_RESULT',
+                    unlocked: finalUnlocked,
+                    configured: isConfigured,
+                    sessionTtlMs: safeMaxIdleMs,
+                    maxVaultIdleMs: safeMaxIdleMs,
+                    remainingMs: finalRemainingMs
+                });
+            } catch (_) {}
+            return;
+        }
+
+/**
+ * 📡📊 Calcola il TTL massimo sicuro per la sessione del caveau e notifica al client
+ * l'esito del controllo di stato (`VAULT_STATUS_RESULT`), includendo sblocco, configurazione
+ * e tempo residuo prima della scadenza.
+ * @returns {void} Invia l'esito di stato al mittente tramite `postMessage` e termina il ramo IPC.
+ */
+const safeMaxIdleMs = (typeof SESSION_TTL_MS === 'number' && Number.isFinite(SESSION_TTL_MS) && SESSION_TTL_MS >= 60000)
                 ? SESSION_TTL_MS
                 : (10 * 60 * 1000);
             try {
@@ -1628,6 +1690,33 @@ const validateNonTrivialPin = (pinBytes) => {
                 let key = null;
 
                 if (mode === 'setup') {
+                    // 🛡️🔒 ANTI-OVERWRITE: Impedisce la rigenerazione del caveau se già esistente
+                    let checkDb = null;
+                    let vaultAlreadyExists = false;
+                    try {
+                        checkDb = await openVaultDB();
+                        vaultAlreadyExists = await new Promise((res, rej) => {
+                            const tx = checkDb.transaction("keys", "readonly");
+                            const store = tx.objectStore("keys");
+                            const q1 = store.get("wrapped_master_key");
+                            const q2 = store.get("master_key");
+                            const q3 = store.get("prf_wrapped_master_key");
+                            tx.oncomplete = () => res(Boolean(q1.result || q2.result || q3.result));
+                            tx.onerror = () => rej(tx.error);
+                            tx.onabort = () => rej(tx.error);
+                        });
+                    } finally {
+                        if (checkDb) { try { checkDb.close(); } catch (_) {} }
+                    }
+
+                    if (vaultAlreadyExists) {
+                        if (typeof injectTimingNoise === 'function') {
+                            await injectTimingNoise(startPinTime, 250);
+                        }
+                        event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Caveau già configurato" });
+                        return;
+                    }
+
                     const pinStrengthError = validateNonTrivialPin(pinBytes);
                     if (pinStrengthError) {
                         event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: pinStrengthError });
