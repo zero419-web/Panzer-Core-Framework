@@ -56,11 +56,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     // 🔎🏷️🗄️ Prefisso identificativo della cache scannerizzato dall'SDK (Immutabile)
     const getDefined_CacheNamePrefix = 'PA_PANZER_ENGINE_v';
-    // ⏱️ Inattività prima del blocco del caveau (default 10 min; il clamp 1-10 min è applicato dall'SDK).
+    // ⏱️ Inattività prima del blocco del caveau (min 1 min; tetto max allineato dinamicamente al Caveau).
+    const MIN_VAULT_IDLE_MS = 60 * 1000;
+    const FALLBACK_MAX_VAULT_IDLE_MS = 10 * 60 * 1000;
     const getDefined_LockIdleMs = 10 * 60 * 1000;
     // 🧹 Inattività prima della chiusura/pulizia del visore (default 15 min, clamp 1-60 min).
     const getDefined_ViewerIdleMs = 15 * 60 * 1000;
     const VIEWER_IDLE_MS = Math.min(Math.max(Number(getDefined_ViewerIdleMs) || 15 * 60 * 1000, 60 * 1000), 60 * 60 * 1000);
+
+    // ⏳ Soglia di preavviso: 10% del tempo residuo, con sicurezza non meno di 30 secondi (30_000 ms).
+    const computeExpiryWarnLeadMs = (remainingMs) => {
+        const rem = Math.max(0, Number(remainingMs) || 0);
+        if (rem <= 0) return 0;
+        if (rem <= 30 * 1000) return rem;
+        return Math.max(30 * 1000, Math.floor(rem * 0.10));
+    };
+    const computeExpiryWarnDelayMs = (remainingMs) => {
+        const rem = Math.max(0, Number(remainingMs) || 0);
+        if (rem <= 30 * 1000) return 0;
+        const lead = computeExpiryWarnLeadMs(rem);
+        return Math.max(0, rem - lead);
+    };
 
     // 📜🛒 Il file del manifesto delle risorse della 🏛️ PA.
     const getDefined_Manifest_Assets = './Res-PA-manifest.json';
@@ -112,12 +128,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
     let viewerExpiryWarnTimer = null; // ⏳ Timer preavviso scadenza sessione visore
     let viewerSessionDeadline = 0;    // 🕒 Scadenza stimata sessione visore (ms)
-    let viewerSessionDurationMs = VIEWER_IDLE_MS; // ⏳ Durata corrente della sessione visore
     let pendingOpen = null;       // 🔁 Documento da riaprire dopo lo sblocco (PIN pigro su 403)
-    let pendingViewerExpiryResume = null; // 🔁 Documento da riaprire se scade durante attesa sblocco
 
+    const VAULT_CLOSED_BANNER_ID = 'PA-vault-closed-notice';
     const VIEWER_WARN_NOTICE_ID = 'PA-viewer-expiry-warning';
-    const VIEWER_WARN_MIN_MS = 30 * 1000; // ⏱️ Soglia minima preavviso: 30 secondi
+    const VIEWER_WARN_LEAD_MS = computeExpiryWarnLeadMs(VIEWER_IDLE_MS);
     
     const logToTerminal = (level, text) => {
         const timeString = new Date().toLocaleTimeString('it-IT', { hour12: false });
@@ -148,51 +163,84 @@ document.addEventListener('DOMContentLoaded', async () => {
             sessionStorage.removeItem('panzer_active_session');
         } catch (_) {}
     };
-
+    
     const dismissViewerExpiryWarning = () => {
         clearTimeout(viewerExpiryWarnTimer);
         viewerExpiryWarnTimer = null;
-        const existing = document.getElementById(VIEWER_WARN_NOTICE_ID);
+        const warnEl = document.getElementById(VIEWER_WARN_NOTICE_ID);
+        if (warnEl) warnEl.remove();
+    };
+
+    const showVaultClosedNotice = (detailText = '🔒 Caveau chiuso, sessione terminata e visore bonificato.') => {
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        const existing = document.getElementById(VAULT_CLOSED_BANNER_ID);
         if (existing) existing.remove();
+
+        const banner = document.createElement('div');
+        banner.id = VAULT_CLOSED_BANNER_ID;
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = `
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2147483646;
+            max-width: min(560px, calc(100vw - 24px));
+            width: 100%;
+            background: #1e293b;
+            border: 1px solid #f59e0b;
+            border-radius: 10px;
+            padding: 12px 16px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            color: #fde68a;
+            font-family: system-ui, sans-serif;
+            font-size: 0.88rem;
+            box-sizing: border-box;
+        `;
+
+        const msgSpan = document.createElement('span');
+        msgSpan.textContent = detailText;
+        msgSpan.style.cssText = 'line-height: 1.4;';
+
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.textContent = 'OK';
+        okBtn.style.cssText = `
+            flex-shrink: 0;
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            border-radius: 6px;
+            padding: 6px 12px;
+            font-weight: 600;
+            cursor: pointer;
+        `;
+        okBtn.addEventListener('click', () => banner.remove());
+
+        banner.appendChild(msgSpan);
+        banner.appendChild(okBtn);
+        (document.documentElement || document.body).appendChild(banner);
     };
 
-    const computeEffectiveViewerSessionMs = () => {
-        const candidates = [VIEWER_IDLE_MS];
-        const sdkRem = (sdk && typeof sdk.remainingMs === 'number' && sdk.remainingMs > 0)
-            ? sdk.remainingMs
-            : ((sdk && sdk.vaultManager && typeof sdk.vaultManager.remainingMs === 'number' && sdk.vaultManager.remainingMs > 0)
-                ? sdk.vaultManager.remainingMs
-                : null);
-        if (sdkRem !== null) {
-            candidates.push(sdkRem);
-        }
-        return Math.max(5000, Math.min(...candidates));
-    };
-
-    const computeViewerWarningLeadMs = (durationMs) => {
-        const tenPercent = Math.floor(durationMs * 0.10);
-        if (durationMs <= VIEWER_WARN_MIN_MS) {
-            return Math.max(2000, Math.floor(durationMs * 0.5));
-        }
-        return Math.min(Math.max(tenPercent, VIEWER_WARN_MIN_MS), Math.max(VIEWER_WARN_MIN_MS, durationMs - 2000));
-    };
-
-    const showViewerExpiryWarning = (remainingMs) => {
+    const showViewerExpiryWarning = (secsLeft) => {
         if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
         if (document.visibilityState && document.visibilityState !== 'visible') return;
         if (document.getElementById(VIEWER_WARN_NOTICE_ID)) return;
 
-        const secsLeft = Math.max(1, Math.ceil(remainingMs / 1000));
-        const banner = document.createElement('div');
-        banner.id = VIEWER_WARN_NOTICE_ID;
-        banner.setAttribute('role', 'status');
-        banner.style.cssText = `
+        const warnBanner = document.createElement('div');
+        warnBanner.id = VIEWER_WARN_NOTICE_ID;
+        warnBanner.setAttribute('role', 'status');
+        warnBanner.style.cssText = `
             position: fixed;
             bottom: 18px;
             left: 50%;
             transform: translateX(-50%);
             z-index: 2147483645;
-            max-width: min(540px, calc(100vw - 24px));
+            max-width: min(560px, calc(100vw - 24px));
             width: 100%;
             background: #1e293b;
             border: 1px solid #f59e0b;
@@ -210,12 +258,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const textWrap = document.createElement('div');
         textWrap.style.cssText = 'font-size: 0.88rem; line-height: 1.4; color: #fde68a;';
-        textWrap.textContent = `⏳ Visore: sessione in scadenza tra ~${secsLeft}s. Vuoi proseguire la lettura?`;
+        textWrap.textContent = `⏳ Visore e attività: chiusura automatica tra ~${secsLeft}s per inattività. Vuoi continuare?`;
 
-        const continueBtn = document.createElement('button');
-        continueBtn.type = 'button';
-        continueBtn.textContent = '▶ Continua';
-        continueBtn.style.cssText = `
+        const keepBtn = document.createElement('button');
+        keepBtn.type = 'button';
+        keepBtn.textContent = '▶ Continua';
+        keepBtn.style.cssText = `
             flex-shrink: 0;
             background: #2563eb;
             color: #ffffff;
@@ -226,21 +274,21 @@ document.addEventListener('DOMContentLoaded', async () => {
             font-size: 0.86rem;
             cursor: pointer;
         `;
-        continueBtn.addEventListener('click', () => {
+        keepBtn.addEventListener('click', () => {
             dismissViewerExpiryWarning();
             armViewerTimer(true);
             if (sdk && sdk.vaultManager && typeof sdk.vaultManager.resetInactivityTimer === 'function') {
                 sdk.vaultManager.resetInactivityTimer();
             }
-            logToTerminal('vault', '⏳✅ Sessione del visore riarmata su richiesta dell\'operatore.');
+            logToTerminal('vault', '⏳✅ Timer visore e inattività riarmati su conferma operatore.');
         });
 
-        banner.appendChild(textWrap);
-        banner.appendChild(continueBtn);
-        (document.documentElement || document.body).appendChild(banner);
-        logToTerminal('warn', `⏳ Visore: preavviso scadenza sessione (~${secsLeft}s residui).`);
+        warnBanner.appendChild(textWrap);
+        warnBanner.appendChild(keepBtn);
+        (document.documentElement || document.body).appendChild(warnBanner);
+        logToTerminal('warn', `⏳ Avviso inattività: chiusura visore/sessione tra ~${secsLeft}s.`);
     };
-    
+
     // 🧹 Riarma il timer di pulizia del visore e il preavviso (solo se il visore è aperto).
     const armViewerTimer = (forceReset = false) => {
         clearTimeout(viewerIdleTimer);
@@ -256,30 +304,30 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const now = Date.now();
         if (forceReset || !viewerSessionDeadline || viewerSessionDeadline <= now) {
-            viewerSessionDurationMs = computeEffectiveViewerSessionMs();
-            viewerSessionDeadline = now + viewerSessionDurationMs;
+            viewerSessionDeadline = now + VIEWER_IDLE_MS;
         }
 
-        const remaining = Math.max(0, viewerSessionDeadline - now);
-        const leadMs = computeViewerWarningLeadMs(viewerSessionDurationMs);
-        const warnDelayMs = remaining - leadMs;
+        const remaining = Math.max(1000, viewerSessionDeadline - now);
+        const dynLead = computeExpiryWarnLeadMs(remaining);
+        const warnDelay = computeExpiryWarnDelayMs(remaining);
 
-        if (warnDelayMs <= 0) {
-            showViewerExpiryWarning(remaining);
+        if (warnDelay <= 0) {
+            showViewerExpiryWarning(Math.max(1, Math.ceil(remaining / 1000)));
         } else {
             dismissViewerExpiryWarning();
             viewerExpiryWarnTimer = setTimeout(() => {
                 if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
-                const remNow = Math.max(0, viewerSessionDeadline - Date.now());
+                const remNow = Math.max(1, Math.ceil((viewerSessionDeadline - Date.now()) / 1000));
                 showViewerExpiryWarning(remNow);
-            }, warnDelayMs);
+            }, warnDelay);
         }
 
         viewerIdleTimer = setTimeout(() => {
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
-            logToTerminal('vault', '⏱️🧹 Visore chiuso per scadenza/inattività della sessione.');
+            logToTerminal('vault', '⏱️🧹 Tempo di inattività scaduto: chiusura visore e bonifica RAM.');
             closeSandbox();
+            showVaultClosedNotice('⏱️🔒 Tempo di inattività scaduto: visore chiuso e RAM bonificata.');
         }, remaining);
     };
 
@@ -298,7 +346,6 @@ document.addEventListener('DOMContentLoaded', async () => {
      * nel Service Worker non è ancora scaduto.
      * @returns {boolean} True se era attiva una chiusura in background gestita al rientro.
      */
-    let foregroundResumePromise = null;
     const handleForegroundVaultResume = () => {
         // ☀️ Esegue il riallineamento solo quando il documento è effettivamente visibile
         if (document.visibilityState !== 'visible') return false;
@@ -306,43 +353,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             return false;
         }
 
-        // 🔒 Se il caveau risulta marcato come bloccato o nascosto, chiude subito il visore
-        // e serializza la procedura asincrona di rientro/blocco con PIN/Passkey.
-        const likelyLocked = Boolean(
-            sdk.vaultManager._lockedWhileHidden ||
-            (typeof sdk.vaultManager._hasPersistedLockFlag === 'function' && sdk.vaultManager._hasPersistedLockFlag())
-        );
-        if (likelyLocked) {
-            dismissViewerExpiryWarning();
-            viewerSessionDeadline = 0;
+        // 🔒 Forza chiusura sessione, stampa del log accodato e richiesta PIN/Passkey
+        const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
+        if (wasLockedHidden) {
             if (typeof closeSandbox === 'function') {
                 closeSandbox();
             }
+            vaultLockingInProgress = false;
         }
-
-        if (foregroundResumePromise) {
-            return true;
-        }
-
-        foregroundResumePromise = Promise.resolve()
-            .then(() => sdk.vaultManager.handleVisibilityResume())
-            .then((locked) => {
-                if (locked) {
-                    dismissViewerExpiryWarning();
-                    viewerSessionDeadline = 0;
-                    if (typeof closeSandbox === 'function') {
-                        closeSandbox();
-                    }
-                }
-                return Boolean(locked);
-            })
-            .catch(() => false)
-            .finally(() => {
-                vaultLockingInProgress = false;
-                foregroundResumePromise = null;
-            });
-
-        return likelyLocked;
+        return wasLockedHidden;
     };
     
     /**
@@ -1368,7 +1387,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 .generic-stage object { width:100%; height:100%; transition:width 0.15s ease, height 0.15s ease; }
 </style>
 </head>
-<body>
+<body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
 <div id="panzer-viewer-root"></div>
 <script src="${viewerDataUrl}" data-panzer-nonce="${safeNonceAttr}"></script>
 </body>
@@ -1590,21 +1609,31 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 const imgBlob = new Blob([activeRawBuffer], { type: activeMimeType });
                 activeFallbackObjectUrl = URL.createObjectURL(imgBlob);
             } else if (activeMimeType.includes('pdf')) {
-                // 📚 PDF.js 6.x è distribuito come modulo ES: import dinamico (il file mantiene il nome pdf_min.js).
-                const pdfjsLib = await import('./pdf_min.js');
-                pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdf_worker_min.js', import.meta.url).href;
+                if (typeof pdfjsLib === 'undefined') {
+                    await new Promise((resolve, reject) => {
+                        const scriptEl = document.createElement('script');
+                        scriptEl.src = 'js/pdf_min.js';
+                        scriptEl.onload = resolve;
+                        scriptEl.onerror = () => reject(new Error("Impossibile caricare js/pdf_min.js"));
+                        document.head.appendChild(scriptEl);
+                    });
+                }
+
+                if (typeof pdfjsLib === 'undefined') {
+                    throw new Error("Lib. pdf_min.js non caricata nel contesto principale.");
+                }
+
+                pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/pdf_worker_min.js';
                 const pdfDataBytes = new Uint8Array(activeRawBuffer);
                 const pdfAssetsBase = new URL('./pdfjs/', import.meta.url).href;
 
                 const loadingTask = pdfjsLib.getDocument({
                     data: pdfDataBytes,
+                    disableWorker: false,
                     isEvalSupported: false,
-                    useWasm: false, // la CSP non consente WebAssembly: si usano i decoder JavaScript
-                    wasmUrl: `${pdfAssetsBase}wasm/`,
                     standardFontDataUrl: `${pdfAssetsBase}standard_fonts/`,
                     cMapUrl: `${pdfAssetsBase}cmaps/`,
-                    cMapPacked: true,
-                    iccUrl: `${pdfAssetsBase}iccs/`
+                    cMapPacked: true
                 });
 
                 const pdfDoc = await loadingTask.promise;
@@ -1623,7 +1652,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
                     try {
                         await page.render({
-                            canvas: null,
                             canvasContext: context,
                             viewport: viewport
                         }).promise;
@@ -1642,8 +1670,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                         canvas.height = 0;
                     }
                 }
-                // 🧹 Chiude documento e worker PDF.js, liberando la memoria.
-                await loadingTask.destroy();
             } else {
                 const genericBlob = new Blob([activeRawBuffer], { type: activeMimeType });
                 activeFallbackObjectUrl = URL.createObjectURL(genericBlob);
@@ -1651,7 +1677,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
             await renderAndMountSandbox();
-            viewerSessionDeadline = 0;
             armViewerTimer(true);
 
             if (sandboxTitle) {
@@ -1734,11 +1759,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     btnCloseSandbox.addEventListener('click', closeSandbox);
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
-    window.addEventListener('pagehide', () => {
-        dismissViewerExpiryWarning();
-        viewerSessionDeadline = 0;
-        closeSandbox();
-    });
+    window.addEventListener('pagehide', () => { closeSandbox(); });
     
     /**
      * 👁️📡 Listener di visibilità della scheda / PWA.
@@ -1746,16 +1767,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
      * per mostrare il log di bonifica RAM e aprire il modale PIN o Passkey.
      */
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') {
-            clearTimeout(viewerExpiryWarnTimer);
-            viewerExpiryWarnTimer = null;
-            const warnEl = document.getElementById(VIEWER_WARN_NOTICE_ID);
-            if (warnEl) warnEl.remove();
-        } else if (document.visibilityState === 'visible') {
+        if (document.visibilityState === 'visible') {
             // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
-            if (!handleForegroundVaultResume() && sandboxModal && sandboxModal.classList.contains('active')) {
-                armViewerTimer(false);
-            }
+            handleForegroundVaultResume();
         }
     });
 
@@ -1768,8 +1782,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         const d = event.data;
         if (!d || typeof d !== 'object' || d.type !== 'PANZER_ACTIVITY') return;
         if (!activeSandboxNonce || d.nonce !== activeSandboxNonce) return;
+        armViewerTimer();
         if (sdk && sdk.vaultManager) sdk.vaultManager.resetInactivityTimer();
-        armViewerTimer(true);
     });
 
     // 🚀 Inizializzazione SDK con configurazione personalizzata dei blocker e trigger pulito su onOnline
@@ -1918,8 +1932,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         onVaultLocked: (reason) => {
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
-            if ((reason === 'background_timeout' || reason === 'inactivity_hidden') && typeof closeSandbox === 'function') {
+            if (typeof closeSandbox === 'function') {
                 closeSandbox();
+            }
+            if (reason === 'inactivity') {
+                showVaultClosedNotice('⏱️🔒 Caveau chiuso per inattività: visore e sessione terminati.');
+            } else if (reason === 'background_timeout' || reason === 'inactivity_hidden') {
+                showVaultClosedNotice('🔒 Caveau chiuso in background: visore e sessione terminati.');
             }
         },
         onError: (err) => {
