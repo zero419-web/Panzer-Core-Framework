@@ -87,6 +87,7 @@ const CONFIG = {
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	PBKDF2_PIN_Interations: 900000,
 	MAX_PATH_LENGTH: 400,
+	MAX_ALLOWED_ASSETS: 500, // 🛑 Tetto massimo Anti-DoS Risorse.
     ALLOWED_SCHEMES: [
         'http:',
         'https:'
@@ -2212,11 +2213,10 @@ const validateNonTrivialPin = (pinBytes) => {
                 isSyncing = false;
             }
 
-            const MAX_ALLOWED_ASSETS = 500; // 🛑 Tetto massimo Anti-DoS
             const customCoreAssets = eventDataSnapshot.overrideCoreAssets; // SDK wrapper passa i coreAssets.
 
             // ✅ Validazione PRIMA di modificare lo stato globale: se fallisce, isSyncing non resta bloccato a true.
-            if (customCoreAssets && Array.isArray(customCoreAssets) && customCoreAssets.length > MAX_ALLOWED_ASSETS) {
+            if (customCoreAssets && Array.isArray(customCoreAssets) && customCoreAssets.length > ( CONFIG.MAX_ALLOWED_ASSETS || 500 ) ) {
                 console.error("🚫⚠️ SW: CORE_ASSETS_LIMIT_EXCEEDED");
                 (await self.clients.matchAll()).forEach(c => c.postMessage({ type: 'SYNC_RETRY' }));
                 return;
@@ -2384,7 +2384,7 @@ const validateNonTrivialPin = (pinBytes) => {
                         }
 
                         if (structured.assets && Array.isArray(structured.assets)) {
-                            if (structured.assets.length > MAX_ALLOWED_ASSETS) {
+                            if (structured.assets.length > ( CONFIG.MAX_ALLOWED_ASSETS || 500 ) ) {
                                 throw new Error("MANIFEST_ASSETS_LIMIT_EXCEEDED");
                             }
                             structured.assets.forEach(item => {
@@ -2402,7 +2402,7 @@ const validateNonTrivialPin = (pinBytes) => {
 
                         // Eventuale supporto formato ( se strutturato come array di gruppi )
                         else if (Array.isArray(structured)) {
-                            if (structured.length > MAX_ALLOWED_ASSETS) {
+                            if (structured.length > ( CONFIG.MAX_ALLOWED_ASSETS || 500 ) ) {
                                 throw new Error("MANIFEST_GROUPS_LIMIT_EXCEEDED");
                             }
                             structured.forEach(group => {
