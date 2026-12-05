@@ -130,6 +130,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
     let viewerExpiryWarnTimer = null; // ⏳ Timer preavviso scadenza sessione visore
     let viewerSessionDeadline = 0;    // 🕒 Scadenza stimata sessione visore (ms)
+    let fullLockGeneration = 0;   // 🔒 Incrementato a ogni blocco totale: annulla le aperture in corso
     let pendingOpen = null;       // 🔁 Documento da riaprire dopo lo sblocco (PIN pigro su 403)
 
     const VAULT_CLOSED_BANNER_ID = 'PA-vault-closed-notice';
@@ -329,6 +330,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+        const vm = getSdkInstance() && getSdkInstance().vaultManager;
+        // 🤫 Mai a scheda/PWA non visibile, né per un blocco avvenuto in background.
+        if (document.visibilityState !== 'visible' || (vm && vm._silentLock)) return;
+
         if (isVaultClosedSuppressed()) {
             logToTerminal('vault', '🔕 Avviso "Caveau Chiuso" silenziato da preferenza attiva (scheda/PWA o 7 giorni).');
             return;
@@ -477,8 +482,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         sessionIdleWarned = false;
     };
 
-    const dismissSessionActivityPrompt = () => {
-        const card = document.getElementById(SESSION_ACTIVITY_CARD_ID);
+    const dismissSessionActivityPrompt = () => dismissCard(SESSION_ACTIVITY_CARD_ID);
+    const dismissVaultClosedCard = () => dismissCard(VAULT_CLOSED_CARD_ID);
+
+    const dismissCard = (cardId) => {
+        const card = document.getElementById(cardId);
         if (!card) return;
         card.remove();
         document.body.style.overflow = '';
@@ -488,14 +496,38 @@ document.addEventListener('DOMContentLoaded', async () => {
     const refreshSessionStatus = (vm) => {
         sessionStatusAt = Date.now();
         vm.checkStatus((status) => {
-            const unlocked = !!(status && status.unlocked);
-            if (sessionUnlocked && !unlocked) {
+            if (!status || status.timedOut) return; // nessuna risposta: stato ignoto, si riprova
+            const unlocked = !!status.unlocked;
+            // L'inattività ha la precedenza: in quel caso scatta il blocco totale, non l'avviso.
+            if (sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
                 dismissSessionActivityPrompt();
                 showVaultClosedNotice();
             }
             sessionUnlocked = unlocked;
         });
     };
+
+    // 🙈 Scadenze a scheda nascosta: nessun avviso, al rientro solo la richiesta PIN.
+    let unlockedWhenHidden = false;
+    document.addEventListener('visibilitychange', () => {
+        const sdkInst = getSdkInstance();
+        const vm = sdkInst && sdkInst.vaultManager;
+        if (!vm) return;
+        if (document.visibilityState === 'hidden') {
+            unlockedWhenHidden = sessionUnlocked;
+            sessionUnlocked = false;
+            return;
+        }
+        if (!unlockedWhenHidden) return;
+        unlockedWhenHidden = false;
+        // Il blocco per background è già gestito dall'SDK; qui si copre il TTL scaduto mentre era nascosta.
+        if (vm._silentLock) return;
+        vm.checkStatus((status) => {
+            if (status && status.configured && !status.unlocked) {
+                vm.lockAll('background_timeout', '🔒 Sessione scaduta in background. Inserisci il PIN o usa Passkey:');
+            }
+        });
+    });
 
     // ⏱️ Verifica attività: avvisa PRIMA della scadenza più vicina (inattività o TTL del caveau).
     setInterval(() => {
@@ -588,8 +620,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
             logToTerminal('vault', '⏱️🧹 Tempo di inattività scaduto: chiusura visore e bonifica RAM.');
-            closeSandbox();
-            showVaultClosedNotice();
+            const sdkInst = getSdkInstance();
+            if (sdkInst && sdkInst.vaultManager) {
+                sdkInst.vaultManager.lockAll('inactivity', '🔒 Sessione scaduta per inattività. Inserisci il PIN o usa Passkey:');
+            } else {
+                closeSandbox();
+            }
         }, remaining);
     };
 
@@ -1791,6 +1827,14 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 
     // 🔒 Visore Sandbox Protetto per la consultazione in sola lettura di atti, immagini e documenti PA.
     const openInSandbox = async (url, fileName) => {
+        const openGeneration = fullLockGeneration;
+        // 🛡️ Se nel frattempo è scattato un blocco totale, nulla di quanto caricato deve restare in memoria o a video.
+        const abortedByLock = () => {
+            if (openGeneration === fullLockGeneration) return false;
+            if (sandboxModal) sandboxModal.classList.add('active');
+            closeSandbox();
+            return true;
+        };
         try {
             // 🔭 Ripristino fattore di zoom iniziale (100%) e registrazione dell'evento nella telemetria PA.
             currentZoom = 1.0;
@@ -1851,6 +1895,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 📥 Acquisizione della risorsa dalla cache/stiva locale e identificazione del tipo MIME.
             const response = await fetch(url);
+            if (abortedByLock()) return;
             // 🔐 Chiave scaduta nel SW: nessun documento senza PIN/Passkey. Si chiede ora e si riprova dopo lo sblocco.
             if (response && response.status === 403) {
                 pendingOpen = { url, fileName };
@@ -1862,7 +1907,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             
             if (!response || !response.ok) throw new Error(`HTTP ${response?.status || 'Risorsa irreperibile'}`);
 
-            activeRawBuffer = await response.arrayBuffer();
+            const buffer = await response.arrayBuffer();
+            if (openGeneration !== fullLockGeneration) {
+                new Uint8Array(buffer).fill(0);
+                abortedByLock();
+                return;
+            }
+            activeRawBuffer = buffer;
             const rawMime = response.headers.get('Content-Type') || 'application/octet-stream';
             activeMimeType = CoreUtils.detectMimeType(url, rawMime);
 
@@ -1942,7 +1993,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
 
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
+            if (abortedByLock()) return;
             await renderAndMountSandbox();
+            if (abortedByLock()) return;
             armViewerTimer(true);
 
             if (sandboxTitle) {
@@ -1961,6 +2014,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             logToTerminal('success', `🛡📦️ Documento Aperto nel visore protetto.`);
         } catch (err) {
+            if (abortedByLock()) return;
             if (sandboxModal) {
                 sandboxModal.classList.remove('active');
             }
@@ -2199,18 +2253,21 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         onVaultLocked: (reason) => {
             sessionUnlocked = false;
             dismissSessionActivityPrompt();
+
+            // 🔔 Chiave scaduta (TTL) o blocco segnalato dal SW: solo avviso, visore e PWA restano aperti.
+            // Una nuova richiesta di risorse protette riceve 403 e riapre il modale PIN.
+            if (reason === 'ttl' || reason === 'sw_locked') {
+                showLockedVaultAlert();
+                return;
+            }
+
+            // 🧹 Blocco totale (inattività, background, manuale): chiusura e bonifica.
+            fullLockGeneration++;
+            pendingOpen = null;
+            dismissVaultClosedCard();
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
-            if (typeof closeSandbox === 'function') {
-                closeSandbox();
-            }
-            if (reason === 'inactivity') {
-                showVaultClosedNotice();
-            } else if (reason === 'background_timeout' || reason === 'inactivity_hidden') {
-                showVaultClosedNotice();
-            } else {
-                showLockedVaultAlert();
-            }
+            closeSandbox();
         },
         onError: (err) => {
             setStatusBadge('🚨📡📥 Errore Sync', 'badge-error');
@@ -2222,9 +2279,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     if (btnLockSession) {
         btnLockSession.addEventListener('click', () => {
             if (sdk && sdk.vaultManager) {
-                closeSandbox();
-                sdk.vaultManager.lockSession();
-                showPinModal('unlock', 'Sessione terminata manualmente. Inserisci il PIN per rientrare:');
+                sdk.vaultManager.lockAll('manual', 'Sessione terminata manualmente. Inserisci il PIN per rientrare:');
             }
         });
     }

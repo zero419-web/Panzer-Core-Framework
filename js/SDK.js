@@ -189,6 +189,11 @@ export class PanzerVaultManager {
         // 🛡️ Guardia anti-concorrenza e single-flight per evitare doppi modali PIN/Passkey simultanei
         this._isUnlockPromptActive = false;
         this._lastUnlockCompletedAt = 0;
+        // 🤫 True dopo un blocco avvenuto in background: al rientro si mostra solo la richiesta PIN
+        this._silentLock = false;
+        /** @private Generazione dei blocchi: invalida le risposte di stato arrivate in ritardo */
+        this._lockEpoch = 0;
+        this._lastFullLockAt = 0;
         this._activeUnlockPromise = null;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
@@ -401,6 +406,7 @@ export class PanzerVaultManager {
             this._lastHiddenAt = persistedHiddenAt;
             this._setPersistedLockFlag(true);
             this._writeHiddenAt(null);
+            this._silentLock = true;
             queueMicrotask(() => this.lockSession());
         }
 
@@ -446,7 +452,8 @@ export class PanzerVaultManager {
             navigator.serviceWorker.addEventListener('message', (event) => {
                 if (!event.data) return;
                 if (event.data.type === 'VAULT_LOCKED') {
-                    this._setPersistedLockFlag(true);
+                    this._lockEpoch++;
+                    this._sessionDeadline = 0;
                     this._isUnlockPromptActive = false;
                     if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
                 }
@@ -461,6 +468,11 @@ export class PanzerVaultManager {
     resetInactivityTimer() {
         const now = Date.now();
         if (this.inactivityTimer && now - this._lastActivity < 1000) return; // throttle 1 s
+        // 🧊 Timer congelati (sospensione del dispositivo): un tocco tardivo non può resuscitare una sessione scaduta.
+        if (this.inactivityTimer && now - Math.max(this._readStoredActivity() || 0, this._lastActivity) >= this.INACTIVITY_LIMIT_MS) {
+            this._lockForInactivity();
+            return;
+        }
         this._lastActivity = now;
         this._writeStoredActivity(now);
         clearTimeout(this.inactivityTimer);
@@ -483,6 +495,7 @@ export class PanzerVaultManager {
         if (this._isChangingPin) return;
 
         // 📝 Accoda il log per la riapertura e marca la sessione se è stata chiusa a scheda nascosta.
+        this._silentLock = true;
         this._lockedWhileHidden = true;
         this._setPersistedLockFlag(true);
         if (!this._pendingReopenLog) {
@@ -493,12 +506,11 @@ export class PanzerVaultManager {
         }
 
         // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia.
+        this._lockEpoch++;
+        this._sessionDeadline = 0;
         this.lockSession();
         if (this.onLockCallback) {
             this.onLockCallback('background_timeout');
-        }
-        if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
-            this.sdk.onVaultLocked('background_timeout');
         }
     }
 
@@ -570,12 +582,16 @@ export class PanzerVaultManager {
         }
 
         // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
+        this._silentLock = true;
         this.lockSession();
 
         if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
             this.sdk.onLogMessage('warn', logMsg);
         }
-        void this._promptUnlockIfLocked('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+        // 🔏 Il blocco è appena stato imposto: richiesta PIN diretta, senza interrogare il SW (evita la corsa con LOCK_VAULT).
+        if (typeof this.onPromptPinCallback === 'function') {
+            this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+        }
         return true;
     }
 
@@ -584,37 +600,52 @@ export class PanzerVaultManager {
      * @private
      */
     _lockForInactivity() {
+        // 🪟 L'attività in un'altra scheda della stessa app mantiene viva la sessione condivisa.
+        const lastAct = Math.max(this._readStoredActivity() || 0, this._lastActivity);
+        const left = lastAct + this.INACTIVITY_LIMIT_MS - Date.now();
+        if (left > 500) {
+            clearTimeout(this.inactivityTimer);
+            this.inactivityTimer = setTimeout(() => this._lockForInactivity(), left);
+            return;
+        }
+        const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
+        const hidden = !!document.visibilityState && document.visibilityState !== 'visible';
+        this.lockAll(
+            hidden ? 'inactivity_hidden' : 'inactivity',
+            `🔒 Caveau chiuso per inattività (${mins} min). Sessione e visore terminati: inserisci il PIN o usa Passkey:`
+        );
+    }
+
+    /**
+     * 🔒🧹 Blocco totale: chiave rimossa dal SW, visore e RAM bonificati dall'app, nuova richiesta PIN/Passkey.
+     * A scheda nascosta la richiesta viene rimandata al rientro.
+     * @param {string} [reason='manual'] - 'manual' | 'inactivity' | 'inactivity_hidden' | 'background_timeout'
+     * @param {string} [message] - Testo mostrato nel modale PIN
+     */
+    lockAll(reason = 'manual', message = '🔒 Sessione terminata. Inserisci il PIN o usa Passkey:') {
+        const now = Date.now();
+        if (now - this._lastFullLockAt < 1500) return; // evita doppi blocchi ravvicinati
+        this._lastFullLockAt = now;
+        this._lockEpoch++;
+        this._sessionDeadline = 0;
+        this._silentLock = true;
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = null;
         this._setPersistedLockFlag(true);
         this.lockSession();
 
-        const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
-
-        // 👁️ Se la scheda non è visibile, accoda il blocco per il rientro evitando doppi prompt
-        if (document.visibilityState && document.visibilityState !== 'visible') {
+        const hidden = !!document.visibilityState && document.visibilityState !== 'visible';
+        if (hidden) {
             this._wentHiddenInSession = true;
             this._lockedWhileHidden = true;
-            if (!this._pendingReopenLog) {
-                this._pendingReopenLog = `🔒⏱️🧹 SDK: Caveau chiuso per inattività (${mins} min) a scheda nascosta, visore e RAM bonificati.`;
-            }
-            if (this.onLockCallback) {
-                this.onLockCallback('inactivity_hidden');
-            }
-            if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
-                this.sdk.onVaultLocked('inactivity_hidden');
-            }
-            return;
+            this._pendingReopenLog = this._pendingReopenLog || '🔒⏱️🧹 SDK: Caveau chiuso a scheda nascosta, visore e RAM bonificati.';
+        } else if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+            this.sdk.onLogMessage('warn', `🔒🧹 SDK: Caveau chiuso (${reason}) — visore e RAM bonificati.`);
         }
-
-        if (typeof this.onLogMessage === 'function') {
-            this.onLogMessage('warn', `🔒⏱️ SDK: Caveau chiuso per inattività (${mins} min) — chiusura sessione, visore e bonifica RAM.`);
+        if (this.onLockCallback) this.onLockCallback(reason);
+        if (!hidden && typeof this.onPromptPinCallback === 'function') {
+            this.onPromptPinCallback('unlock', message);
         }
-        if (this.onLockCallback) {
-            this.onLockCallback('inactivity');
-        }
-        if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
-            this.sdk.onVaultLocked('inactivity');
-        }
-        void this._promptUnlockIfLocked('unlock', `🔒 Caveau chiuso per inattività (${mins} min). Sessione e visore terminati: inserisci il PIN o usa Passkey:`);
     }
 
     /**
@@ -622,8 +653,13 @@ export class PanzerVaultManager {
      * @private
      */
     lockSession() {
-        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-            navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
+        const container = navigator.serviceWorker;
+        if (!container) return;
+        if (container.controller) {
+            container.controller.postMessage({ type: 'LOCK_VAULT' });
+        } else if (container.ready) {
+            // 🛡️ Pagina non ancora controllata (es. ricarica forzata): il blocco raggiunge comunque il SW attivo.
+            container.ready.then(reg => reg.active && reg.active.postMessage({ type: 'LOCK_VAULT' })).catch(() => {});
         }
     }
 
@@ -653,12 +689,13 @@ export class PanzerVaultManager {
             return;
         }
 
+        const epoch = this._lockEpoch;
         let resolved = false;
         const timeoutId = setTimeout(() => {
             if (!resolved) {
                 resolved = true;
                 navigator.serviceWorker.removeEventListener('message', listener);
-                callback({ configured: false, unlocked: false });
+                callback({ configured: false, unlocked: false, timedOut: true });
             }
         }, 2000);
 
@@ -672,10 +709,14 @@ export class PanzerVaultManager {
                     if (typeof reportedMax === 'number' && Number.isFinite(reportedMax) && reportedMax >= this.MIN_IDLE_MS) {
                         this.syncMaxIdleFromVault(reportedMax);
                     }
-                    this._sessionDeadline = (e.data.unlocked && typeof e.data.remainingMs === 'number')
-                        ? Date.now() + e.data.remainingMs
+                    // 🛡️ Una risposta richiesta prima di un blocco non può più dichiarare il caveau aperto.
+                    const stale = epoch !== this._lockEpoch;
+                    const data = stale ? { ...e.data, unlocked: false, remainingMs: null } : e.data;
+                    this._sessionDeadline = (data.unlocked && typeof data.remainingMs === 'number')
+                        ? Date.now() + data.remainingMs
                         : 0;
-                    callback(e.data);
+                    if (data.unlocked) this._silentLock = false;
+                    callback(data);
                 }
             }
         };
@@ -787,6 +828,10 @@ export class PanzerVaultManager {
                         this._setPersistedLockFlag(false);
                         this._writeHiddenAt(null);
                         this._isUnlockPromptActive = false;
+                        this._silentLock = false;
+                        this._lastFullLockAt = 0;
+                        clearTimeout(this.inactivityTimer);
+                        this.inactivityTimer = null;
                         this._lastUnlockCompletedAt = Date.now();
                         this.resetInactivityTimer();
                     }
@@ -869,6 +914,10 @@ export class PanzerVaultManager {
                             this._lockedWhileHidden = false;
                             this._setPersistedLockFlag(false);
                             this._writeHiddenAt(null);
+                            this._silentLock = false;
+                            this._lastFullLockAt = 0;
+                            clearTimeout(this.inactivityTimer);
+                            this.inactivityTimer = null;
                             this._lastUnlockCompletedAt = Date.now();
                             this.resetInactivityTimer();
                         }
@@ -1051,6 +1100,10 @@ export class PanzerVaultManager {
                                     this._setPersistedLockFlag(false);
                                     this._writeHiddenAt(null);
                                     this._isUnlockPromptActive = false;
+                                    this._silentLock = false;
+                                    this._lastFullLockAt = 0;
+                                    clearTimeout(this.inactivityTimer);
+                                    this.inactivityTimer = null;
                                     this._lastUnlockCompletedAt = Date.now();
                                     this.resetInactivityTimer();
                                     return true;
@@ -1473,11 +1526,11 @@ export class PanzerSDK {
         
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
         this.vaultManager = new PanzerVaultManager(
-            () => {
+            (reason) => {
                 if (!this.vaultManager || !this.vaultManager._lockedWhileHidden) {
                     this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
                 }
-                this.onVaultLocked();
+                this.onVaultLocked(reason);
             },
             (mode, msg) => {
                 if (typeof this.onPromptPin === 'function') {
