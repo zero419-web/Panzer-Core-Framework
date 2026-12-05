@@ -3547,7 +3547,7 @@ self.addEventListener('fetch', (event) => {
 		    }));
         }
 		
-    });
+    }));
 });
 
 
