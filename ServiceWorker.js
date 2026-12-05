@@ -1558,29 +1558,6 @@ self.addEventListener('message', (event) => {
             return;
         }
 
-/**
- * 📡📊 Calcola il TTL massimo sicuro per la sessione del caveau e notifica al client
- * l'esito del controllo di stato (`VAULT_STATUS_RESULT`), includendo sblocco, configurazione
- * e tempo residuo prima della scadenza.
- * @returns {void} Invia l'esito di stato al mittente tramite `postMessage` e termina il ramo IPC.
- */
-const safeMaxIdleMs = (typeof SESSION_TTL_MS === 'number' && Number.isFinite(SESSION_TTL_MS) && SESSION_TTL_MS >= 60000)
-                ? SESSION_TTL_MS
-                : (10 * 60 * 1000);
-            try {
-                event.source?.postMessage({
-                    type: 'VAULT_STATUS_RESULT',
-                    unlocked: hasKey,
-                    configured: isConfigured,
-                    sessionTtlMs: safeMaxIdleMs,
-                    maxVaultIdleMs: safeMaxIdleMs,
-                    remainingMs: remainingMs
-                });
-            } catch (_) {}
-            return;
-        }
-
-
 // 🛡️ VALIDAZIONE PIN / PASSPHRASE NON BANALE (setup e nuovo PIN):
 const COMMON_WEAK_PATTERNS = [
     "password", "passphrase", "admin", "administrator", "root", "qwerty",
