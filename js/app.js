@@ -60,6 +60,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const MIN_VAULT_IDLE_MS = 60 * 1000;
     const FALLBACK_MAX_VAULT_IDLE_MS = 10 * 60 * 1000;
     const getDefined_LockIdleMs = 10 * 60 * 1000;
+    // 📱 Permanenza in background prima del blocco (min 1 s, max e default 60 s).
+    const getDefined_BackgroundLockMs = 60 * 1000;
     // 🧹 Inattività prima della chiusura/pulizia del visore (default 15 min, clamp 1-60 min).
     const getDefined_ViewerIdleMs = 15 * 60 * 1000;
     const VIEWER_IDLE_MS = Math.min(Math.max(Number(getDefined_ViewerIdleMs) || 15 * 60 * 1000, 60 * 1000), 60 * 60 * 1000);
@@ -285,11 +287,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const SESSION_ACTIVITY_CARD_ID = 'PA-session-activity-blocker';
     const VAULT_CLOSED_SUPPRESS_SESSION_KEY = 'pa_caveau_chiuso_suppress_tab_v1';
     const VAULT_CLOSED_SUPPRESS_7D_KEY = 'pa_caveau_chiuso_suppress_7d_v1';
-    const SESSION_ACTIVITY_TIMER_MS = Math.min(
-        Math.max(Number(getDefined_LockIdleMs) || 5 * 60 * 1000, 60 * 1000),
-        10 * 60 * 1000
-    );
-    let sessionActivityTimer = null;
+    const SESSION_STATUS_REFRESH_MS = 15 * 1000;
+    let sessionIdleWarned = false;
+    let sessionTtlWarned = false;
+    let sessionStatusAt = 0;
+    let sessionUnlocked = false;
 
     const getSdkInstance = () => (typeof sdk !== 'undefined' && sdk) ? sdk : null;
 
@@ -326,7 +328,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return false;
     };
 
-    const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+    const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         if (isVaultClosedSuppressed()) {
             logToTerminal('vault', '🔕 Avviso "Caveau Chiuso" silenziato da preferenza attiva (scheda/PWA o 7 giorni).');
             return;
@@ -402,21 +404,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
-    const showLockedVaultAlert = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+    const showLockedVaultAlert = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         showCaveauChiusoModal(detailText);
     };
 
-    const showVaultClosedNotice = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
+    const showVaultClosedNotice = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         showCaveauChiusoModal(detailText);
     };
 
-    const showSessionActivityPrompt = (secsLeft = Math.ceil(SESSION_ACTIVITY_TIMER_MS / 1000)) => {
+    const showSessionActivityPrompt = (secsLeft, reason = 'idle') => {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
+        const isTtl = reason === 'ttl';
+        const promptText = isTtl
+            ? `La chiave del caveau scade tra circa <strong>${secsLeft}s</strong> (TTL).<br><br>Il TTL non si rinnova con l'attività: alla scadenza dovrai sbloccare di nuovo il caveau.`
+            : `Il caveau si blocca per inattività tra circa <strong>${secsLeft}s</strong>.<br><br>Premi <strong>Continua</strong> per restare nella sessione.`;
+        const buttonText = isTtl ? 'Ho capito' : '▶ Continua';
         const rendered = renderCardBlockerViaSdk({
             Icons: '⏱️🛡️',
             blockerID: SESSION_ACTIVITY_CARD_ID,
             title: 'Verifica Attività di Sessione',
-            message: `Il timer di attività/sessione (indipendente dal TTL del Service Worker) è scaduto o in scadenza (~${secsLeft}s) mentre la scheda è in primo piano.<br><br>Conferma con <strong>Continua</strong> per registrare l'interazione e riallineare i timer rinnovabili senza toccare il TTL del Service Worker.`,
+            message: promptText,
             overlayBg: 'rgba(15, 23, 42, 0.82)',
             cardBg: '#1e293b',
             borderColor: '#334155',
@@ -424,7 +431,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             textColor: '#e2e8f0',
             buttons: [
                 {
-                    text: '▶ Continua',
+                    text: buttonText,
                     bg: '#2563eb',
                     color: '#ffffff',
                     closeOnClick: true,
@@ -436,7 +443,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         if (sandboxModal && sandboxModal.classList.contains('active')) {
                             armViewerTimer(true);
                         }
-                        armSessionActivityTimer(true);
+                        armSessionActivityTimer();
                         logToTerminal('vault', '▶✅ Interazione registrata: timer di attività/sessione e inattività riallineati.');
                     }
                 }
@@ -447,8 +454,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             renderUniversalNotice({
                 kind: 'viewer_expiry',
                 priority: 'warning',
-                detailText: `⏳ Timer di attività/sessione scaduto (~${secsLeft}s). Premi Continua per proseguire.`,
-                actionLabel: '▶ Continua',
+                detailText: isTtl
+                    ? `⏳ TTL del caveau in scadenza (~${secsLeft}s): poi servirà un nuovo sblocco.`
+                    : `⏳ Blocco per inattività tra ~${secsLeft}s. Premi Continua per proseguire.`,
+                actionLabel: buttonText,
                 actionStyle: 'warn',
                 placement: 'bottom',
                 suppressIfDuplicate: true,
@@ -457,34 +466,66 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.resetInactivityTimer === 'function') {
                         sdkInst.vaultManager.resetInactivityTimer();
                     }
-                    armSessionActivityTimer(true);
+                    armSessionActivityTimer();
                 }
             });
         }
     };
 
-    const armSessionActivityTimer = (forceReset = false) => {
-        if (forceReset) {
-            clearTimeout(sessionActivityTimer);
-            sessionActivityTimer = null;
-        }
-        if (sessionActivityTimer) return;
-        sessionActivityTimer = setTimeout(() => {
-            sessionActivityTimer = null;
-            if (document.visibilityState === 'visible') {
-                showSessionActivityPrompt(Math.ceil(SESSION_ACTIVITY_TIMER_MS / 1000));
-            }
-        }, SESSION_ACTIVITY_TIMER_MS);
+    // 🔁 Riabilita l'avviso di inattività (dopo conferma dell'utente).
+    const armSessionActivityTimer = () => {
+        sessionIdleWarned = false;
     };
 
-    ['pointerdown', 'keydown', 'scroll'].forEach((evtName) => {
-        window.addEventListener(evtName, () => {
-            if (!document.getElementById(SESSION_ACTIVITY_CARD_ID)) {
-                armSessionActivityTimer(true);
+    const dismissSessionActivityPrompt = () => {
+        const card = document.getElementById(SESSION_ACTIVITY_CARD_ID);
+        if (!card) return;
+        card.remove();
+        document.body.style.overflow = '';
+        document.documentElement.style.overflow = '';
+    };
+
+    const refreshSessionStatus = (vm) => {
+        sessionStatusAt = Date.now();
+        vm.checkStatus((status) => {
+            const unlocked = !!(status && status.unlocked);
+            if (sessionUnlocked && !unlocked) {
+                dismissSessionActivityPrompt();
+                showVaultClosedNotice();
             }
-        }, { passive: true });
-    });
-    armSessionActivityTimer(true);
+            sessionUnlocked = unlocked;
+        });
+    };
+
+    // ⏱️ Verifica attività: avvisa PRIMA della scadenza più vicina (inattività o TTL del caveau).
+    setInterval(() => {
+        const sdkInst = getSdkInstance();
+        const vm = sdkInst && sdkInst.vaultManager;
+        if (!vm || document.visibilityState !== 'visible') return;
+
+        const { idleMs, ttlMs } = vm.getRemainingTimes();
+        const ttlElapsed = sessionUnlocked && ttlMs === 0;
+        if (Date.now() - sessionStatusAt >= (ttlElapsed ? 2000 : SESSION_STATUS_REFRESH_MS)) {
+            refreshSessionStatus(vm);
+        }
+        if (!sessionUnlocked) return;
+
+        const leadMs = computeExpiryWarnLeadMs(vm.INACTIVITY_LIMIT_MS);
+        const ttlLeadMs = computeExpiryWarnLeadMs(vm.getMaxIdleMs());
+        if (idleMs > leadMs) sessionIdleWarned = false;
+        if (ttlMs === null || ttlMs > ttlLeadMs) sessionTtlWarned = false;
+
+        if (ttlMs !== null && ttlMs > 0 && ttlMs <= ttlLeadMs && ttlMs <= idleMs) {
+            if (!sessionTtlWarned) {
+                sessionTtlWarned = true;
+                dismissSessionActivityPrompt();
+                showSessionActivityPrompt(Math.ceil(ttlMs / 1000), 'ttl');
+            }
+        } else if (idleMs > 0 && idleMs <= leadMs && !sessionIdleWarned) {
+            sessionIdleWarned = true;
+            showSessionActivityPrompt(Math.ceil(idleMs / 1000), 'idle');
+        }
+    }, 1000);
 
     const showViewerExpiryWarning = (secsLeft) => {
         if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
@@ -503,7 +544,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.resetInactivityTimer === 'function') {
                     sdkInst.vaultManager.resetInactivityTimer();
                 }
-                armSessionActivityTimer(true);
+                armSessionActivityTimer();
                 logToTerminal('vault', '⏳✅ Timer visore e inattività riarmati su conferma operatore.');
             }
         });
@@ -562,7 +603,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     /**
      * 👁️🔐 Riallinea il Caveau alla riapertura della scheda in primo piano.
-     * Emette l'eventuale log di bonifica accodato durante la chiusura in background,
+     * Emette l\'eventuale log di bonifica accodato durante la chiusura in background,
      * chiude eventuali visori attivi e forza la richiesta PIN o Passkey anche se il TTL
      * nel Service Worker non è ancora scaduto.
      * @returns {boolean} True se era attiva una chiusura in background gestita al rientro.
@@ -2019,6 +2060,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         cacheNamePrefix: getDefined_CacheNamePrefix,
         checkTimeout: 6660,
         lockIdleMs: getDefined_LockIdleMs,
+        backgroundLockMs: getDefined_BackgroundLockMs,
         
         // 🔏 Hook per l'apertura del modale PIN gestito dall'App
         onPromptPin: (mode, msg) => {
@@ -2155,6 +2197,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             renderStorageTable();
         },
         onVaultLocked: (reason) => {
+            sessionUnlocked = false;
+            dismissSessionActivityPrompt();
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
             if (typeof closeSandbox === 'function') {

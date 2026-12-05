@@ -46,6 +46,7 @@
  * @property {Function} [onOffline] - 📴 Callback assenza rete
  * @property {Function} [onPromptPin] - 🔏 Callback richiesta PIN per sblocco o setup
  * @property {number} [lockIdleMs] - ⏱️ Inattività prima del blocco del caveau, in ms (default 10 min, clamp 1-10 min)
+ * @property {number} [backgroundLockMs] - ⏱️ Permanenza in background prima del blocco, in ms (default 60 s, clamp 1-60 s)
  * @property {Function} [onVaultLocked] - 🔒 Callback a caveau bloccato (manuale, inattività o scadenza chiave nel SW)
  */
  
@@ -166,8 +167,12 @@ export class PanzerVaultManager {
         /** @private @type {number} Limite di inattività (ms) */
         this.INACTIVITY_LIMIT_MS = this._clampIdleToVaultMax(this._requestedIdleMs);
 
-        // ⏱️ Blocco automatico dopo 1 minuto in background (scheda/PWA non in primo piano)
-        this.BACKGROUND_LOCK_MS = 60 * 1000;
+        // ⏱️ Blocco automatico in background (scheda/PWA non in primo piano): min 1 s, max e default 60 s.
+        const bgRaw = options.backgroundLockMs;
+        const bgMs = (typeof bgRaw === 'number' && Number.isFinite(bgRaw)) ? bgRaw : 60 * 1000;
+        this.BACKGROUND_LOCK_MS = Math.min(Math.max(bgMs, 1000), 60 * 1000);
+        /** @private @type {number} Scadenza assoluta della chiave nel SW (0 = ignota o caveau chiuso) */
+        this._sessionDeadline = 0;
         this._backgroundTimer = null;
         this.sdk = options.sdk || null;
         this._hiddenAt = null;
@@ -245,8 +250,28 @@ export class PanzerVaultManager {
         if (Number.isFinite(num) && num >= this.MIN_IDLE_MS) {
             this.MAX_IDLE_MS = num;
         }
+        const previous = this.INACTIVITY_LIMIT_MS;
         this.INACTIVITY_LIMIT_MS = this._clampIdleToVaultMax(this._requestedIdleMs);
+        // 🔁 Se il limite cambia, riallinea subito il timer già in corso.
+        if (this.inactivityTimer && previous !== this.INACTIVITY_LIMIT_MS) {
+            clearTimeout(this.inactivityTimer);
+            const left = Math.max(0, this._lastActivity + this.INACTIVITY_LIMIT_MS - Date.now());
+            this.inactivityTimer = setTimeout(() => this._lockForInactivity(), left);
+        }
         return this.INACTIVITY_LIMIT_MS;
+    }
+
+    /**
+     * ⏳ Tempo residuo prima del blocco per inattività e prima della scadenza TTL della chiave.
+     * @returns {{idleMs: number, ttlMs: number|null}} ttlMs è null se il TTL residuo non è noto.
+     */
+    getRemainingTimes() {
+        const now = Date.now();
+        const lastAct = Math.max(this._readStoredActivity() || 0, this._lastActivity);
+        return {
+            idleMs: Math.max(0, lastAct + this.INACTIVITY_LIMIT_MS - now),
+            ttlMs: this._sessionDeadline ? Math.max(0, this._sessionDeadline - now) : null
+        };
     }
 
     /** @private */
@@ -339,7 +364,7 @@ export class PanzerVaultManager {
         if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
             this._lockedWhileHidden = true;
             this._setPersistedLockFlag(true);
-            this._pendingReopenLog = '🔒🛡🧹️ SDK: Caveau chiuso in background (>=60s), visore disattivato e RAM bonificata.';
+            this._pendingReopenLog = `🔒🛡🧹️ SDK: Caveau chiuso in background (>=${this.BACKGROUND_LOCK_MS / 1000}s), visore disattivato e RAM bonificata.`;
             this._lockForBackground();
             this.handleVisibilityResume();
             return;
@@ -464,7 +489,7 @@ export class PanzerVaultManager {
             this._pendingReopenLog = '🔒🛡🧹️ SDK: Caveau chiuso in background, visore disattivato e RAM bonificata.';
         }
         if (typeof this.onLogMessage === 'function') {
-            this.onLogMessage('warn', '🔒🛡️ SDK: Caveau chiuso per permanenza in background (60s).');
+            this.onLogMessage('warn', `🔒🛡️ SDK: Caveau chiuso per permanenza in background (${this.BACKGROUND_LOCK_MS / 1000}s).`);
         }
 
         // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia.
@@ -647,6 +672,9 @@ export class PanzerVaultManager {
                     if (typeof reportedMax === 'number' && Number.isFinite(reportedMax) && reportedMax >= this.MIN_IDLE_MS) {
                         this.syncMaxIdleFromVault(reportedMax);
                     }
+                    this._sessionDeadline = (e.data.unlocked && typeof e.data.remainingMs === 'number')
+                        ? Date.now() + e.data.remainingMs
+                        : 0;
                     callback(e.data);
                 }
             }
@@ -1343,6 +1371,8 @@ export class PanzerSDK {
         this.checkTimeout = Math.max(options.checkTimeout || 7000, 7000);
         // ⏱️ Inattività prima del blocco del caveau (il clamp 1-10 min è applicato dal VaultManager)
         this.lockIdleMs = options.lockIdleMs;
+        // ⏱️ Blocco in background (clamp 1-60 s applicato dal VaultManager)
+        this.backgroundLockMs = options.backgroundLockMs;
         this.autoInit = options.autoInit !== undefined ? options.autoInit : true;
 
         // 🛑 Configurazione blocker Anti-Incognito sigillata
@@ -1454,7 +1484,7 @@ export class PanzerSDK {
                     this.onPromptPin(mode, msg);
                 }
             },
-            { lockIdleMs: this.lockIdleMs, sdk: this }
+            { lockIdleMs: this.lockIdleMs, backgroundLockMs: this.backgroundLockMs, sdk: this }
         );
 
     }
