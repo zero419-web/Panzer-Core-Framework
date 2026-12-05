@@ -1,5 +1,5 @@
 /**
- * ⚙️🪖🛡️ PanzerSDK - v2.3.9.0
+ * ⚙️🪖🛡️ PanzerSDK - v2.3.9.3
  * 
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -189,12 +189,19 @@ export class PanzerVaultManager {
         this._activeUnlockPromise = null;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
         this._pendingReopenLog = null;
+        // 📝 Flag per evitare emissione duplicata del log di chiusura/bonifica nella stessa transizione
+        this._emittedLockLogInCycle = false;
+        // ⏳ Metadati temporali non sensibili allineati con il Service Worker
+        this.sessionTtlMs = null;
+        this.remainingMs = null;
+        this._lastVaultStatusSyncedAt = 0;
 
         // 🗂️ Chiavi persistenti leggere (solo timestamp e flag di stato, mai chiavi o dati sensibili)
         this._storageKeys = {
             hiddenAt: 'panzer_hidden_at_v1',
             lockedState: 'panzer_vault_locked_v1',
-            lastActivity: 'panzer_last_activity_v1'
+            lastActivity: 'panzer_last_activity_v1',
+            lastAlive: 'panzer_last_alive_v1'
         };
 
         /** @private @type {number} Timestamp dell'ultima attività utente */
@@ -227,6 +234,13 @@ export class PanzerVaultManager {
     _writeStoredActivity(ts) {
         try {
             localStorage.setItem(this._storageKeys.lastActivity, String(ts));
+        } catch (_) {}
+    }
+
+    /** @private */
+    _writeAliveTimestamp(ts) {
+        try {
+            sessionStorage.setItem(this._storageKeys.lastAlive, String(ts));
         } catch (_) {}
     }
 
@@ -272,6 +286,15 @@ export class PanzerVaultManager {
         }
     }
 
+    /** @private */
+    _emitLockLogOnce(level, msg) {
+        if (this._emittedLockLogInCycle) return;
+        this._emittedLockLogInCycle = true;
+        if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+            this.sdk.onLogMessage(level, msg);
+        }
+    }
+
     /**
      * ⚙️👇 Centralizza il controllo al rientro in primo piano (desktop e mobile),
      * evitando esecuzioni duplicate quando più eventi scattano ravvicinati.
@@ -283,6 +306,7 @@ export class PanzerVaultManager {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
 
         const now = Date.now();
+        this._writeAliveTimestamp(now);
         if (typeof this._lastResumeHandledAt === 'number' && (now - this._lastResumeHandledAt < 250)) {
             return;
         }
@@ -303,20 +327,20 @@ export class PanzerVaultManager {
             this._lockedWhileHidden = true;
             this._setPersistedLockFlag(true);
             this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
-            this._lockForBackground();
-            this.handleVisibilityResume();
+            void this._lockForBackground();
+            void this.handleVisibilityResume();
             return;
         }
 
         if (this._wentHiddenInSession && (this._lockedWhileHidden || this._hasPersistedLockFlag())) {
             this._lockedWhileHidden = true;
-            this.handleVisibilityResume();
+            void this.handleVisibilityResume();
             return;
         }
 
         const lastAct = this._readStoredActivity() || this._lastActivity;
         if (now - lastAct >= this.INACTIVITY_LIMIT_MS) {
-            this._lockForInactivity();
+            void this._lockForInactivity();
         }
     }
 
@@ -331,6 +355,7 @@ export class PanzerVaultManager {
         try {
             sessionStorage.setItem('panzer_tab_session_v1', '1');
         } catch (_) {}
+        this._writeAliveTimestamp(Date.now());
 
         // 🔎 Se era stato impostato un blocco persistente prima di chiudere/ricaricare la scheda,
         // verifica subito all'avvio se il tempo in background (>60s) era già scaduto e blocca il SW.
@@ -339,18 +364,23 @@ export class PanzerVaultManager {
             this._lastHiddenAt = persistedHiddenAt;
             this._setPersistedLockFlag(true);
             this._writeHiddenAt(null);
-            queueMicrotask(() => this.lockSession());
+            queueMicrotask(() => void this.lockSession());
         }
 
         // 🖱️ Resetta il timer di inattività su interazioni dirette dell'utente
-        ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(evt => {
-            window.addEventListener(evt, () => this.resetInactivityTimer(), { passive: true });
+        this._boundActivityHandler = () => {
+            this._writeAliveTimestamp(Date.now());
+            this.resetInactivityTimer();
+        };
+        this._activityEvents = ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'];
+        this._activityEvents.forEach(evt => {
+            window.addEventListener(evt, this._boundActivityHandler, { passive: true });
         });
         this.resetInactivityTimer();
 
         // 👀 Gestisce uscita in background (timer 1 minuto + timestamp persistente per Chrome mobile)
         // e rientro in primo piano tramite visibilitychange, pageshow e focus
-        document.addEventListener('visibilitychange', () => {
+        this._boundVisibilityChange = () => {
             if (this._isChangingPin) return;
 
             if (document.visibilityState === 'hidden') {
@@ -359,35 +389,44 @@ export class PanzerVaultManager {
                 this._hiddenAt = now;
                 this._lastHiddenAt = now;
                 this._writeHiddenAt(now);
+                this._writeAliveTimestamp(now);
 
                 clearTimeout(this._backgroundTimer);
                 this._backgroundTimer = setTimeout(() => {
-                    this._lockForBackground();
+                    void this._lockForBackground();
                 }, this.BACKGROUND_LOCK_MS);
             } else if (document.visibilityState === 'visible') {
                 this._handleForegroundResume('visibilitychange');
             }
-        });
+        };
+        document.addEventListener('visibilitychange', this._boundVisibilityChange);
 
-        window.addEventListener('pageshow', (event) => {
+        this._boundPageShow = (event) => {
             if (event.persisted || document.visibilityState === 'visible') {
                 this._handleForegroundResume('pageshow');
             }
-        });
+        };
+        window.addEventListener('pageshow', this._boundPageShow);
 
-        window.addEventListener('focus', () => {
+        this._boundFocus = () => {
             this._handleForegroundResume('focus');
-        });
+        };
+        window.addEventListener('focus', this._boundFocus);
 
         // 📩 Ascolta gli eventi di blocco inviati dal Service Worker
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.addEventListener('message', (event) => {
+            this._boundSwMessage = (event) => {
                 if (!event.data) return;
                 if (event.data.type === 'VAULT_LOCKED') {
+                    this.remainingMs = 0;
                     this._setPersistedLockFlag(true);
                     if (this.onLockCallback) this.onLockCallback();
+                    if (this.sdk && typeof this.sdk._showClosedVaultNotice === 'function' && document.visibilityState === 'visible') {
+                        this.sdk._showClosedVaultNotice();
+                    }
                 }
-            });
+            };
+            navigator.serviceWorker.addEventListener('message', this._boundSwMessage);
         }
     }
 
@@ -401,7 +440,7 @@ export class PanzerVaultManager {
         this._lastActivity = now;
         this._writeStoredActivity(now);
         clearTimeout(this.inactivityTimer);
-        this.inactivityTimer = setTimeout(() => this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
+        this.inactivityTimer = setTimeout(() => void this._lockForInactivity(), this.INACTIVITY_LIMIT_MS);
     }
 
     /**
@@ -421,13 +460,14 @@ export class PanzerVaultManager {
 
         // 📝 Accoda il log per la riapertura e marca la sessione se è stata chiusa a scheda nascosta.
         this._lockedWhileHidden = true;
+        this._emittedLockLogInCycle = false;
         this._setPersistedLockFlag(true);
         if (!this._pendingReopenLog) {
             this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
         }
 
         // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia.
-        this.lockSession();
+        await this.lockSession();
         if (this.sdk && typeof this.sdk.onVaultLocked === 'function') {
             this.sdk.onVaultLocked('background_timeout');
         }
@@ -459,6 +499,7 @@ export class PanzerVaultManager {
 
             if (status && status.unlocked) {
                 this._lockedWhileHidden = false;
+                this._emittedLockLogInCycle = false;
                 this._setPersistedLockFlag(false);
                 this._writeHiddenAt(null);
                 this.resetInactivityTimer();
@@ -481,9 +522,9 @@ export class PanzerVaultManager {
     /**
      * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
      * o su riapertura con stato di blocco persistente (>60s in background).
-     * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
+     * @returns {Promise<boolean>} True se era stata chiusa mentre era nascosta o bloccata.
      */
-    handleVisibilityResume() {
+    async handleVisibilityResume() {
         const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag();
         if (!wasLocked) {
             return false;
@@ -495,17 +536,16 @@ export class PanzerVaultManager {
         // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
         // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
         if (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt) {
+            this._emittedLockLogInCycle = false;
             this._setPersistedLockFlag(false);
             this.resetInactivityTimer();
             return false;
         }
 
         // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
-        this.lockSession();
+        await this.lockSession();
 
-        if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
-            this.sdk.onLogMessage('warn', logMsg);
-        }
+        this._emitLockLogOnce('warn', logMsg);
         void this._promptUnlockIfLocked('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
         return true;
     }
@@ -514,9 +554,10 @@ export class PanzerVaultManager {
      * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
      * @private
      */
-    _lockForInactivity() {
+    async _lockForInactivity() {
+        this._emittedLockLogInCycle = false;
         this._setPersistedLockFlag(true);
-        this.lockSession();
+        await this.lockSession();
 
         // 👁️ Se la scheda non è visibile, accoda il blocco per il rientro evitando doppi prompt
         if (document.visibilityState && document.visibilityState !== 'visible') {
@@ -539,19 +580,77 @@ export class PanzerVaultManager {
      * 🔒 Invia il comando di blocco al Service Worker per rimuovere la Master Key dalla RAM.
      * @private
      */
-    lockSession() {
-        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-            navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
+    async lockSession() {
+        if (!('serviceWorker' in navigator)) return;
+        let controller = navigator.serviceWorker.controller;
+        if (!controller) {
+            try {
+                const reg = await navigator.serviceWorker.ready;
+                controller = reg?.active || navigator.serviceWorker.controller || null;
+            } catch (_) {}
         }
+        this.remainingMs = 0;
+        if (controller) {
+            try {
+                controller.postMessage({ type: 'LOCK_VAULT' });
+            } catch (_) {}
+        }
+    }
+
+    /**
+     * ⏱️ Riallinea il tetto temporale locale con `sessionTtlMs` e `remainingMs` restituiti dal Service Worker,
+     * senza esporre chiavi o dati sensibili.
+     * @param {Object} statusPayload
+     * @returns {{configured: boolean, unlocked: boolean, sessionTtlMs: number|null, remainingMs: number|null}}
+     * @private
+     */
+    _applySwStatusTiming(statusPayload = {}) {
+        const rawTtl = Number(statusPayload.sessionTtlMs);
+        const rawRem = Number(statusPayload.remainingMs);
+        const sessionTtlMs = Number.isFinite(rawTtl) && rawTtl > 0 ? Math.floor(rawTtl) : null;
+        const remainingMs = Number.isFinite(rawRem) && rawRem >= 0 ? Math.floor(rawRem) : null;
+
+        this.sessionTtlMs = sessionTtlMs;
+        this.remainingMs = remainingMs;
+        this._lastVaultStatusSyncedAt = Date.now();
+
+        if (sessionTtlMs !== null) {
+            const MIN_IDLE_MS = 1 * 60 * 1000;
+            const MAX_IDLE_MS = 10 * 60 * 1000;
+            const effectiveLimit = remainingMs !== null
+                ? Math.min(sessionTtlMs, remainingMs)
+                : sessionTtlMs;
+            if (effectiveLimit > 0) {
+                this.INACTIVITY_LIMIT_MS = Math.min(Math.max(effectiveLimit, MIN_IDLE_MS), MAX_IDLE_MS);
+            }
+        }
+
+        return {
+            configured: Boolean(statusPayload.configured),
+            unlocked: Boolean(statusPayload.unlocked),
+            sessionTtlMs,
+            remainingMs
+        };
     }
 
     /**
      * 🔎 Verifica lo stato di configurazione e sblocco del caveau presso il Service Worker.
      * Attende attivamente che il controller sia attivo (fondamentale al 1° avvio).
-     * @param {Function} callback - 📞 Callback di risposta che riceve lo stato ({ configured: boolean, unlocked: boolean }).
+     * @param {Function} callback - 📞 Callback di risposta che riceve lo stato ({ configured, unlocked, sessionTtlMs, remainingMs }).
      */
     async checkStatus(callback) {
-        if (!('serviceWorker' in navigator)) return;
+        const safeCallback = typeof callback === 'function' ? callback : () => {};
+        const fallbackStatus = {
+            configured: false,
+            unlocked: false,
+            sessionTtlMs: this.sessionTtlMs,
+            remainingMs: this.remainingMs
+        };
+
+        if (!('serviceWorker' in navigator)) {
+            safeCallback(fallbackStatus);
+            return;
+        }
 
         await navigator.serviceWorker.ready;
 
@@ -567,7 +666,7 @@ export class PanzerVaultManager {
         }
 
         if (!navigator.serviceWorker.controller) {
-            callback({ configured: false, unlocked: false });
+            safeCallback(fallbackStatus);
             return;
         }
 
@@ -576,17 +675,25 @@ export class PanzerVaultManager {
             if (!resolved) {
                 resolved = true;
                 navigator.serviceWorker.removeEventListener('message', listener);
-                callback({ configured: false, unlocked: false });
+                safeCallback(fallbackStatus);
             }
         }, 2000);
 
         const listener = (e) => {
+            if (e.origin && e.origin !== window.location.origin) return;
             if (e.data && e.data.type === 'VAULT_STATUS_RESULT') {
                 if (!resolved) {
                     resolved = true;
                     clearTimeout(timeoutId);
                     navigator.serviceWorker.removeEventListener('message', listener);
-                    callback(e.data);
+                    const normalized = this._applySwStatusTiming(e.data);
+                    safeCallback({
+                        ...e.data,
+                        configured: normalized.configured,
+                        unlocked: normalized.unlocked,
+                        sessionTtlMs: normalized.sessionTtlMs,
+                        remainingMs: normalized.remainingMs
+                    });
                 }
             }
         };
@@ -596,12 +703,30 @@ export class PanzerVaultManager {
     }
 
     /**
+     * 📊 Restituisce una Promise con lo stato del caveau allineato al Service Worker (`sessionTtlMs` e `remainingMs`).
+     * @returns {Promise<{configured: boolean, unlocked: boolean, sessionTtlMs: number|null, remainingMs: number|null}>}
+     */
+    getVaultStatus() {
+        return new Promise((resolve) => {
+            this.checkStatus((res) => {
+                resolve({
+                    configured: Boolean(res && res.configured),
+                    unlocked: Boolean(res && res.unlocked),
+                    sessionTtlMs: res && typeof res.sessionTtlMs === 'number' ? res.sessionTtlMs : this.sessionTtlMs,
+                    remainingMs: res && typeof res.remainingMs === 'number' ? res.remainingMs : this.remainingMs
+                });
+            });
+        });
+    }
+
+    /**
      * 🛡️ @private Metodo centralizzato di Sanity Check e bonifica IndexedDB/Cache.
      * @returns {Promise<boolean>} - True se la stiva è integra, false se è stata pialata.
      */
     async _verifyVaultIntegrity() {
         const dbExists = await new Promise((res) => {
             const req = indexedDB.open("PWA_Vault", 1);
+            req.onblocked = () => res(false);
             req.onsuccess = () => {
                 const db = req.result;
                 let hasStore = db.objectStoreNames.contains("keys");
@@ -695,10 +820,15 @@ export class PanzerVaultManager {
                     navigator.serviceWorker.removeEventListener('message', listener);
                     if (e.data.success) {
                         this._lockedWhileHidden = false;
+                        this._emittedLockLogInCycle = false;
                         this._setPersistedLockFlag(false);
                         this._writeHiddenAt(null);
                         this._isUnlockPromptActive = false;
                         this._lastUnlockCompletedAt = Date.now();
+                        if (this.sdk && typeof this.sdk._setClosedVaultNoticeMuted === 'function') {
+                            this.sdk._setClosedVaultNoticeMuted(false);
+                            this.sdk._dismissClosedVaultNotice();
+                        }
                         this.resetInactivityTimer();
                     }
                     safeCallback(e.data);
@@ -777,6 +907,7 @@ export class PanzerVaultManager {
                         navigator.serviceWorker.removeEventListener('message', listener);
                         if (e.data.success) {
                             this._lockedWhileHidden = false;
+                            this._emittedLockLogInCycle = false;
                             this._setPersistedLockFlag(false);
                             this._writeHiddenAt(null);
                             this._lastUnlockCompletedAt = Date.now();
@@ -958,6 +1089,7 @@ export class PanzerVaultManager {
 
                                 if (swRes.success) {
                                     this._lockedWhileHidden = false;
+                                    this._emittedLockLogInCycle = false;
                                     this._setPersistedLockFlag(false);
                                     this._writeHiddenAt(null);
                                     this._isUnlockPromptActive = false;
@@ -1001,9 +1133,11 @@ export class PanzerVaultManager {
      */
     async registerPrfCredential(pinString, options = {}) {
         let pinBytes = null;
+        let pinBuffer = null;
         let prfSalt = null;
         let challenge = null;
         let userId = null;
+        let getChallenge = null;
         let credIdCopy = null;
         let saltCopy = null;
         let prfCopy = null;
@@ -1026,7 +1160,7 @@ export class PanzerVaultManager {
             this._isChangingPin = true;
             const enc = new TextEncoder();
             pinBytes = enc.encode(pinString);
-            const pinBuffer = pinBytes.buffer.slice(0);
+            pinBuffer = pinBytes.buffer.slice(0);
             pinBytes.fill(0);
 
             prfSalt = crypto.getRandomValues(new Uint8Array(32));
@@ -1083,7 +1217,6 @@ export class PanzerVaultManager {
 
             let credential = null;
             let createdWithoutPrfExtension = false;
-            let getChallenge = null;
 
             const attempts = [
                 { mode: 'platform', prf: true, label: 'Passkey interna + PRF' },
@@ -1163,7 +1296,7 @@ export class PanzerVaultManager {
             if (!(firstPrf instanceof ArrayBuffer) || firstPrf.byteLength === 0) {
                 return {
                     success: false,
-                    error: 'Credenziale creata, ma l\'authenticator non ha restituito il risultato PRF.'
+                    error: 'Credenziale creata, ma l'authenticator non ha restituito il risultato PRF.'
                 };
             }
 
@@ -1205,6 +1338,7 @@ export class PanzerVaultManager {
             credIdCopy = null;
             saltCopy = null;
             prfCopy = null;
+            pinBuffer = null;
 
             return result;
         } catch (err) {
@@ -1220,10 +1354,11 @@ export class PanzerVaultManager {
         } finally {
             this._isChangingPin = false;
             try { if (pinBytes) pinBytes.fill(0); } catch (_) {}
+            try { if (pinBuffer instanceof ArrayBuffer) new Uint8Array(pinBuffer).fill(0); } catch (_) {}
             try { if (prfSalt) prfSalt.fill(0); } catch (_) {}
             try { if (challenge) challenge.fill(0); } catch (_) {}
             try { if (userId) userId.fill(0); } catch (_) {}
-            try { if (typeof getChallenge !== 'undefined' && getChallenge) getChallenge.fill(0); } catch (_) {}
+            try { if (getChallenge) getChallenge.fill(0); } catch (_) {}
             try { if (credIdCopy instanceof ArrayBuffer) new Uint8Array(credIdCopy).fill(0); } catch (_) {}
             try { if (saltCopy instanceof ArrayBuffer) new Uint8Array(saltCopy).fill(0); } catch (_) {}
             try { if (prfCopy instanceof ArrayBuffer) new Uint8Array(prfCopy).fill(0); } catch (_) {}
@@ -1237,10 +1372,37 @@ export class PanzerVaultManager {
         clearTimeout(this._backgroundTimer);
         this._backgroundTimer = null;
         this._hiddenAt = null;
+        this._activeUnlockPromise = null;
+        this._isUnlockPromptActive = false;
 
         if (this.inactivityTimer) {
             clearTimeout(this.inactivityTimer);
             this.inactivityTimer = null;
+        }
+
+        if (Array.isArray(this._activityEvents) && this._boundActivityHandler) {
+            this._activityEvents.forEach(evt => {
+                window.removeEventListener(evt, this._boundActivityHandler);
+            });
+            this._activityEvents = null;
+            this._boundActivityHandler = null;
+        }
+
+        if (this._boundVisibilityChange) {
+            document.removeEventListener('visibilitychange', this._boundVisibilityChange);
+            this._boundVisibilityChange = null;
+        }
+        if (this._boundPageShow) {
+            window.removeEventListener('pageshow', this._boundPageShow);
+            this._boundPageShow = null;
+        }
+        if (this._boundFocus) {
+            window.removeEventListener('focus', this._boundFocus);
+            this._boundFocus = null;
+        }
+        if ('serviceWorker' in navigator && this._boundSwMessage) {
+            navigator.serviceWorker.removeEventListener('message', this._boundSwMessage);
+            this._boundSwMessage = null;
         }
     }
 }
@@ -1257,12 +1419,14 @@ export class PanzerSDK {
         this._isSyncing = false;
         this.lastUiUpdate = 0;
         this._watchdogInterval = null;
+        this._incognitoBlockerTimer = null;
 
         // 🔗 Riferimenti vincolati (bound) per una corretta rimozione in destroy()
         this._boundOnline = null;
         this._boundOffline = null;
         this._boundMessage = null;
         this._boundBeforeInstallPrompt = null;
+        this._boundWatchdogVisibility = null;
 
         this.swPath = options.swPath || './ServiceWorker.js';
         this.scope = options.scope || '/';
@@ -1361,6 +1525,31 @@ export class PanzerSDK {
         this.onOffline = options.onOffline || (() => {});
         this.onVaultLocked = options.onVaultLocked || (() => {});
 
+        // 🔕 Chiave di sessione scheda per silenziare l'avviso di caveau chiuso fino al prossimo sblocco
+        this._closedVaultSilenceKey = 'panzer_closed_vault_notice_muted_v1';
+        this._closedVaultNoticeId = 'panzer-closed-vault-notice';
+        this.sessionTtlMs = null;
+        this.remainingMs = null;
+
+        this.closedVaultNotice = Object.freeze(this._buildBlockerConfig(options.closedVaultNotice, {
+            Icons: '🔒🗄️',
+            ID: this._closedVaultNoticeId,
+            title: "Caveau Chiuso",
+            message: "Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.",
+            buttonText: "🔓 Sblocca ora",
+            buttonAction: () => {
+                this._dismissClosedVaultNotice();
+                void this.unlockVaultWithFallback();
+            },
+            overlayBg: "rgba(15, 23, 42, 0.86)",
+            cardBg: "#1e293b",
+            borderColor: "#334155",
+            titleColor: "#fbbf24",
+            textColor: "#cbd5e1",
+            buttonBg: "#2563eb",
+            buttonTextCol: "#ffffff"
+        }));
+
         if (this.autoInit) {
             this.init();
         }
@@ -1382,8 +1571,12 @@ export class PanzerSDK {
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
         this.vaultManager = new PanzerVaultManager(
             () => {
-                if (!this.vaultManager || !this.vaultManager._lockedWhileHidden) {
+                if (!this.vaultManager || (!this.vaultManager._lockedWhileHidden && !this.vaultManager._emittedLockLogInCycle)) {
+                    if (this.vaultManager) this.vaultManager._emittedLockLogInCycle = true;
                     this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
+                }
+                if (document.visibilityState === 'visible') {
+                    this._showClosedVaultNotice();
                 }
                 this.onVaultLocked();
             },
@@ -1409,6 +1602,11 @@ export class PanzerSDK {
             clearInterval(this._watchdogInterval);
             this._watchdogInterval = null;
         }
+        if (this._incognitoBlockerTimer) {
+            clearTimeout(this._incognitoBlockerTimer);
+            this._incognitoBlockerTimer = null;
+        }
+        this.lastUiUpdate = 0;
 
         if (this.vaultManager && typeof this.vaultManager.destroy === 'function') {
             this.vaultManager.destroy();
@@ -1423,6 +1621,10 @@ export class PanzerSDK {
             window.removeEventListener('offline', this._boundOffline);
             this._boundOffline = null;
         }
+        if (this._boundWatchdogVisibility) {
+            document.removeEventListener('visibilitychange', this._boundWatchdogVisibility);
+            this._boundWatchdogVisibility = null;
+        }
 
         if ('serviceWorker' in navigator && this._boundMessage) {
             navigator.serviceWorker.removeEventListener('message', this._boundMessage);
@@ -1434,7 +1636,12 @@ export class PanzerSDK {
             this._boundBeforeInstallPrompt = null;
         }
 
-        [this.incognitoBlocker.ID, this.cacheWipeBlocker.ID, this.purgeSuccessBlocker.ID].forEach(id => {
+        [
+            this.incognitoBlocker.ID,
+            this.cacheWipeBlocker.ID,
+            this.purgeSuccessBlocker.ID,
+            this.closedVaultNotice.ID
+        ].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.remove();
         });
@@ -1635,12 +1842,13 @@ export class PanzerSDK {
 
                 const db = await new Promise((res) => {
                     const req = indexedDB.open("PWA_Vault", 1);
+                    req.onblocked = () => res(null);
                     req.onsuccess = () => res(req.result);
                     req.onerror = () => res(null);
                 });
 
                 if (!db) {
-                    if (everSynced) throw new Error("Database IndexedDB distrutto.");
+                    if (everSynced || this._isVaultArmed) throw new Error("Database IndexedDB distrutto o non accessibile.");
                     return;
                 }
                 
@@ -1699,6 +1907,9 @@ export class PanzerSDK {
                     this.onLogMessage('error', `🚨🐺 SDK: Cancellazione stiva confermata -> [${e.message}]`);
                     
                     sessionStorage.removeItem('panzer_active_session');
+                    localStorage.removeItem('panzer_has_ever_synced');
+                    localStorage.removeItem('panzer_vault_synced');
+                    this._isVaultArmed = false;
                     this._sessionSynced = false;
                     this._isSyncing = false;
                     this._watchdogFailures = 0;
@@ -1708,6 +1919,7 @@ export class PanzerSDK {
                             const req = indexedDB.deleteDatabase("PWA_Vault");
                             req.onsuccess = () => res();
                             req.onerror = () => res();
+                            req.onblocked = () => res();
                         });
                     } catch (err) {}
                     
@@ -1719,13 +1931,13 @@ export class PanzerSDK {
         // Avvio intervallo a 5 secondi
         this._watchdogInterval = setInterval(() => runWatchdogCheck(false), 5000);
 
-        document.addEventListener('visibilitychange', () => {
+        this._boundWatchdogVisibility = () => {
             if (document.visibilityState === 'visible') {
                 this.onLogMessage('info', '👁️ SDK: PWA attiva. Verifica stiva...');
                 runWatchdogCheck(false);
-            // runWatchdogCheck(true);
             }
-        });
+        };
+        document.addEventListener('visibilitychange', this._boundWatchdogVisibility);
     }
 
     /**
@@ -1937,6 +2149,7 @@ export class PanzerSDK {
                 const req = indexedDB.deleteDatabase("PWA_Vault");
                 req.onsuccess = () => res();
                 req.onerror = () => res();
+                req.onblocked = () => res();
             });
 
             // 🧹 Avvisa il Service Worker di azzerare la Master Key in RAM (sfrutta il comando esistente)
@@ -2035,6 +2248,264 @@ export class PanzerSDK {
         } else {
             this.onLogMessage('info', "🛡️ SDK: Utente No Incognito Mode ! 🕵️✅");
         }
+    }
+
+    /**
+     * 🔎 Espone la verifica di stato del caveau allineata con il Service Worker (`sessionTtlMs` e `remainingMs`).
+     * @param {Function} [callback]
+     * @returns {Promise<{configured: boolean, unlocked: boolean, sessionTtlMs: number|null, remainingMs: number|null}>}
+     */
+    async checkStatus(callback) {
+        const safeCallback = typeof callback === 'function' ? callback : () => {};
+        if (!this.vaultManager || typeof this.vaultManager.checkStatus !== 'function') {
+            const fallback = {
+                configured: false,
+                unlocked: false,
+                sessionTtlMs: this.sessionTtlMs,
+                remainingMs: this.remainingMs
+            };
+            safeCallback(fallback);
+            return fallback;
+        }
+
+        return await new Promise((resolve) => {
+            this.vaultManager.checkStatus((res) => {
+                const enriched = {
+                    ...(res || {}),
+                    configured: Boolean(res && res.configured),
+                    unlocked: Boolean(res && res.unlocked),
+                    sessionTtlMs: res && typeof res.sessionTtlMs === 'number'
+                        ? res.sessionTtlMs
+                        : (this.vaultManager ? this.vaultManager.sessionTtlMs : this.sessionTtlMs),
+                    remainingMs: res && typeof res.remainingMs === 'number'
+                        ? res.remainingMs
+                        : (this.vaultManager ? this.vaultManager.remainingMs : this.remainingMs)
+                };
+                this.sessionTtlMs = enriched.sessionTtlMs;
+                this.remainingMs = enriched.remainingMs;
+                safeCallback(enriched);
+                resolve(enriched);
+            });
+        });
+    }
+
+    /**
+     * 📊 Restituisce lo stato corrente del caveau includendo `sessionTtlMs` e `remainingMs`.
+     * @returns {Promise<{configured: boolean, unlocked: boolean, sessionTtlMs: number|null, remainingMs: number|null}>}
+     */
+    async getVaultStatus() {
+        const status = await this.checkStatus();
+        return {
+            configured: Boolean(status.configured),
+            unlocked: Boolean(status.unlocked),
+            sessionTtlMs: status.sessionTtlMs ?? null,
+            remainingMs: status.remainingMs ?? null
+        };
+    }
+
+    /**
+     * 🔓 Delega lo sblocco del caveau con fallback al PIN e riattiva l'avviso al successo.
+     * @param {Function|null} [onPinFallback=null]
+     * @returns {Promise<boolean>}
+     */
+    async unlockVaultWithFallback(onPinFallback = null) {
+        if (!this.vaultManager || typeof this.vaultManager.unlockVaultWithFallback !== 'function') {
+            return false;
+        }
+        const unlocked = await this.vaultManager.unlockVaultWithFallback(onPinFallback);
+        if (unlocked) {
+            this._setClosedVaultNoticeMuted(false);
+            this._dismissClosedVaultNotice();
+        }
+        return unlocked;
+    }
+
+    /** @private */
+    _isClosedVaultNoticeMuted() {
+        try {
+            return sessionStorage.getItem(this._closedVaultSilenceKey) === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /** @private */
+    _setClosedVaultNoticeMuted(muted) {
+        try {
+            if (muted) {
+                sessionStorage.setItem(this._closedVaultSilenceKey, '1');
+            } else {
+                sessionStorage.removeItem(this._closedVaultSilenceKey);
+            }
+        } catch (_) {}
+    }
+
+    /** @private */
+    _dismissClosedVaultNotice() {
+        const existing = document.getElementById(this.closedVaultNotice.ID);
+        if (existing) existing.remove();
+        document.body.style.overflow = '';
+        if (document.documentElement) document.documentElement.style.overflow = '';
+    }
+
+    /**
+     * 🔒 Mostra l'avviso non distruttivo di caveau chiuso con "Sblocca ora",
+     * "Continua a leggere" (mantenendo il documento aperto nel visore) e checkbox
+     * salvata in `sessionStorage` per silenziare l'avviso nella sessione corrente della scheda.
+     * @private
+     */
+    _showClosedVaultNotice() {
+        if (this._isClosedVaultNoticeMuted()) return;
+        const cfg = this.closedVaultNotice;
+        if (!cfg || !cfg.ID || document.getElementById(cfg.ID)) return;
+
+        const overlay = document.createElement('div');
+        overlay.id = cfg.ID;
+        overlay.style.cssText = `
+            position: fixed !important;
+            inset: 0 !important;
+            z-index: 2147483646 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            background: ${cfg.overlayBg} !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            padding: 16px !important;
+            box-sizing: border-box !important;
+        `;
+
+        const card = document.createElement('div');
+        card.style.cssText = `
+            width: 100% !important;
+            max-width: 480px !important;
+            background: ${cfg.cardBg} !important;
+            border: 1px solid ${cfg.borderColor} !important;
+            border-radius: 12px !important;
+            padding: 24px !important;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.9) !important;
+            text-align: center !important;
+            box-sizing: border-box !important;
+        `;
+
+        const iconDiv = document.createElement('div');
+        iconDiv.style.cssText = 'font-size: 40px; margin-bottom: 10px;';
+        iconDiv.textContent = cfg.Icons || '🔒🗄️';
+        card.appendChild(iconDiv);
+
+        const titleEl = document.createElement('h2');
+        titleEl.style.cssText = `color: ${cfg.titleColor}; margin-bottom: 12px; font-size: 20px;`;
+        titleEl.textContent = cfg.title || 'Caveau Chiuso';
+        card.appendChild(titleEl);
+
+        const msgEl = document.createElement('p');
+        msgEl.style.cssText = `color: ${cfg.textColor}; font-size: 14px; line-height: 1.5; margin-bottom: 18px;`;
+
+        const rawMsg = typeof cfg.message === 'string' ? cfg.message : '';
+        const allowedTags = new Set(['STRONG', 'B', 'EM', 'I', 'BR']);
+        const template = document.createElement('template');
+        template.innerHTML = rawMsg;
+
+        const appendSanitizedNodes = (sourceParent, targetParent) => {
+            Array.from(sourceParent.childNodes).forEach(node => {
+                if (node.nodeType === Node.TEXT_NODE) {
+                    targetParent.appendChild(document.createTextNode(node.textContent || ''));
+                } else if (node.nodeType === Node.ELEMENT_NODE) {
+                    const tagName = node.tagName.toUpperCase();
+                    if (allowedTags.has(tagName)) {
+                        const cleanEl = document.createElement(tagName.toLowerCase());
+                        if (tagName !== 'BR') {
+                            appendSanitizedNodes(node, cleanEl);
+                        }
+                        targetParent.appendChild(cleanEl);
+                    } else {
+                        targetParent.appendChild(document.createTextNode(node.textContent || ''));
+                    }
+                }
+            });
+        };
+
+        appendSanitizedNodes(template.content, msgEl);
+        card.appendChild(msgEl);
+
+        const muteLabel = document.createElement('label');
+        muteLabel.style.cssText = `
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 8px !important;
+            color: ${cfg.textColor};
+            font-size: 13px;
+            margin-bottom: 18px;
+            cursor: pointer;
+            user-select: none;
+        `;
+
+        const muteCheckbox = document.createElement('input');
+        muteCheckbox.type = 'checkbox';
+        muteCheckbox.checked = this._isClosedVaultNoticeMuted();
+        muteCheckbox.onchange = () => {
+            this._setClosedVaultNoticeMuted(muteCheckbox.checked);
+        };
+
+        const muteText = document.createElement('span');
+        muteText.textContent = "Non mostrare più in questa scheda fino al prossimo sblocco";
+
+        muteLabel.appendChild(muteCheckbox);
+        muteLabel.appendChild(muteText);
+        card.appendChild(muteLabel);
+
+        const actionsRow = document.createElement('div');
+        actionsRow.style.cssText = 'display: flex; gap: 10px; flex-wrap: wrap;';
+
+        const unlockBtn = document.createElement('button');
+        unlockBtn.type = 'button';
+        unlockBtn.textContent = cfg.buttonText || '🔓 Sblocca ora';
+        unlockBtn.style.cssText = `
+            flex: 1 1 180px;
+            background: ${cfg.buttonBg} !important;
+            color: ${cfg.buttonTextCol} !important;
+            border: none !important;
+            padding: 12px 16px !important;
+            border-radius: 6px !important;
+            font-weight: 600 !important;
+            font-size: 14px !important;
+            cursor: pointer !important;
+        `;
+        unlockBtn.onclick = () => {
+            this._setClosedVaultNoticeMuted(muteCheckbox.checked);
+            if (typeof cfg.buttonAction === 'function') {
+                cfg.buttonAction();
+            } else {
+                this._dismissClosedVaultNotice();
+                void this.unlockVaultWithFallback();
+            }
+        };
+
+        const continueReadBtn = document.createElement('button');
+        continueReadBtn.type = 'button';
+        continueReadBtn.textContent = '📖 Continua a leggere';
+        continueReadBtn.style.cssText = `
+            flex: 1 1 180px;
+            background: transparent !important;
+            color: ${cfg.textColor} !important;
+            border: 1px solid ${cfg.borderColor} !important;
+            padding: 12px 16px !important;
+            border-radius: 6px !important;
+            font-weight: 600 !important;
+            font-size: 14px !important;
+            cursor: pointer !important;
+        `;
+        continueReadBtn.onclick = () => {
+            this._setClosedVaultNoticeMuted(muteCheckbox.checked);
+            this._dismissClosedVaultNotice();
+        };
+
+        actionsRow.appendChild(unlockBtn);
+        actionsRow.appendChild(continueReadBtn);
+        card.appendChild(actionsRow);
+        overlay.appendChild(card);
+        (document.documentElement || document.body).appendChild(overlay);
     }
 
     /**

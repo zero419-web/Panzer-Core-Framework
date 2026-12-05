@@ -1,14 +1,14 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.4.2
+ * v2.4.5.0
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
  *
  * * 📜 License: EUPL-1.2
  */
-import { PanzerSDK } from './SDK.js';
+import { PanzerSDK } from './SDK_2_3.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
@@ -94,7 +94,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeSandboxNonce = null;
     
     let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
+    let viewerExpiryWarnTimer = null; // ⏳ Timer preavviso scadenza sessione visore
+    let viewerSessionDeadline = 0;    // 🕒 Scadenza stimata sessione visore (ms)
+    let viewerSessionDurationMs = VIEWER_IDLE_MS; // ⏳ Durata corrente della sessione visore
     let pendingOpen = null;       // 🔁 Documento da riaprire dopo lo sblocco (PIN pigro su 403)
+    let pendingViewerExpiryResume = null; // 🔁 Documento da riaprire se scade durante attesa sblocco
+
+    const VIEWER_WARN_NOTICE_ID = 'PA-viewer-expiry-warning';
+    const VIEWER_WARN_MIN_MS = 30 * 1000; // ⏱️ Soglia minima preavviso: 30 secondi
     
     const logToTerminal = (level, text) => {
         const timeString = new Date().toLocaleTimeString('it-IT', { hour12: false });
@@ -125,16 +132,139 @@ document.addEventListener('DOMContentLoaded', async () => {
             sessionStorage.removeItem('panzer_active_session');
         } catch (_) {}
     };
+
+    const dismissViewerExpiryWarning = () => {
+        clearTimeout(viewerExpiryWarnTimer);
+        viewerExpiryWarnTimer = null;
+        const existing = document.getElementById(VIEWER_WARN_NOTICE_ID);
+        if (existing) existing.remove();
+    };
+
+    const computeEffectiveViewerSessionMs = () => {
+        const candidates = [VIEWER_IDLE_MS];
+        const sdkRem = (sdk && typeof sdk.remainingMs === 'number' && sdk.remainingMs > 0)
+            ? sdk.remainingMs
+            : ((sdk && sdk.vaultManager && typeof sdk.vaultManager.remainingMs === 'number' && sdk.vaultManager.remainingMs > 0)
+                ? sdk.vaultManager.remainingMs
+                : null);
+        if (sdkRem !== null) {
+            candidates.push(sdkRem);
+        }
+        return Math.max(5000, Math.min(...candidates));
+    };
+
+    const computeViewerWarningLeadMs = (durationMs) => {
+        const tenPercent = Math.floor(durationMs * 0.10);
+        if (durationMs <= VIEWER_WARN_MIN_MS) {
+            return Math.max(2000, Math.floor(durationMs * 0.5));
+        }
+        return Math.min(Math.max(tenPercent, VIEWER_WARN_MIN_MS), Math.max(VIEWER_WARN_MIN_MS, durationMs - 2000));
+    };
+
+    const showViewerExpiryWarning = (remainingMs) => {
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+        if (document.visibilityState && document.visibilityState !== 'visible') return;
+        if (document.getElementById(VIEWER_WARN_NOTICE_ID)) return;
+
+        const secsLeft = Math.max(1, Math.ceil(remainingMs / 1000));
+        const banner = document.createElement('div');
+        banner.id = VIEWER_WARN_NOTICE_ID;
+        banner.setAttribute('role', 'status');
+        banner.style.cssText = `
+            position: fixed;
+            bottom: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2147483645;
+            max-width: min(540px, calc(100vw - 24px));
+            width: 100%;
+            background: #1e293b;
+            border: 1px solid #f59e0b;
+            border-radius: 10px;
+            padding: 12px 14px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            color: #f8fafc;
+            font-family: system-ui, sans-serif;
+            box-sizing: border-box;
+        `;
+
+        const textWrap = document.createElement('div');
+        textWrap.style.cssText = 'font-size: 0.88rem; line-height: 1.4; color: #fde68a;';
+        textWrap.textContent = `⏳ Visore: sessione in scadenza tra ~${secsLeft}s. Vuoi proseguire la lettura?`;
+
+        const continueBtn = document.createElement('button');
+        continueBtn.type = 'button';
+        continueBtn.textContent = '▶ Continua';
+        continueBtn.style.cssText = `
+            flex-shrink: 0;
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            border-radius: 6px;
+            padding: 8px 14px;
+            font-weight: 600;
+            font-size: 0.86rem;
+            cursor: pointer;
+        `;
+        continueBtn.addEventListener('click', () => {
+            dismissViewerExpiryWarning();
+            armViewerTimer(true);
+            if (sdk && sdk.vaultManager && typeof sdk.vaultManager.resetInactivityTimer === 'function') {
+                sdk.vaultManager.resetInactivityTimer();
+            }
+            logToTerminal('vault', '⏳✅ Sessione del visore riarmata su richiesta dell\\'operatore.');
+        });
+
+        banner.appendChild(textWrap);
+        banner.appendChild(continueBtn);
+        (document.documentElement || document.body).appendChild(banner);
+        logToTerminal('warn', `⏳ Visore: preavviso scadenza sessione (~${secsLeft}s residui).`);
+    };
     
-    // 🧹 Riarma il timer di pulizia del visore (solo se il visore è aperto).
-    const armViewerTimer = () => {
+    // 🧹 Riarma il timer di pulizia del visore e il preavviso (solo se il visore è aperto).
+    const armViewerTimer = (forceReset = false) => {
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
-        if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+        clearTimeout(viewerExpiryWarnTimer);
+        viewerExpiryWarnTimer = null;
+
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) {
+            dismissViewerExpiryWarning();
+            viewerSessionDeadline = 0;
+            return;
+        }
+
+        const now = Date.now();
+        if (forceReset || !viewerSessionDeadline || viewerSessionDeadline <= now) {
+            viewerSessionDurationMs = computeEffectiveViewerSessionMs();
+            viewerSessionDeadline = now + viewerSessionDurationMs;
+        }
+
+        const remaining = Math.max(0, viewerSessionDeadline - now);
+        const leadMs = computeViewerWarningLeadMs(viewerSessionDurationMs);
+        const warnDelayMs = remaining - leadMs;
+
+        if (warnDelayMs <= 0) {
+            showViewerExpiryWarning(remaining);
+        } else {
+            dismissViewerExpiryWarning();
+            viewerExpiryWarnTimer = setTimeout(() => {
+                if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+                const remNow = Math.max(0, viewerSessionDeadline - Date.now());
+                showViewerExpiryWarning(remNow);
+            }, warnDelayMs);
+        }
+
         viewerIdleTimer = setTimeout(() => {
-            logToTerminal('vault', '⏱️🧹 Visore chiuso per inattività.');
+            dismissViewerExpiryWarning();
+            viewerSessionDeadline = 0;
+            logToTerminal('vault', '⏱️🧹 Visore chiuso per scadenza/inattività della sessione.');
             closeSandbox();
-        }, VIEWER_IDLE_MS);
+        }, remaining);
     };
 
     // 🔁 Dopo lo sblocco riapre il documento che aveva ricevuto 403.
@@ -161,13 +291,26 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // 🔒 Forza chiusura sessione, stampa del log accodato e richiesta PIN/Passkey
         const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
+        if (wasLockedHidden && typeof wasLockedHidden.then === 'function') {
+            void wasLockedHidden.then((locked) => {
+                if (locked) {
+                    dismissViewerExpiryWarning();
+                    if (typeof closeSandbox === 'function') {
+                        closeSandbox();
+                    }
+                    vaultLockingInProgress = false;
+                }
+            });
+            return true;
+        }
         if (wasLockedHidden) {
+            dismissViewerExpiryWarning();
             if (typeof closeSandbox === 'function') {
                 closeSandbox();
             }
             vaultLockingInProgress = false;
         }
-        return wasLockedHidden;
+        return Boolean(wasLockedHidden);
     };
     
     /**
@@ -1479,7 +1622,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
             await renderAndMountSandbox();
-            armViewerTimer();
+            viewerSessionDeadline = 0;
+            armViewerTimer(true);
 
             if (sandboxTitle) {
                 sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
@@ -1508,6 +1652,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     const closeSandbox = () => {
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
+        viewerSessionDeadline = 0;
+        dismissViewerExpiryWarning();
         if (!sandboxModal.classList.contains('active') && !activeRawBuffer) return;
         
         // 🔒 Invio del comando di bonifica e sigillatura al contesto sandboxato prima della disattivazione.
@@ -1567,9 +1713,16 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
      * per mostrare il log di bonifica RAM e aprire il modale PIN o Passkey.
      */
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
+        if (document.visibilityState === 'hidden') {
+            clearTimeout(viewerExpiryWarnTimer);
+            viewerExpiryWarnTimer = null;
+            const warnEl = document.getElementById(VIEWER_WARN_NOTICE_ID);
+            if (warnEl) warnEl.remove();
+        } else if (document.visibilityState === 'visible') {
             // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
-            handleForegroundVaultResume();
+            if (!handleForegroundVaultResume() && sandboxModal && sandboxModal.classList.contains('active')) {
+                armViewerTimer(false);
+            }
         }
     });
 
@@ -1728,6 +1881,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             metricRetries.textContent = '0';
             setStatusBadge('🗑️⚡ Purgato', 'badge-init');
             renderStorageTable();
+        },
+        onVaultLocked: () => {
+            dismissViewerExpiryWarning();
+            viewerSessionDeadline = 0;
         },
         onError: (err) => {
             setStatusBadge('🚨📡📥 Errore Sync', 'badge-error');
