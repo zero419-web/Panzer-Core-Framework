@@ -1498,12 +1498,16 @@ self.addEventListener('message', (event) => {
                 }
             }
 
+            const safeMaxIdleMs = (typeof SESSION_TTL_MS === 'number' && Number.isFinite(SESSION_TTL_MS) && SESSION_TTL_MS >= 60000)
+                ? SESSION_TTL_MS
+                : (10 * 60 * 1000);
             try {
                 event.source?.postMessage({
                     type: 'VAULT_STATUS_RESULT',
                     unlocked: hasKey,
                     configured: isConfigured,
-                    sessionTtlMs: SESSION_TTL_MS,
+                    sessionTtlMs: safeMaxIdleMs,
+                    maxVaultIdleMs: safeMaxIdleMs,
                     remainingMs: remainingMs
                 });
             } catch (_) {}
