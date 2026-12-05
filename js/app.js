@@ -1895,9 +1895,12 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             setStatusBadge('🗑️⚡ Purgato', 'badge-init');
             renderStorageTable();
         },
-        onVaultLocked: () => {
+        onVaultLocked: (reason) => {
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
+            if (reason === 'background_timeout' && typeof closeSandbox === 'function') {
+                closeSandbox();
+            }
         },
         onError: (err) => {
             setStatusBadge('🚨📡📥 Errore Sync', 'badge-error');

@@ -191,6 +191,8 @@ export class PanzerVaultManager {
         this._pendingReopenLog = null;
         // 📝 Flag per evitare emissione duplicata del log di chiusura/bonifica nella stessa transizione
         this._emittedLockLogInCycle = false;
+        // 🔕 Sopprime l'avviso "Caveau Chiuso" quando la chiusura avviene per background (60s) o rientro
+        this._suppressClosedVaultNoticeInCycle = false;
         // ⏳ Metadati temporali non sensibili allineati con il Service Worker
         this.sessionTtlMs = null;
         this.remainingMs = null;
@@ -325,15 +327,16 @@ export class PanzerVaultManager {
 
         if (elapsedHidden >= this.BACKGROUND_LOCK_MS) {
             this._lockedWhileHidden = true;
+            this._suppressClosedVaultNoticeInCycle = true;
             this._setPersistedLockFlag(true);
             this._pendingReopenLog = '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
-            void this._lockForBackground();
-            void this.handleVisibilityResume();
+            void this._lockForBackground().then(() => this.handleVisibilityResume());
             return;
         }
 
         if (this._wentHiddenInSession && (this._lockedWhileHidden || this._hasPersistedLockFlag())) {
             this._lockedWhileHidden = true;
+            this._suppressClosedVaultNoticeInCycle = true;
             void this.handleVisibilityResume();
             return;
         }
@@ -362,6 +365,8 @@ export class PanzerVaultManager {
         const persistedHiddenAt = this._readHiddenAt();
         if (persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) {
             this._lastHiddenAt = persistedHiddenAt;
+            this._lockedWhileHidden = true;
+            this._suppressClosedVaultNoticeInCycle = true;
             this._setPersistedLockFlag(true);
             this._writeHiddenAt(null);
             queueMicrotask(() => void this.lockSession());
@@ -420,8 +425,14 @@ export class PanzerVaultManager {
                 if (event.data.type === 'VAULT_LOCKED') {
                     this.remainingMs = 0;
                     this._setPersistedLockFlag(true);
+                    const suppressNotice = this._lockedWhileHidden || this._suppressClosedVaultNoticeInCycle;
                     if (this.onLockCallback) this.onLockCallback();
-                    if (this.sdk && typeof this.sdk._showClosedVaultNotice === 'function' && document.visibilityState === 'visible') {
+                    if (suppressNotice) {
+                        const existingNotice = this.sdk && this.sdk._closedVaultNoticeId
+                            ? document.getElementById(this.sdk._closedVaultNoticeId)
+                            : null;
+                        if (existingNotice) existingNotice.remove();
+                    } else if (this.sdk && typeof this.sdk._showClosedVaultNotice === 'function' && document.visibilityState === 'visible') {
                         this.sdk._showClosedVaultNotice();
                     }
                 }
@@ -460,6 +471,7 @@ export class PanzerVaultManager {
 
         // 📝 Accoda il log per la riapertura e marca la sessione se è stata chiusa a scheda nascosta.
         this._lockedWhileHidden = true;
+        this._suppressClosedVaultNoticeInCycle = true;
         this._emittedLockLogInCycle = false;
         this._setPersistedLockFlag(true);
         if (!this._pendingReopenLog) {
@@ -531,12 +543,14 @@ export class PanzerVaultManager {
         }
         const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
         this._lockedWhileHidden = false;
+        this._suppressClosedVaultNoticeInCycle = true;
         this._pendingReopenLog = null;
 
         // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
         // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
         if (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt) {
             this._emittedLockLogInCycle = false;
+            this._suppressClosedVaultNoticeInCycle = false;
             this._setPersistedLockFlag(false);
             this.resetInactivityTimer();
             return false;
@@ -545,8 +559,16 @@ export class PanzerVaultManager {
         // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
         await this.lockSession();
 
+        const existingNotice = this.sdk && this.sdk._closedVaultNoticeId
+            ? document.getElementById(this.sdk._closedVaultNoticeId)
+            : null;
+        if (existingNotice) existingNotice.remove();
+
         this._emitLockLogOnce('warn', logMsg);
         void this._promptUnlockIfLocked('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+        queueMicrotask(() => {
+            this._suppressClosedVaultNoticeInCycle = false;
+        });
         return true;
     }
 
@@ -1591,11 +1613,14 @@ export class PanzerSDK {
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
         this.vaultManager = new PanzerVaultManager(
             () => {
+                const suppressNotice = Boolean(
+                    this.vaultManager && (this.vaultManager._lockedWhileHidden || this.vaultManager._suppressClosedVaultNoticeInCycle)
+                );
                 if (!this.vaultManager || (!this.vaultManager._lockedWhileHidden && !this.vaultManager._emittedLockLogInCycle)) {
                     if (this.vaultManager) this.vaultManager._emittedLockLogInCycle = true;
                     this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
                 }
-                if (document.visibilityState === 'visible') {
+                if (!suppressNotice && document.visibilityState === 'visible') {
                     this._showClosedVaultNotice();
                 }
                 this.onVaultLocked();
