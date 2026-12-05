@@ -452,6 +452,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
     let originalResponse = null;
     let isResponseInput = false;
     const result = { valid: false, blob: null, response: null };
+    let timingNoiseMs = 50; // dichiarata fuori dal try: serve anche nel catch
 
     let headerBuffer = null;
     let tailBuffer = null;
@@ -487,7 +488,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                              (contentType || '').toLowerCase().includes('p7m');
 
         const section = isPdfContext ? pdfConfig : (minMap[mainType] || minMap[subType] || minMap['code'] || universal);
-        const timingNoiseMs = section?.timingNoiseMs || universal?.timingNoiseMs || 50;
+        timingNoiseMs = section?.timingNoiseMs || universal?.timingNoiseMs || 50;
 
         if (input instanceof Response) {
             if (signal?.aborted || input.bodyUsed) return result;
@@ -3711,12 +3712,11 @@ const deepVaultValidation = async () => {
     while (attempt < MAX_RETRIES) {
         attempt++;
         let db = null;
+        // 🎲 JITTERING: tempo casuale tra 250ms e 600ms (fuori dal try: serve anche nel catch)
+        const randomTimeoutMs = (Math.random() * (600 - 250) + 250) * attempt;
         try {
             let hasKeyMaterial = false;
             let isIOStable = false;
-             // 🎲 JITTERING: Calcola un tempo casuale tra 250ms e 600ms
-            const randomTimeoutMs = (Math.random() * (600 - 250) + 250) * attempt;
-
             // ⏳💤  Il Timeout si adatta dinamicamente allo stress attuale dell'Event Loop
             const thermalShieldRace = (async () => {
                 await waitTillIdle(250, Math.ceil(randomTimeoutMs));
