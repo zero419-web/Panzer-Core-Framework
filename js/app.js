@@ -8,7 +8,7 @@
  *
  * * 📜 License: EUPL-1.2
  */
-import { PanzerSDK } from './SDK_2_3.js';
+import { PanzerSDK } from './SDK.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
@@ -29,6 +29,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         './js/sandbox_viewer.js',
         './js/pdf_min.js',
         './js/pdf_worker_min.js',
+        './js/pdfjs/wasm/jbig2_nowasm_fallback.js',
+        './js/pdfjs/wasm/openjpeg_nowasm_fallback.js',
         './js/app.js',
         './js/SDK.js',
         './ServiceWorker.js',
@@ -216,7 +218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (sdk && sdk.vaultManager && typeof sdk.vaultManager.resetInactivityTimer === 'function') {
                 sdk.vaultManager.resetInactivityTimer();
             }
-            logToTerminal('vault', '⏳✅ Sessione del visore riarmata su richiesta dell\\'operatore.');
+            logToTerminal('vault', '⏳✅ Sessione del visore riarmata su richiesta dell\'operatore.');
         });
 
         banner.appendChild(textWrap);
@@ -1336,7 +1338,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 .generic-stage object { width:100%; height:100%; transition:width 0.15s ease, height 0.15s ease; }
 </style>
 </head>
-<body oncontextmenu="return false;" ondragstart="return false;" onselectstart="return false;">
+<body>
 <div id="panzer-viewer-root"></div>
 <script src="${viewerDataUrl}" data-panzer-nonce="${safeNonceAttr}"></script>
 </body>
@@ -1558,27 +1560,21 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 const imgBlob = new Blob([activeRawBuffer], { type: activeMimeType });
                 activeFallbackObjectUrl = URL.createObjectURL(imgBlob);
             } else if (activeMimeType.includes('pdf')) {
-                if (typeof pdfjsLib === 'undefined') {
-                    await new Promise((resolve, reject) => {
-                        const scriptEl = document.createElement('script');
-                        scriptEl.src = 'js/pdf_min.js';
-                        scriptEl.onload = resolve;
-                        scriptEl.onerror = () => reject(new Error("Impossibile caricare js/pdf_min.js"));
-                        document.head.appendChild(scriptEl);
-                    });
-                }
-
-                if (typeof pdfjsLib === 'undefined') {
-                    throw new Error("Lib. pdf_min.js non caricata nel contesto principale.");
-                }
-
-                pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/pdf_worker_min.js';
+                // 📚 PDF.js 6.x è distribuito come modulo ES: import dinamico (il file mantiene il nome pdf_min.js).
+                const pdfjsLib = await import('./pdf_min.js');
+                pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdf_worker_min.js', import.meta.url).href;
                 const pdfDataBytes = new Uint8Array(activeRawBuffer);
+                const pdfAssetsBase = new URL('./pdfjs/', import.meta.url).href;
 
                 const loadingTask = pdfjsLib.getDocument({
                     data: pdfDataBytes,
-                    disableWorker: false,
-                    isEvalSupported: false
+                    isEvalSupported: false,
+                    useWasm: false, // la CSP non consente WebAssembly: si usano i decoder JavaScript
+                    wasmUrl: `${pdfAssetsBase}wasm/`,
+                    standardFontDataUrl: `${pdfAssetsBase}standard_fonts/`,
+                    cMapUrl: `${pdfAssetsBase}cmaps/`,
+                    cMapPacked: true,
+                    iccUrl: `${pdfAssetsBase}iccs/`
                 });
 
                 const pdfDoc = await loadingTask.promise;
@@ -1597,6 +1593,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
                     try {
                         await page.render({
+                            canvas: null,
                             canvasContext: context,
                             viewport: viewport
                         }).promise;
@@ -1615,6 +1612,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                         canvas.height = 0;
                     }
                 }
+                // 🧹 Chiude documento e worker PDF.js, liberando la memoria.
+                await loadingTask.destroy();
             } else {
                 const genericBlob = new Blob([activeRawBuffer], { type: activeMimeType });
                 activeFallbackObjectUrl = URL.createObjectURL(genericBlob);
@@ -1735,8 +1734,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         const d = event.data;
         if (!d || typeof d !== 'object' || d.type !== 'PANZER_ACTIVITY') return;
         if (!activeSandboxNonce || d.nonce !== activeSandboxNonce) return;
-        armViewerTimer();
         if (sdk && sdk.vaultManager) sdk.vaultManager.resetInactivityTimer();
+        armViewerTimer(true);
     });
 
     // 🚀 Inizializzazione SDK con configurazione personalizzata dei blocker e trigger pulito su onOnline

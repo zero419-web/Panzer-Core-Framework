@@ -1170,8 +1170,8 @@ export class PanzerVaultManager {
             const platformUvpa = typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
                 ? await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
                 : null;
-            if (typeof logToTerminal === 'function') {
-                logToTerminal('info', `🔎 PRF Check -> origin: ${window.location.origin} | host: ${window.location.hostname} | platformUVPA: ${platformUvpa}`);
+            if (typeof this.sdk?.onLogMessage === 'function') {
+                this.sdk.onLogMessage('info', `🔎 PRF Check -> origin: ${window.location.origin} | host: ${window.location.hostname} | platformUVPA: ${platformUvpa}`);
             }
 
             const buildCreateOptions = (attachmentMode, includePrf) => {
@@ -1241,8 +1241,8 @@ export class PanzerVaultManager {
                     if (attemptErr?.name === 'NotAllowedError' || attemptErr?.name === 'AbortError') {
                         break;
                     }
-                    if (typeof logToTerminal === 'function') {
-                        logToTerminal('warn', `⚠️ ${step.label} non riuscito (${attemptErr?.name || 'Error'}). Passo al fallback successivo...`);
+                    if (typeof this.sdk?.onLogMessage === 'function') {
+                        this.sdk.onLogMessage('warn', `⚠️ ${step.label} non riuscito (${attemptErr?.name || 'Error'}). Passo al fallback successivo...`);
                     }
                 }
             }
@@ -1284,8 +1284,8 @@ export class PanzerVaultManager {
                         const getExtResults = assertion?.getClientExtensionResults?.();
                         firstPrf = getExtResults?.prf?.results?.first;
                     } catch (prfGetErr) {
-                        if (typeof logToTerminal === 'function') {
-                            logToTerminal('warn', `⚠️ Verifica PRF post-create (get) non riuscita (${prfGetErr?.name || 'Error'}).`);
+                        if (typeof this.sdk?.onLogMessage === 'function') {
+                            this.sdk.onLogMessage('warn', `⚠️ Verifica PRF post-create (get) non riuscita (${prfGetErr?.name || 'Error'}).`);
                         }
                     } finally {
                         try { if (getChallenge) getChallenge.fill(0); } catch (_) {}
@@ -1296,7 +1296,7 @@ export class PanzerVaultManager {
             if (!(firstPrf instanceof ArrayBuffer) || firstPrf.byteLength === 0) {
                 return {
                     success: false,
-                    error: 'Credenziale creata, ma l'authenticator non ha restituito il risultato PRF.'
+                    error: 'Credenziale creata, ma l\'authenticator non ha restituito il risultato PRF.'
                 };
             }
 
@@ -1344,8 +1344,8 @@ export class PanzerVaultManager {
         } catch (err) {
             const errName = err?.name || 'Error';
             const errMsg = err?.message || 'Registrazione WebAuthn PRF annullata o non riuscita.';
-            if (typeof logToTerminal === 'function') {
-                logToTerminal('error', `❌ PRF Exception [${errName}]: ${errMsg} (host: ${window.location.hostname})`);
+            if (typeof this.sdk?.onLogMessage === 'function') {
+                this.sdk.onLogMessage('error', `❌ PRF Exception [${errName}]: ${errMsg} (host: ${window.location.hostname})`);
             }
             return {
                 success: false,
