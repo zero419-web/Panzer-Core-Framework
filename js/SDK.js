@@ -1435,11 +1435,31 @@ export class PanzerSDK {
         this.coreAssets = Object.freeze(options.coreAssets || [
             './',
             './index.html',
-            './Res-PA-manifest.json',
-            './PA_PWA.webmanifest',
-            './ServiceWorker.js',
+            './js/sandbox_viewer.js',
+            './js/pdf_min.js',
+            './js/pdf_worker_min.js',
+            './js/pdfjs/wasm/jbig2_nowasm_fallback.js',
+            './js/pdfjs/wasm/openjpeg_nowasm_fallback.js',
+            './js/pdfjs/standard_fonts/FoxitDingbats.pfb',
+            './js/pdfjs/standard_fonts/FoxitFixed.pfb',
+            './js/pdfjs/standard_fonts/FoxitFixedBold.pfb',
+            './js/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb',
+            './js/pdfjs/standard_fonts/FoxitFixedItalic.pfb',
+            './js/pdfjs/standard_fonts/FoxitSerif.pfb',
+            './js/pdfjs/standard_fonts/FoxitSerifBold.pfb',
+            './js/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb',
+            './js/pdfjs/standard_fonts/FoxitSerifItalic.pfb',
+            './js/pdfjs/standard_fonts/FoxitSymbol.pfb',
+            './js/pdfjs/standard_fonts/LiberationSans-Bold.ttf',
+            './js/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf',
+            './js/pdfjs/standard_fonts/LiberationSans-Italic.ttf',
+            './js/pdfjs/standard_fonts/LiberationSans-Regular.ttf',
+            './js/app.js',
             './js/SDK.js',
-            './js/app.js'
+            './ServiceWorker.js',
+            './PA_PWA.webmanifest',
+            './icon.png',
+            './Res-PA-manifest.json'
         ]);
 
         this.checkTimeout = Math.max(options.checkTimeout || 7000, 7000);
