@@ -126,6 +126,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeFallbackObjectUrl = null;
     let activePageBlobs = [];
     let activeSandboxNonce = null;
+    let activeSandboxPort = null; // 🔌 Porta dedicata MessageChannel verso l'iframe sandboxato
     
     let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
     let viewerExpiryWarnTimer = null; // ⏳ Timer preavviso scadenza sessione visore
@@ -1600,14 +1601,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-        // 🔭 Zoom Universale.
+    // 🔌 Chiude e rilascia l'eventuale porta MessageChannel attiva verso il visore.
+    const closeSandboxPort = () => {
+        if (activeSandboxPort) {
+            try {
+                activeSandboxPort.close();
+            } catch (_) {}
+            activeSandboxPort = null;
+        }
+    };
+
+    // 🔭 Invio comandi al visore tramite porta MessageChannel dedicata (con fallback su window.postMessage).
     const postToSandboxFrame = (payload) => {
         if (!sandboxFrame || !sandboxFrame.contentWindow || !activeSandboxNonce) return false;
+        const msg = {
+            ...payload,
+            nonce: activeSandboxNonce
+        };
         try {
-            sandboxFrame.contentWindow.postMessage({
-                ...payload,
-                nonce: activeSandboxNonce
-            }, '*');
+            if (activeSandboxPort) {
+                activeSandboxPort.postMessage(msg);
+                return true;
+            }
+            sandboxFrame.contentWindow.postMessage(msg, '*');
             return true;
         } catch (_) {
             return false;
@@ -1653,6 +1669,8 @@ const renderAndMountSandbox = async () => {
         logToTerminal('warn', '⚠️ Contesto sandbox non disponibile per il montaggio del visore.');
         return;
     }
+
+    closeSandboxPort();
 
     // 🔑 Generazione del nonce crittografico di sessione per autenticare il canale parent <-> iframe.
     activeSandboxNonce = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
@@ -1734,6 +1752,13 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
         sandboxFrame.srcdoc = viewerHtml;
     });
 
+    // 🔌 Apertura e trasferimento della MessageChannel dedicata verso il frame isolato.
+    const channel = new MessageChannel();
+    activeSandboxPort = channel.port1;
+    if (typeof activeSandboxPort.start === 'function') {
+        activeSandboxPort.start();
+    }
+
     // 📦 Preparazione del payload binario (copia e trasferimento ArrayBuffer) in base al tipo MIME validato.
     let payload = null;
     const transferList = [];
@@ -1775,10 +1800,11 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
 
     if (!payload || !targetWin) {
         logToTerminal('warn', '⚠️ Invio payload al visore sandbox non riuscito.');
+        closeSandboxPort();
         return;
     }
 
-    // 📩 Attesa del riscontro di montaggio (PANZER_RENDER_ACK / PANZER_VIEWER_ERR) per la telemetria PA.
+    // 📩 Attesa del riscontro di montaggio (PANZER_RENDER_ACK / PANZER_VIEWER_ERR) su porta o window.
     const ackPromise = new Promise((resolve) => {
         let done = false;
         const cleanup = () => {
@@ -1786,11 +1812,14 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             done = true;
             clearTimeout(timeoutTimer);
             window.removeEventListener('message', onDiagMsg);
+            if (activeSandboxPort) {
+                activeSandboxPort.removeEventListener('message', onDiagMsg);
+            }
             resolve();
         };
 
         const onDiagMsg = (event) => {
-            if (event.source !== targetWin) return;
+            if (event.source && event.source !== targetWin) return;
             const d = event.data;
             if (!d || typeof d !== 'object' || d.nonce !== currentNonce) return;
             if (d.type === 'PANZER_RENDER_ACK') {
@@ -1810,15 +1839,24 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
         }, 1800);
 
         window.addEventListener('message', onDiagMsg);
+        if (activeSandboxPort) {
+            activeSandboxPort.addEventListener('message', onDiagMsg);
+        }
     });
 
     try {
         targetWin.postMessage({
+            type: 'PANZER_ATTACH_CHANNEL',
+            nonce: currentNonce
+        }, '*', [channel.port2]);
+
+        activeSandboxPort.postMessage({
             ...payload,
             nonce: currentNonce
-        }, '*', transferList);
+        }, transferList);
     } catch (postErr) {
         logToTerminal('error', `❌ Errore postMessage sandbox: ${postErr.message}`);
+        closeSandboxPort();
         return;
     }
 
@@ -1855,6 +1893,7 @@ body, html { width:100%; height:100%; background:#0f172a; overflow:auto; -webkit
             }
 
             // 🧹 Bonifica preventiva di eventuali risorse Object URL o buffer residui da sessioni precedenti.
+            closeSandboxPort();
             if (activeObjectUrl) { URL.revokeObjectURL(activeObjectUrl); activeObjectUrl = null; }
             if (activeFallbackObjectUrl) { URL.revokeObjectURL(activeFallbackObjectUrl); activeFallbackObjectUrl = null; }
             if (Array.isArray(activePageObjectUrls) && activePageObjectUrls.length > 0) {
@@ -2032,6 +2071,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         
         // 🔒 Invio del comando di bonifica e sigillatura al contesto sandboxato prima della disattivazione.
         postToSandboxFrame({ type: 'PANZER_CLEAR_VIEWER', nonce: activeSandboxNonce });
+        closeSandboxPort();
         sandboxModal.classList.remove('active');
         sandboxFrame.removeAttribute('srcdoc');
         sandboxFrame.src = 'about:blank';
