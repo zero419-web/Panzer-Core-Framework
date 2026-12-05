@@ -164,190 +164,169 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) {}
     };
     
-    const dismissViewerExpiryWarning = () => {
-        clearTimeout(viewerExpiryWarnTimer);
-        viewerExpiryWarnTimer = null;
-        const warnEl = document.getElementById(VIEWER_WARN_NOTICE_ID);
-        if (warnEl) warnEl.remove();
+    // 🛡️ Blocker Universale per i messaggi all'utente (slot singolo, priorità, responsive mobile/desktop)
+    const UNIVERSAL_NOTICE_BLOCKER_ID = 'PA-universal-notice-blocker';
+    const VAULT_LOCKED_NOTICE_ID = 'PA-vault-locked-blocker-notice';
+    const NOTICE_PRIORITY = { info: 1, warning: 2, critical: 3 };
+    let activeNoticeMeta = null;
+
+    const clearAllUserNotices = () => {
+        activeNoticeMeta = null;
+        for (const id of [UNIVERSAL_NOTICE_BLOCKER_ID, VAULT_LOCKED_NOTICE_ID, VAULT_CLOSED_BANNER_ID, VIEWER_WARN_NOTICE_ID]) {
+            const el = document.getElementById(id);
+            if (el) el.remove();
+        }
     };
 
-    const VAULT_LOCKED_NOTICE_ID = 'PA-vault-locked-blocker-notice';
-
-    const showLockedVaultAlert = (detailText = '🔒 Caveau bloccato: sblocca la sessione con PIN o Passkey per accedere alle risorse protette.') => {
+    const renderUniversalNotice = ({
+        kind = 'status',
+        priority = 'info',
+        detailText = '',
+        actionLabel = 'OK',
+        actionStyle = 'primary',
+        onAction = null,
+        placement = 'top',
+        suppressIfDuplicate = false
+    } = {}) => {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
-        const existing = document.getElementById(VAULT_LOCKED_NOTICE_ID);
-        if (existing) existing.remove();
+
+        const prioNum = NOTICE_PRIORITY[priority] || NOTICE_PRIORITY.info;
+        if (suppressIfDuplicate && activeNoticeMeta && activeNoticeMeta.kind === kind && activeNoticeMeta.text === detailText) {
+            return;
+        }
+        if (activeNoticeMeta && activeNoticeMeta.prioNum > prioNum && document.getElementById(UNIVERSAL_NOTICE_BLOCKER_ID)) {
+            return;
+        }
+
+        clearAllUserNotices();
+
+        const isCritical = priority === 'critical';
+        const borderColor = isCritical ? '#f87171' : '#f59e0b';
+        const textColor = isCritical ? '#fecaca' : '#fde68a';
+        const verticalPos = placement === 'bottom'
+            ? 'bottom: calc(16px + env(safe-area-inset-bottom, 0px));'
+            : 'top: calc(14px + env(safe-area-inset-top, 0px));';
 
         const banner = document.createElement('div');
-        banner.id = VAULT_LOCKED_NOTICE_ID;
-        banner.setAttribute('role', 'alert');
+        banner.id = UNIVERSAL_NOTICE_BLOCKER_ID;
+        banner.dataset.noticeKind = kind;
+        banner.setAttribute('role', isCritical ? 'alert' : 'status');
+        banner.setAttribute('aria-live', isCritical ? 'assertive' : 'polite');
         banner.style.cssText = `
             position: fixed;
-            top: 16px;
+            ${verticalPos}
             left: 50%;
             transform: translateX(-50%);
             z-index: 2147483646;
-            max-width: min(580px, calc(100vw - 24px));
-            width: 100%;
-            background: #1e293b;
-            border: 1px solid #f87171;
-            border-radius: 10px;
-            padding: 12px 16px;
-            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.78);
+            max-width: min(560px, calc(100vw - 20px));
+            width: calc(100% - 20px);
+            background: rgba(15, 23, 42, 0.97);
+            border: 1px solid ${borderColor};
+            border-radius: 12px;
+            padding: 11px 14px;
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.78);
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            color: #fecaca;
-            font-family: system-ui, sans-serif;
-            font-size: 0.88rem;
+            gap: 10px 12px;
+            color: ${textColor};
+            font-family: system-ui, -apple-system, sans-serif;
+            font-size: clamp(0.84rem, 2.5vw, 0.9rem);
             box-sizing: border-box;
         `;
 
         const msgSpan = document.createElement('span');
         msgSpan.textContent = detailText;
-        msgSpan.style.cssText = 'line-height: 1.4;';
+        msgSpan.style.cssText = 'line-height: 1.4; flex: 1 1 220px; word-break: break-word;';
 
         const actionBtn = document.createElement('button');
         actionBtn.type = 'button';
-        actionBtn.textContent = '🔑 Sblocca';
+        actionBtn.textContent = actionLabel;
+        const btnBg = actionStyle === 'warn' ? '#d97706' : '#2563eb';
         actionBtn.style.cssText = `
             flex-shrink: 0;
-            background: #2563eb;
+            background: ${btnBg};
             color: #ffffff;
             border: none;
-            border-radius: 6px;
-            padding: 6px 12px;
+            border-radius: 7px;
+            padding: 7px 13px;
+            min-height: 34px;
             font-weight: 600;
+            font-size: 0.85rem;
             cursor: pointer;
+            touch-action: manipulation;
         `;
         actionBtn.addEventListener('click', () => {
-            banner.remove();
-            if (typeof showPinModal === 'function') {
-                showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
+            clearAllUserNotices();
+            if (typeof onAction === 'function') {
+                onAction();
             }
         });
 
         banner.appendChild(msgSpan);
         banner.appendChild(actionBtn);
+        activeNoticeMeta = { kind, prioNum, text: detailText };
         (document.documentElement || document.body).appendChild(banner);
     };
 
+    const dismissViewerExpiryWarning = () => {
+        clearTimeout(viewerExpiryWarnTimer);
+        viewerExpiryWarnTimer = null;
+        const blocker = document.getElementById(UNIVERSAL_NOTICE_BLOCKER_ID);
+        if (blocker && blocker.dataset.noticeKind === 'viewer_expiry') {
+            clearAllUserNotices();
+        }
+        const warnEl = document.getElementById(VIEWER_WARN_NOTICE_ID);
+        if (warnEl) warnEl.remove();
+    };
+
+    const showLockedVaultAlert = (detailText = '🔒 Caveau bloccato: sblocca la sessione con PIN o Passkey per accedere alle risorse protette.') => {
+        renderUniversalNotice({
+            kind: 'vault_locked',
+            priority: 'critical',
+            detailText,
+            actionLabel: '🔑 Sblocca',
+            actionStyle: 'primary',
+            placement: 'top',
+            onAction: () => {
+                if (typeof showPinModal === 'function') {
+                    showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
+                }
+            }
+        });
+    };
+
     const showVaultClosedNotice = (detailText = '🔒 Caveau chiuso, sessione terminata e visore bonificato.') => {
-        if (document.visibilityState && document.visibilityState !== 'visible') return;
-        const existing = document.getElementById(VAULT_CLOSED_BANNER_ID);
-        if (existing) existing.remove();
-
-        const banner = document.createElement('div');
-        banner.id = VAULT_CLOSED_BANNER_ID;
-        banner.setAttribute('role', 'status');
-        banner.style.cssText = `
-            position: fixed;
-            top: 16px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 2147483646;
-            max-width: min(560px, calc(100vw - 24px));
-            width: 100%;
-            background: #1e293b;
-            border: 1px solid #f59e0b;
-            border-radius: 10px;
-            padding: 12px 16px;
-            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            color: #fde68a;
-            font-family: system-ui, sans-serif;
-            font-size: 0.88rem;
-            box-sizing: border-box;
-        `;
-
-        const msgSpan = document.createElement('span');
-        msgSpan.textContent = detailText;
-        msgSpan.style.cssText = 'line-height: 1.4;';
-
-        const okBtn = document.createElement('button');
-        okBtn.type = 'button';
-        okBtn.textContent = 'OK';
-        okBtn.style.cssText = `
-            flex-shrink: 0;
-            background: #2563eb;
-            color: #ffffff;
-            border: none;
-            border-radius: 6px;
-            padding: 6px 12px;
-            font-weight: 600;
-            cursor: pointer;
-        `;
-        okBtn.addEventListener('click', () => banner.remove());
-
-        banner.appendChild(msgSpan);
-        banner.appendChild(okBtn);
-        (document.documentElement || document.body).appendChild(banner);
+        renderUniversalNotice({
+            kind: 'vault_closed',
+            priority: 'warning',
+            detailText,
+            actionLabel: 'OK',
+            actionStyle: 'primary',
+            placement: 'top'
+        });
     };
 
     const showViewerExpiryWarning = (secsLeft) => {
         if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
-        if (document.visibilityState && document.visibilityState !== 'visible') return;
-        if (document.getElementById(VIEWER_WARN_NOTICE_ID)) return;
-
-        const warnBanner = document.createElement('div');
-        warnBanner.id = VIEWER_WARN_NOTICE_ID;
-        warnBanner.setAttribute('role', 'status');
-        warnBanner.style.cssText = `
-            position: fixed;
-            bottom: 18px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 2147483645;
-            max-width: min(560px, calc(100vw - 24px));
-            width: 100%;
-            background: #1e293b;
-            border: 1px solid #f59e0b;
-            border-radius: 10px;
-            padding: 12px 14px;
-            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            color: #f8fafc;
-            font-family: system-ui, sans-serif;
-            box-sizing: border-box;
-        `;
-
-        const textWrap = document.createElement('div');
-        textWrap.style.cssText = 'font-size: 0.88rem; line-height: 1.4; color: #fde68a;';
-        textWrap.textContent = `⏳ Visore e attività: chiusura automatica tra ~${secsLeft}s per inattività. Vuoi continuare?`;
-
-        const keepBtn = document.createElement('button');
-        keepBtn.type = 'button';
-        keepBtn.textContent = '▶ Continua';
-        keepBtn.style.cssText = `
-            flex-shrink: 0;
-            background: #2563eb;
-            color: #ffffff;
-            border: none;
-            border-radius: 6px;
-            padding: 8px 14px;
-            font-weight: 600;
-            font-size: 0.86rem;
-            cursor: pointer;
-        `;
-        keepBtn.addEventListener('click', () => {
-            dismissViewerExpiryWarning();
-            armViewerTimer(true);
-            if (sdk && sdk.vaultManager && typeof sdk.vaultManager.resetInactivityTimer === 'function') {
-                sdk.vaultManager.resetInactivityTimer();
+        const msg = `⏳ Visore e attività: chiusura automatica tra ~${secsLeft}s per inattività. Vuoi continuare?`;
+        renderUniversalNotice({
+            kind: 'viewer_expiry',
+            priority: 'warning',
+            detailText: msg,
+            actionLabel: '▶ Continua',
+            actionStyle: 'warn',
+            placement: 'bottom',
+            suppressIfDuplicate: true,
+            onAction: () => {
+                armViewerTimer(true);
+                if (sdk && sdk.vaultManager && typeof sdk.vaultManager.resetInactivityTimer === 'function') {
+                    sdk.vaultManager.resetInactivityTimer();
+                }
+                logToTerminal('vault', '⏳✅ Timer visore e inattività riarmati su conferma operatore.');
             }
-            logToTerminal('vault', '⏳✅ Timer visore e inattività riarmati su conferma operatore.');
         });
-
-        warnBanner.appendChild(textWrap);
-        warnBanner.appendChild(keepBtn);
-        (document.documentElement || document.body).appendChild(warnBanner);
         logToTerminal('warn', `⏳ Avviso inattività: chiusura visore/sessione tra ~${secsLeft}s.`);
     };
 
