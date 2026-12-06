@@ -1,7 +1,7 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( </code>v7.6+ → v7.9.57+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.57+</code> )</strong></summary>
 
 <br>
 
