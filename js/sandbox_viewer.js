@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.0.5.3
+ * v1.0.5.4
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense stealth (0.015) e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense al 3% (0.03) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -387,45 +387,60 @@
         const diagonal = Math.hypot(w, h);
         const angleRad = (-28 * Math.PI) / 180;
 
-        // 🕵️ Mantieni il carattere discreto e ben spaziato così non disturba mai la lettura visiva.
-        const minSide = Math.min(w, h);
-        const fontPx = Math.max(12, Math.min(22, Math.round(minSide * (isImageAsset ? 0.016 : 0.015))));
-        const rowStep = Math.max(64, Math.round(fontPx * 4.4));
+        // 🧩 Layer off-screen dedicato per fondere il watermark al 3% (0.03) con toni attenuati (#1A1A1A / #E6E6E6).
+        const wmCanvas = document.createElement('canvas');
+        wmCanvas.width = w;
+        wmCanvas.height = h;
+        const wmCtx = wmCanvas.getContext('2d');
+        if (!wmCtx) return;
 
-        ctx.save();
-        // 💧 Opacità stealth (0.015): nascosta alla lettura normale ma presente nei pixel per analisi forense/contrasto.
-        ctx.globalAlpha = 0.015;
-        ctx.font = `500 ${fontPx}px monospace`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
+        try {
+            const minSide = Math.min(w, h);
+            const fontPx = Math.max(12, Math.min(20, Math.round(minSide * (isImageAsset ? 0.015 : 0.014))));
+            const rowStep = Math.max(76, Math.round(fontPx * 5.2));
 
-        const measuredWidth = ctx.measureText ? ctx.measureText(watermarkText).width : (watermarkText.length * fontPx * 0.6);
-        const colStep = Math.max(360, Math.round(measuredWidth + fontPx * 10));
+            wmCtx.font = `500 ${fontPx}px monospace`;
+            wmCtx.textAlign = 'left';
+            wmCtx.textBaseline = 'middle';
 
-        // 🔄 Ruota il sistema di coordinate attorno al centro e copre l'intera diagonale.
-        ctx.translate(w / 2, h / 2);
-        ctx.rotate(angleRad);
+            const measuredWidth = wmCtx.measureText
+                ? wmCtx.measureText(watermarkText).width
+                : (watermarkText.length * fontPx * 0.6);
+            const colStep = Math.max(400, Math.round(measuredWidth + fontPx * 12));
 
-        const halfDiag = Math.ceil(diagonal / 2) + colStep;
-        let rowIndex = 0;
+            // 🔄 Ruota il sistema di coordinate del layer attorno al centro per coprire l'intera diagonale.
+            wmCtx.translate(w / 2, h / 2);
+            wmCtx.rotate(angleRad);
 
-        for (let y = -halfDiag; y <= halfDiag; y += rowStep) {
-            // 🌓 Alterna righe scure (#000000) e chiare (#FFFFFF) senza tracciare linee continue che creano bande visibili.
-            const isDarkRow = rowIndex % 2 === 0;
-            ctx.fillStyle = isDarkRow ? '#000000' : '#FFFFFF';
+            const halfDiag = Math.ceil(diagonal / 2) + colStep;
+            let rowIndex = 0;
 
-            const xOffset = isDarkRow ? 0 : Math.floor(colStep / 2);
-            for (let x = -halfDiag - xOffset; x <= halfDiag + colStep; x += colStep) {
-                ctx.fillText(watermarkText, x, y);
+            for (let y = -halfDiag; y <= halfDiag; y += rowStep) {
+                // 🌗 Alterna un tono scuro attenuato (#1A1A1A) e uno chiaro attenuato (#E6E6E6) per ridurre l'impatto visivo.
+                const isDarkRow = rowIndex % 2 === 0;
+                wmCtx.fillStyle = isDarkRow ? '#1A1A1A' : '#E6E6E6';
+
+                const xOffset = isDarkRow ? 0 : Math.floor(colStep / 2);
+                for (let x = -halfDiag - xOffset; x <= halfDiag + colStep; x += colStep) {
+                    wmCtx.fillText(watermarkText, x, y);
+                }
+                rowIndex++;
             }
-            rowIndex++;
-        }
 
-        ctx.restore();
+            // 💧 Fusione sul canvas principale con opacità al 3% (0.03).
+            ctx.save();
+            ctx.globalAlpha = 0.03;
+            ctx.drawImage(wmCanvas, 0, 0);
+            ctx.restore();
+        } finally {
+            // 🧹 Azzeramento immediato del canvas temporaneo del watermark.
+            wmCanvas.width = 0;
+            wmCanvas.height = 0;
+        }
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense stealth (0.015)
+     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense al 3% (0.03)
      * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
      * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
      * @param {string} mimeType - MIME type dell'immagine.
@@ -857,7 +872,7 @@
     });
 
     /**
-     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense stealth (0.015) e restituisce i buffer PNG.
+     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense al 3% (0.03) e restituisce i buffer PNG.
      * @param {Object} data - Payload del comando `PANZER_RENDER_PDF`.
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
@@ -911,7 +926,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense stealth (0.015) subito dopo il render e prima dell'esportazione in Blob.
+                    // 💧 Applicazione watermark forense al 3% (0.03) subito dopo il render e prima dell'esportazione in Blob.
                     await bakeForensicWatermark(canvas);
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
