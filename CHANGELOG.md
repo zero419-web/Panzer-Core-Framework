@@ -18,6 +18,10 @@
 
 <br>
 
+- 🕰️🔑 **Protezione Rollback Orologio in `sessionKeyStore`:** <br> Introdotta la gestione del rollback dell'orologio di sistema nella persistenza/verifica della chiave di sessione (`sessionKeyStore`), bloccando o invalidando la sessione in caso di retrodatazione/incoerenza temporale.
+
+<br>
+
 - 🪳🔐🖥️ **Pagina di Sblocco HTML (`generateUnlockPage`), `navigationPreload` & Messaggistica IPC:** <br> Disattivata `navigationPreload` in `activate`, introdotta la generazione della pagina di sblocco HTML (`generateUnlockPage`) con nonce CSP casuale (`default-src 'none'`) e impostazione di `panzer_tab_active`, e rafforzata la verifica dell'origine sui messaggi in ingresso (`ALLOWED_IPC_TYPES`).
 
 <br>
@@ -400,6 +404,10 @@
 <br>
 
 - 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` `v2.4.5.0` & `SDK.js` `v2.3.9.3`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii, sincronizzando i timer (`INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`), rafforzando il controllo origine sui messaggi SW con pulizia dei listener temporanei e consolidando `.fill(0)` e slicing esatto (`byteOffset` / `byteLength`) sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
+
+<br>
+
+- 🪳🎲️ **Validazione Pattern sul Generatore PIN a 32 Caratteri (`app.js` `v2.4.5.0`):** <br> Integrata la verifica tramite `validateNonTrivialPinString(pinStr).valid` ( con limite di tentativi e bonifica zero-byte dei buffer temporanei ) in `generateRandomStrongPin32` affinché il PIN casuale generato rispetti i requisiti di robustezza già in fase di creazione.
 
 </details>
 
