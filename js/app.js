@@ -801,7 +801,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         let generatedPinDraft = '';
         const canDismissModal = (mode === 'change' || mode === 'register-prf');
 
-        // 🎲 Generatore crittografico di PIN casuale a 32 caratteri (rejection sampling + Fisher-Yates)
+        // 🎲 Generatore crittografico di PIN casuale a 32 caratteri (rejection sampling + Fisher-Yates + validazione pattern)
         const generateRandomStrongPin32 = () => {
             const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
             const lower = 'abcdefghijkmnopqrstuvwxyz';
@@ -809,6 +809,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const symbols = '!@#$%*-_=+?';
             const fullAlphabet = upper + lower + digits + symbols;
             const len = 32;
+            const maxAttempts = 16;
 
             const pickFromAlphabet = (alphabet) => {
                 const maxValid = Math.floor(256 / alphabet.length) * alphabet.length;
@@ -824,34 +825,44 @@ document.addEventListener('DOMContentLoaded', async () => {
             };
 
             const requiredGroups = [upper, lower, digits, symbols];
-            const outChars = [];
-            for (let i = 0; i < requiredGroups.length; i++) {
-                outChars.push(pickFromAlphabet(requiredGroups[i]));
-            }
-            while (outChars.length < len) {
-                outChars.push(pickFromAlphabet(fullAlphabet));
-            }
-
             const randByte = new Uint8Array(1);
-            for (let i = outChars.length - 1; i > 0; i--) {
-                const limit = Math.floor(256 / (i + 1)) * (i + 1);
-                let r = 0;
-                while (true) {
-                    crypto.getRandomValues(randByte);
-                    if (randByte[0] < limit) {
-                        r = randByte[0] % (i + 1);
-                        randByte[0] = 0;
-                        break;
-                    }
+
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+                const outChars = [];
+                for (let i = 0; i < requiredGroups.length; i++) {
+                    outChars.push(pickFromAlphabet(requiredGroups[i]));
                 }
-                const swapTmp = outChars[i];
-                outChars[i] = outChars[r];
-                outChars[r] = swapTmp;
+                while (outChars.length < len) {
+                    outChars.push(pickFromAlphabet(fullAlphabet));
+                }
+
+                for (let i = outChars.length - 1; i > 0; i--) {
+                    const limit = Math.floor(256 / (i + 1)) * (i + 1);
+                    let r = 0;
+                    while (true) {
+                        crypto.getRandomValues(randByte);
+                        if (randByte[0] < limit) {
+                            r = randByte[0] % (i + 1);
+                            randByte[0] = 0;
+                            break;
+                        }
+                    }
+                    const swapTmp = outChars[i];
+                    outChars[i] = outChars[r];
+                    outChars[r] = swapTmp;
+                }
+
+                const pinStr = outChars.join('');
+                outChars.fill('\0');
+
+                if (validateNonTrivialPinString(pinStr).valid) {
+                    randByte[0] = 0;
+                    return pinStr;
+                }
             }
 
-            const pinStr = outChars.join('');
-            outChars.fill('0');
-            return pinStr;
+            randByte[0] = 0;
+            throw new Error('Impossibile generare un PIN casuale conforme ai requisiti');
         };
 
         const setModalFeedback = (text, color = '#fbbf24') => {
