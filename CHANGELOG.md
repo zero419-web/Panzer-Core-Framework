@@ -1,7 +1,7 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( v7.6+ → v7.9.57+ )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( </code>v7.6+ → v7.9.57+</code> )</strong></summary>
 
 <br>
 
@@ -374,12 +374,12 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.3 / VaultManager v1.2.3 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.5.0 )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.0.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.5.0</code> )</strong></summary>
 
 <br>
 
 <details>
-<summary><strong>📣 NOVITÀ APP v2.4.5.0 & SDK v2.3.9.3 / VaultManager v1.2.3 (<code>🔔🔒 Avviso Chiusura Caveau, Avviso Inattività Visore, Isolamento PDF.js & Lifecycle Sessione</code>)</strong></summary>
+<summary><strong>📣 NOVITÀ APP v2.4.5.0 & SDK v2.3.9.3 (<code>🔔🔒 Avviso Chiusura Caveau, Avviso Inattività Visore, Isolamento PDF.js & Lifecycle Sessione</code>)</strong></summary>
 
 <br>
 
