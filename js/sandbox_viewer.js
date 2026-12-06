@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.0.5.2
+ * v1.0.5.3
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense allo 0.05 e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense stealth (0.015) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -387,24 +387,20 @@
         const diagonal = Math.hypot(w, h);
         const angleRad = (-28 * Math.PI) / 180;
 
-        // 📏 Scala font e passo della griglia in base alla dimensione del canvas (con leggero incremento su immagini).
+        // 🕵️ Mantieni il carattere discreto e ben spaziato così non disturba mai la lettura visiva.
         const minSide = Math.min(w, h);
-        const scaleFactor = isImageAsset ? 0.028 : 0.022;
-        const minFontPx = isImageAsset ? 15 : 13;
-        const maxFontPx = isImageAsset ? 44 : 36;
-        const fontPx = Math.max(minFontPx, Math.min(maxFontPx, Math.round(minSide * scaleFactor)));
-        const rowStep = Math.max(isImageAsset ? 52 : 44, Math.round(fontPx * (isImageAsset ? 2.8 : 3.1)));
+        const fontPx = Math.max(12, Math.min(22, Math.round(minSide * (isImageAsset ? 0.016 : 0.015))));
+        const rowStep = Math.max(64, Math.round(fontPx * 4.4));
 
         ctx.save();
-        ctx.globalAlpha = 0.05;
-        ctx.font = `600 ${fontPx}px monospace`;
+        // 💧 Opacità stealth (0.015): nascosta alla lettura normale ma presente nei pixel per analisi forense/contrasto.
+        ctx.globalAlpha = 0.015;
+        ctx.font = `500 ${fontPx}px monospace`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
 
         const measuredWidth = ctx.measureText ? ctx.measureText(watermarkText).width : (watermarkText.length * fontPx * 0.6);
-        const colStep = Math.max(300, Math.round(measuredWidth + fontPx * (isImageAsset ? 6 : 8)));
-        const textOffsetY = Math.max(8, Math.round(fontPx * 0.75));
-        const lineWidthPx = Math.max(1, Math.round(fontPx / 12));
+        const colStep = Math.max(360, Math.round(measuredWidth + fontPx * 10));
 
         // 🔄 Ruota il sistema di coordinate attorno al centro e copre l'intera diagonale.
         ctx.translate(w / 2, h / 2);
@@ -414,25 +410,13 @@
         let rowIndex = 0;
 
         for (let y = -halfDiag; y <= halfDiag; y += rowStep) {
-            // 🌓 Alterna righe scure (#000000) e chiare (#FFFFFF) per rilevabilità su fondi chiari o scuri.
+            // 🌓 Alterna righe scure (#000000) e chiare (#FFFFFF) senza tracciare linee continue che creano bande visibili.
             const isDarkRow = rowIndex % 2 === 0;
             ctx.fillStyle = isDarkRow ? '#000000' : '#FFFFFF';
-            ctx.strokeStyle = isDarkRow ? '#000000' : '#FFFFFF';
-            ctx.lineWidth = lineWidthPx;
-
-            // ➖ Sottile linea di griglia diagonale alternata.
-            ctx.beginPath();
-            ctx.moveTo(-halfDiag, y);
-            ctx.lineTo(halfDiag, y);
-            ctx.stroke();
 
             const xOffset = isDarkRow ? 0 : Math.floor(colStep / 2);
             for (let x = -halfDiag - xOffset; x <= halfDiag + colStep; x += colStep) {
-                // 🖼️ Su immagini aggiunge un doppio passaggio sottile allineato per migliorare la tenuta dopo ricampionamento.
-                ctx.fillText(watermarkText, x, y - textOffsetY);
-                if (isImageAsset) {
-                    ctx.fillText(watermarkText, x + 0.5, y - textOffsetY + 0.5);
-                }
+                ctx.fillText(watermarkText, x, y);
             }
             rowIndex++;
         }
@@ -441,7 +425,7 @@
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense allo 0.05
+     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense stealth (0.015)
      * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
      * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
      * @param {string} mimeType - MIME type dell'immagine.
@@ -873,7 +857,7 @@
     });
 
     /**
-     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense allo 0.05 e restituisce i buffer PNG.
+     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense stealth (0.015) e restituisce i buffer PNG.
      * @param {Object} data - Payload del comando `PANZER_RENDER_PDF`.
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
@@ -927,7 +911,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense allo 0.05 subito dopo il render e prima dell'esportazione in Blob.
+                    // 💧 Applicazione watermark forense stealth (0.015) subito dopo il render e prima dell'esportazione in Blob.
                     await bakeForensicWatermark(canvas);
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
