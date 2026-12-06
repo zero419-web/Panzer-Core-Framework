@@ -586,8 +586,8 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - 📜 La legalità del riuso, la trasparenza del codice e la conformità ai framework normativi dell'Unione Europea sono garantiti. Consulta i file : 
 
-   - [`LICENSE`](https://github.com/zero419-web/Panzer-Core-Framework?tab=readme-ov-file#) per i dettagli.
+   - [`LICENSE`](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/LICENSE)
 
-   - [`LICENSE.md`](https://github.com/zero419-web/Panzer-Core-Framework?tab=readme-ov-file#)
+   - [`LICENSE.md`](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/LICENSE.md)
 
 </details>
