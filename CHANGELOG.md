@@ -10,15 +10,15 @@
 
 <br>
 
-- 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` & `SDK.js`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii.
+- 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` & `SDK.js`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii, includendo il ripristino della chiave di sessione dopo sospensione del Service Worker (`getStoredKey` / `sessionKeyStore` entro il TTL) e l'azzeramento di `vaultLocked = false` su reset/wipe o riapertura caveau.
 
 <br>
 
-- ⏱️🛡️ **Resilienza Timer, Background Lock & Messaggistica SW (`SDK.js` & `ServiceWorker.js`):** <br> Rafforzata la sincronizzazione tra `SESSION_TTL_MS`, `INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`, `LOCK_VAULT`, `VAULT_LOCKED`, `CHECK_VAULT_STATUS` e risposte `403`, con verifica coerente dell'origine sui messaggi provenienti dal Service Worker e pulizia dei listener temporanei.
+- ⏱️🛡️ **Resilienza Timer, Background Lock, Avvisi Caveau/Visore & Messaggistica SW (`SDK.js` & `ServiceWorker.js`):** <br> Rafforzata la sincronizzazione tra `SESSION_TTL_MS`, `INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`, `LOCK_VAULT`, `VAULT_LOCKED`, `CHECK_VAULT_STATUS` e risposte `403`, con verifica coerente dell'origine sui messaggi provenienti dal Service Worker, pulizia dei listener temporanei, avvisi dedicati alla chiusura del Caveau e all'inattività del visore, disattivazione di `navigationPreload` in `activate` e generazione della pagina di sblocco HTML (`generateUnlockPage`) con nonce CSP casuale (`default-src 'none'`) e impostazione di `panzer_tab_active`.
 
 <br>
 
-- 🧹🔐 **Bonifica RAM, Integrità Cache & Slicing Viste (`ServiceWorker.js` & `SDK.js`):** <br> Consolidato l'azzeramento sistematico con `.fill(0)` dei buffer sensibili e delle copie/viste temporanee (`prfOutputCopy`, `saltBytes`, buffer decifrati e intermedi), insieme al controllo d'integrità (`isValidBlob`, `getHash`, `sessionKeyStore`).
+- 🧹🔐 **Bonifica RAM, Integrità Cache, Slicing Viste & Hardening Fallback (`ServiceWorker.js`, `SDK.js`, `app.js` & `js/sandbox_viewer.js`):** <br> Consolidato l'azzeramento sistematico con `.fill(0)` nei blocchi `finally` per buffer sensibili, copie/viste temporanee (`prfOutputCopy`, `saltBytes`, test canarino, buffer decifrati e intermedi, varianti immagine e placeholder), slicing esatto (`byteOffset` / `byteLength`) per `ArrayBuffer` e `ArrayBufferView`, verifica d'integrità (`isValidBlob`, `getHash` con impronta contestuale/salt `X-PWA-Hash`, `sessionKeyStore`), discriminazione mirata `isVaultError` (`VAULT_LOCKED_NO_KEY`), controllo anticipato `MAX_ALLOWED_ASSETS = 500` con emissione `SYNC_RETRY`, allineamento `UNLOCK_PRF` / `REGISTER_PRF` (`PRF_UNLOCK_RESULT`), hardening su `generateErrorPage`, `createCleanError`, `await CoreAssets_Destroy_Caches()`, `HEAD` su `503`, `injectSecurityHeaders`, generatore PIN a 32 caratteri in setup, spostamento ed esecuzione isolata di **PDF.js 6.2.108** direttamente nel visore sandbox (`js/sandbox_viewer.js`) e bonifica visore (`PANZER_CLEAR_VIEWER` con `replaceChildren()`, `Uint8Array.fill(0)`, controllo `event.source === window.parent`, `event.origin` e `nonce` con `PANZER_VIEWER_ERR`).
 
 </details>
 
@@ -374,24 +374,28 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.3 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.5.0 )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> SDK ( v2.3.9.3 / VaultManager v1.2.3 ), SANDBOX VIEWER ( v1.0.3.0 ) & DASHBOARD APP ( v2.4.5.0 )</strong></summary>
 
 <br>
 
 <details>
-<summary><strong>📣 NOVITÀ APP v2.4.5.0 & SDK v2.3.9.3 (<code>🔔🔒 Avviso Chiusura Caveau, Avviso Inattività Visore & Lifecycle Sessione</code>)</strong></summary>
+<summary><strong>📣 NOVITÀ APP v2.4.5.0 & SDK v2.3.9.3 / VaultManager v1.2.3 (<code>🔔🔒 Avviso Chiusura Caveau, Avviso Inattività Visore, Isolamento PDF.js & Lifecycle Sessione</code>)</strong></summary>
 
 <br>
 
-- 🔒🔔 **Avviso Dedicato per Chiusura del Caveau (`app.js` & `SDK.js`):** <br> Introdotto l'avviso dedicato quando il Caveau viene chiuso (`per blocco/scadenza sessione, background lock o disattivazione`), allineando notifica all'utente, apertura del modale di sblocco PIN/Passkey e pulizia dello stato senza doppi avvisi o ri-prompt...
+- 🔒📄 **Isolamento Esecutivo di PDF.js nel Visore Sandbox (`app.js` `v2.4.5.0` & `js/sandbox_viewer.js` `v1.0.3.0`):** <br> Spostati caricamento ed esecuzione di **PDF.js 6.2.108** (`js/pdf_min.js`, `js/pdf_worker_min.js` e risorse `js/pdfjs/`) dal contesto principale di `app.js` direttamente all'interno del visore isolato `js/sandbox_viewer.js` (`iframe` `sandbox="allow-scripts"`): `app.js` invia i dati binari via `postMessage` con `nonce`, mentre il parsing PDF e il rendering pagina-per-pagina avvengono interamente nel perimetro sandboxato del visore senza esporre il DOM principale.
 
 <br>
 
-- 👁️⏳ **Avviso Dedicato per Inattività del Visore (`app.js` & `SDK.js`):** <br> Introdotto l'avviso dedicato quando il visore va in inattività (`VIEWER_IDLE_MS`), informando l'utente della chiusura/messa in sicurezza del visore e bonificando le risorse/buffer associati.
+- 🔒🔔 **Avviso Dedicato per Chiusura del Caveau (`app.js` `v2.4.5.0` & `SDK.js` `v2.3.9.3` / `VaultManager v1.2.3`):** <br> Introdotto l'avviso dedicato quando il Caveau viene chiuso (per blocco/scadenza sessione, background lock o disattivazione), allineando notifica all'utente, apertura del modale di sblocco PIN/Passkey e pulizia dello stato senza doppi avvisi o ri-prompt spurii, includendo il generatore PIN a 32 caratteri in setup (conferma post-copia e bonifica temporanea) e la gestione coerente di refresh e cambio stato del Service Worker.
 
 <br>
 
-- 🔐🔄 **Coordinamento Sblocco PIN / PRF, Messaggistica SW & Bonifica RAM:** <br> Sincronizzato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, rafforzato il controllo origine sui messaggi SW e consolidato `.fill(0)` sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
+- 👁️⏳ **Avviso Dedicato per Inattività del Visore (`app.js` `v2.4.5.0`, `SDK.js` `v2.3.9.3` & `js/sandbox_viewer.js` `v1.0.3.0`):** <br> Introdotto l'avviso dedicato quando il visore va in inattività (`VIEWER_IDLE_MS`), informando l'utente della chiusura/messa in sicurezza del visore e bonificando risorse, DOM (`replaceChildren()`) e buffer binari (`Uint8Array.fill(0)`) tramite `PANZER_CLEAR_VIEWER` con controllo rigoroso su `event.source === window.parent`, `event.origin` e `nonce` (`PANZER_VIEWER_ERR`).
+
+<br>
+
+- 🔐🔄 **Coordinamento Sblocco PIN / PRF, Messaggistica SW & Bonifica RAM:** <br> Sincronizzato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, allineati i timer (`SESSION_TTL_MS`, `INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`, `LOCK_VAULT`, `VAULT_LOCKED`, `CHECK_VAULT_STATUS`), rafforzato il controllo origine sui messaggi SW e consolidato `.fill(0)` e slicing esatto (`byteOffset` / `byteLength`) sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
 
 </details>
 
