@@ -584,6 +584,10 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - ⚙️📑 Progetto rilasciato sotto licenza **🇪🇺 EUPL v1.2** (*European Union Public Licence*).
 
-- 📜 La legalità del riuso, la trasparenza del codice e la conformità ai framework normativi dell'Unione Europea sono garantiti. Consulta il file [`LICENSE`](https://github.com/zero419-web/Panzer-Core-Framework?tab=License-1-ov-file#%E2%84%B9%EF%B8%8F--eupl-v12---european-union-public-licence) per i dettagli.
+- 📜 La legalità del riuso, la trasparenza del codice e la conformità ai framework normativi dell'Unione Europea sono garantiti. Consulta i file : 
+
+   - [`LICENSE`](https://github.com/zero419-web/Panzer-Core-Framework?tab=readme-ov-file#) per i dettagli.
+
+   - [`LICENSE.md`](https://github.com/zero419-web/Panzer-Core-Framework?tab=readme-ov-file#)
 
 </details>
