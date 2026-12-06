@@ -4191,13 +4191,16 @@ const openVaultDB = () => {
 };
 Object.freeze(openVaultDB);
 
-/**
- * 🔑⏳ GESTIONE CHIAVE DI SESSIONE: Stiva temporanea opaca con TTL in IndexedDB.
+/** v2.0
+ * 🔑⏳ GESTIONE CHIAVE DI SESSIONE: Stiva temporanea opaca con TTL e difesa Anti-Rollback in IndexedDB.
  * Avvolge i byte della chiave attiva tramite AES-GCM 256-bit (chiave di wrapping non esportabile)
- * associandole una scadenza temporale per sopravvivere all'ibernazione del Service Worker
- * senza esporre chiavi in chiaro o estendere la sessione oltre il limite.
+ * associandole sia l'istante di creazione (`createdAt`) sia la scadenza temporale (`expiresAt`)
+ * per sopravvivere all'ibernazione del Service Worker senza esporre chiavi in chiaro,
+ * estendere la sessione oltre il limite o subire manomissioni dell'orologio di sistema (clock rollback).
  */
 const SESSION_TTL_MS = 10 * 60 * 1000;
+const CLOCK_ROLLBACK_TOLERANCE_MS = 10 * 1000; // ⏱️ Tolleranza anti-falso positivo per micro-sync NTP/rete
+
 // 🔒 Coordinamento blocco/ripristino: dopo un blocco nessuna lettura concorrente può riportare la chiave in RAM.
 let vaultLockEpoch = 0;
 let vaultLockInFlight = null;
@@ -4212,7 +4215,8 @@ const purgeSessionKey = () => {
 
 const sessionKeyStore = {
     /**
-     * Salva in IndexedDB la chiave di sessione avvolta con AES-GCM e scadenza temporale.
+     * Salva in IndexedDB la chiave di sessione avvolta con AES-GCM, ancorando
+     * l'istante di creazione (`createdAt`) e la scadenza temporale (`expiresAt`).
      * @param {CryptoKey|null} key - Chiave simmetrica non esportabile attiva in sessione.
      * @param {number} [ttlMs=SESSION_TTL_MS] - Durata della validità in millisecondi (default 10 minuti).
      * @param {ArrayBuffer|ArrayBufferView|null} [rawBytes=null] - Byte grezzi della chiave da avvolgere.
@@ -4259,6 +4263,7 @@ const sessionKeyStore = {
             packed.set(iv, 0);
             packed.set(cipherBytes, iv.length);
 
+            const now = Date.now();
             db = await openVaultDB();
             await new Promise((res, rej) => {
                 try {
@@ -4266,7 +4271,7 @@ const sessionKeyStore = {
                     const store = tx.objectStore("keys");
                     store.put(encKey, "session_wrap_key");
                     store.put(
-                        { wrapped: packed, expiresAt: Date.now() + safeTtl },
+                        { wrapped: packed, createdAt: now, expiresAt: now + safeTtl },
                         "session_wrapped_key"
                     );
                     tx.oncomplete = () => res();
@@ -4291,8 +4296,9 @@ const sessionKeyStore = {
     },
 
     /**
-     * Recupera e scompatta la chiave di sessione da IndexedDB se non ancora scaduta.
-     * Se il TTL è superato, elimina il record scaduto e restituisce null.
+     * Recupera e scompatta la chiave di sessione da IndexedDB se valida.
+     * Se il TTL è superato o viene rilevato un rollback dell'orologio di sistema
+     * (`Date.now() < createdAt - CLOCK_ROLLBACK_TOLERANCE_MS`), elimina il record e restituisce null.
      * @returns {Promise<CryptoKey|null>} Chiave AES-GCM non esportabile ripristinata, oppure null.
      */
     async get() {
@@ -4319,7 +4325,11 @@ const sessionKeyStore = {
 
             if (!wrapKey || !rec || !rec.wrapped) return null;
 
-            if (typeof rec.expiresAt === "number" && Date.now() > rec.expiresAt) {
+            const now = Date.now();
+            const isExpired = typeof rec.expiresAt === "number" && now > rec.expiresAt;
+            const isClockRolledBack = typeof rec.createdAt === "number" && now < (rec.createdAt - CLOCK_ROLLBACK_TOLERANCE_MS);
+
+            if (isExpired || isClockRolledBack) {
                 await sessionKeyStore.clear();
                 return null;
             }
