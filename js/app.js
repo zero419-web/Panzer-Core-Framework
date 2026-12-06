@@ -855,7 +855,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const pinStr = outChars.join('');
                 outChars.fill('\0');
 
-                if (validateNonTrivialPinString(pinStr).valid) {
+                if (validateNonTrivialPinUI(pinStr) === null) {
                     randByte[0] = 0;
                     return pinStr;
                 }
