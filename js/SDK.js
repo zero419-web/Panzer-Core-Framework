@@ -31,7 +31,7 @@
  * @property {string} [cacheNamePrefix] - 📌 Prefisso parametrico della stiva
  * @property {string[]} [coreAssets] - 📦 Asset critici di base
  * @property {number} [checkTimeout] - ⏱️ Timeout per i controlli ambientali
- * @property {boolean} [autoInit=true] - ⚡ Avvio automatico al❜istanziazione
+ * @property {boolean} [autoInit=true] - ⚡ Avvio automatico all'istanziazione
  * @property {BlockerConfig} [incognitoBlocker] - 🕵️ Configurazione avviso incognito
  * @property {BlockerConfig} [cacheWipeBlocker] - 🚨 Configurazione avviso wipe cache
  * @property {BlockerConfig} [purgeSuccessBlocker] - ✅ Configurazione avviso purga volontaria
@@ -574,6 +574,10 @@ export class PanzerVaultManager {
         const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
         this._lockedWhileHidden = false;
         this._pendingReopenLog = null;
+        // 🪵🔇 Anti-duplicato log: visibilitychange, pageshow e focus possono invocare il rientro in rapida sequenza.
+        const nowTs = Date.now();
+        const logAlreadyEmitted = (nowTs - (this._lastResumeLogAt || 0)) < 2000;
+        if (!logAlreadyEmitted) this._lastResumeLogAt = nowTs;
 
         // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
         // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
@@ -587,7 +591,7 @@ export class PanzerVaultManager {
         this._silentLock = true;
         this.lockSession();
 
-        if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+        if (!logAlreadyEmitted && this.sdk && typeof this.sdk.onLogMessage === 'function') {
             this.sdk.onLogMessage('warn', logMsg);
         }
         // 🔏 Il blocco è appena stato imposto: richiesta PIN diretta, senza interrogare il SW (evita la corsa con LOCK_VAULT).
@@ -1542,7 +1546,10 @@ export class PanzerSDK {
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
         this.vaultManager = new PanzerVaultManager(
             (reason) => {
-                if (!this.vaultManager || !this.vaultManager._lockedWhileHidden) {
+                // 🪵🔇 Un solo log per blocco: callback diretta ed eco VAULT_LOCKED del SW arrivano in rapida sequenza.
+                const lockLogNow = Date.now();
+                if ((!this.vaultManager || !this.vaultManager._lockedWhileHidden) && (lockLogNow - (this._lastLockLogAt || 0)) >= 2000) {
+                    this._lastLockLogAt = lockLogNow;
                     this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
                 }
                 this.onVaultLocked(reason);

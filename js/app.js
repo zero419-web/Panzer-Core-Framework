@@ -53,6 +53,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 🧹 Inattività prima della chiusura/pulizia del visore (default 15 min, clamp 1-60 min).
     const getDefined_ViewerIdleMs = 15 * 60 * 1000;
     const VIEWER_IDLE_MS = Math.min(Math.max(Number(getDefined_ViewerIdleMs) || 15 * 60 * 1000, 60 * 1000), 60 * 60 * 1000);
+    // ⏳🛑 Tetto massimo ASSOLUTO di consultazione del visore dall'apertura del documento (non rinnovabile, clamp 15-120 min).
+    const getDefined_ViewerMaxSessionMs = 60 * 60 * 1000;
+    const VIEWER_MAX_SESSION_MS = Math.min(Math.max(Number(getDefined_ViewerMaxSessionMs) || 60 * 60 * 1000, 15 * 60 * 1000), 120 * 60 * 1000);
 
     // ⏳ Soglia di preavviso: 10% del tempo residuo, con sicurezza non meno di 30 secondi (30_000 ms).
     const computeExpiryWarnLeadMs = (remainingMs) => {
@@ -66,6 +69,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (rem <= 30 * 1000) return 0;
         const lead = computeExpiryWarnLeadMs(rem);
         return Math.max(0, rem - lead);
+    };
+
+    // 🕒 Tempo residuo leggibile: minuti arrotondati se > 120 s, altrimenti minuti+secondi o solo secondi.
+    const formatRemainingHuman = (ms) => {
+        const secs = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+        if (secs > 120) return `${Math.round(secs / 60)} min`;
+        if (secs >= 60) return `${Math.floor(secs / 60)} min ${secs % 60} s`;
+        return `${secs} s`;
     };
 
     // 📜🛒 Il file del manifesto delle risorse della 🏛️ PA.
@@ -119,11 +130,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
     let viewerExpiryWarnTimer = null; // ⏳ Timer preavviso scadenza sessione visore
     let viewerSessionDeadline = 0;    // 🕒 Scadenza stimata sessione visore (ms)
+    let viewerMaxTimer = null;        // 🛑 Timer del tetto massimo assoluto del visore
+    let viewerMaxWarnTimer = null;    // ⏳ Timer del preavviso (10% residuo, min 30 s) del tetto massimo
+    let viewerMaxDeadline = 0;        // 🧱 Scadenza assoluta del visore (ms): mai spostata da attività/zoom/Continua
+    let viewerMaxWarnAcked = false;   // ✅ Preavviso del tetto già confermato con "Ho capito"
     let fullLockGeneration = 0;   // 🔒 Incrementato a ogni blocco totale: annulla le aperture in corso
     let pendingOpen = null;       // 🔁 Documento da riaprire dopo lo sblocco (PIN pigro su 403)
 
     const VAULT_CLOSED_BANNER_ID = 'PA-vault-closed-notice';
     const VIEWER_WARN_NOTICE_ID = 'PA-viewer-expiry-warning';
+    const VIEWER_MAX_NOTICE_KIND = 'viewer_max_session';
     const VIEWER_WARN_LEAD_MS = computeExpiryWarnLeadMs(VIEWER_IDLE_MS);
     
     const logToTerminal = (level, text) => {
@@ -322,6 +338,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         const vm = getSdkInstance() && getSdkInstance().vaultManager;
         // 🤫 Mai a scheda/PWA non visibile, né per un blocco avvenuto in background.
         if (document.visibilityState !== 'visible' || (vm && vm._silentLock)) return;
+
+        // 🏁 Anti-corsa: se il blocco per inattività sta per scattare (≤ 30 s), si salta "Caveau Chiuso"
+        // e l'utente vede solo la richiesta PIN, senza due messaggi ravvicinati e contraddittori.
+        if (vm && vm.inactivityTimer && vm.getRemainingTimes().idleMs <= 30 * 1000) {
+            logToTerminal('vault', '🏁 Avviso "Caveau Chiuso" omesso: il blocco per inattività è imminente.');
+            return;
+        }
 
         if (isVaultClosedSuppressed()) {
             logToTerminal('vault', '🔕 Avviso "Caveau Chiuso" silenziato da preferenza attiva (scheda/PWA o 7 giorni).');
@@ -575,7 +598,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         logToTerminal('warn', `⏳ Avviso inattività: chiusura visore/sessione tra ~${secsLeft}s.`);
     };
 
-    // 🧹 Riarma il timer di pulizia del visore e il preavviso (solo se il visore è aperto).
+    // 🧹 Riavvia il timer di pulizia del visore e il preavviso (solo se il visore è aperto).
     const armViewerTimer = (forceReset = false) => {
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
@@ -592,17 +615,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (forceReset || !viewerSessionDeadline || viewerSessionDeadline <= now) {
             viewerSessionDeadline = now + VIEWER_IDLE_MS;
         }
+        // 🧱 L'inattività non può mai superare il tetto massimo assoluto: la chiusura oltre quel punto spetta al tetto.
+        if (viewerMaxDeadline && viewerSessionDeadline > viewerMaxDeadline) viewerSessionDeadline = viewerMaxDeadline;
+        const cappedByMax = !!viewerMaxDeadline && viewerSessionDeadline >= viewerMaxDeadline;
+        // 🔕 Niente "Vuoi continuare?" se al tetto massimo mancano meno di 30 s (Continua non potrebbe prolungare nulla).
+        const maxTooClose = () => !!viewerMaxDeadline && (viewerMaxDeadline - Date.now()) < 30 * 1000;
+
+        // 🛑 Scadenza coincidente col tetto: lo gestisce il timer del tetto (avviso dedicato, nessun doppio messaggio).
+        if (cappedByMax) {
+            dismissViewerExpiryWarning();
+            return;
+        }
 
         const remaining = Math.max(1000, viewerSessionDeadline - now);
         const dynLead = computeExpiryWarnLeadMs(remaining);
         const warnDelay = computeExpiryWarnDelayMs(remaining);
 
         if (warnDelay <= 0) {
-            showViewerExpiryWarning(Math.max(1, Math.ceil(remaining / 1000)));
+            if (!maxTooClose()) showViewerExpiryWarning(Math.max(1, Math.ceil(remaining / 1000)));
         } else {
             dismissViewerExpiryWarning();
             viewerExpiryWarnTimer = setTimeout(() => {
                 if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+                if (maxTooClose()) return;
                 const remNow = Math.max(1, Math.ceil((viewerSessionDeadline - Date.now()) / 1000));
                 showViewerExpiryWarning(remNow);
             }, warnDelay);
@@ -621,6 +656,80 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, remaining);
     };
 
+    // ⏳🛑 TETTO MASSIMO ASSOLUTO DEL VISORE: parte solo all'apertura del documento, mai rinnovabile.
+    const clearViewerMaxSession = () => {
+        clearTimeout(viewerMaxTimer);
+        viewerMaxTimer = null;
+        clearTimeout(viewerMaxWarnTimer);
+        viewerMaxWarnTimer = null;
+        viewerMaxDeadline = 0;
+        viewerMaxWarnAcked = false;
+        const blocker = document.getElementById(UNIVERSAL_NOTICE_BLOCKER_ID);
+        if (blocker && blocker.dataset.noticeKind === VIEWER_MAX_NOTICE_KIND) clearAllUserNotices();
+    };
+
+    // ⏳📢 Preavviso non rinnovabile (solo "Ho capito"): priorità critica, così "viewer_expiry" non lo sostituisce.
+    const showViewerMaxWarning = () => {
+        if (!viewerMaxDeadline || viewerMaxWarnAcked) return;
+        if (document.visibilityState !== 'visible') return; // 🙈 mai a scheda nascosta (al rientro si ricontrolla)
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+        const remaining = viewerMaxDeadline - Date.now();
+        if (remaining <= 0) return;
+        if (activeNoticeMeta && activeNoticeMeta.kind === VIEWER_MAX_NOTICE_KIND && document.getElementById(UNIVERSAL_NOTICE_BLOCKER_ID)) return;
+        const mins = Math.round(VIEWER_MAX_SESSION_MS / 60000);
+        renderUniversalNotice({
+            kind: VIEWER_MAX_NOTICE_KIND,
+            priority: 'critical',
+            detailText: `⏳🛑 Limite massimo di consultazione del visore (${mins} min): chiusura tra ~${formatRemainingHuman(remaining)}. Il limite non è rinnovabile: salva ciò che serve prima della chiusura.`,
+            actionLabel: 'Ho capito',
+            actionStyle: 'warn',
+            placement: 'bottom',
+            onAction: () => {
+                viewerMaxWarnAcked = true;
+                logToTerminal('vault', '⏳✅ Preavviso del limite massimo del visore preso in carico dall\'operatore.');
+            }
+        });
+        logToTerminal('warn', `⏳🛑 Limite massimo del visore: chiusura tra ~${formatRemainingHuman(remaining)} (non rinnovabile).`);
+    };
+
+    // 🛑🧹 Scadenza del tetto: chiude il visore, bonifica la RAM e impone un nuovo sblocco (senza preavviso se già scaduto).
+    const expireViewerMaxSession = (source = 'timer') => {
+        if (!viewerMaxDeadline) return;
+        const mins = Math.round(VIEWER_MAX_SESSION_MS / 60000);
+        clearViewerMaxSession();
+        logToTerminal('vault', `⏱️🛑🧹 Limite massimo del visore (${mins} min) raggiunto [${source}]: chiusura visore e bonifica RAM.`);
+        closeSandbox();
+        const sdkInst = getSdkInstance();
+        if (sdkInst && sdkInst.vaultManager) {
+            // 🔄 Azzera il throttle di blocco così la scadenza del tetto al rientro impone sempre chiusura e PIN.
+            sdkInst.vaultManager._lastFullLockAt = 0;
+            sdkInst.vaultManager.lockAll('viewer_max_session', `🔒 Tempo massimo di consultazione del visore (${mins} min) raggiunto. Inserisci il PIN o usa Passkey:`);
+        }
+    };
+
+    // ▶️🛑 Avvio: una sola volta per documento aperto; non viene mai richiamato da attività, zoom o "Continua".
+    const startViewerMaxSession = () => {
+        clearViewerMaxSession();
+        viewerMaxDeadline = Date.now() + VIEWER_MAX_SESSION_MS;
+        viewerMaxWarnTimer = setTimeout(showViewerMaxWarning, computeExpiryWarnDelayMs(VIEWER_MAX_SESSION_MS));
+        viewerMaxTimer = setTimeout(() => expireViewerMaxSession('timer'), VIEWER_MAX_SESSION_MS);
+    };
+
+    // 👁️🛑 Rientro in primo piano (timer congelati/sospensione): se il tetto è già superato chiude subito, senza preavviso.
+    const checkViewerMaxOnResume = () => {
+        if (!viewerMaxDeadline || document.visibilityState !== 'visible') return;
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) {
+            clearViewerMaxSession();
+            return;
+        }
+        const remaining = viewerMaxDeadline - Date.now();
+        if (remaining <= 0) {
+            expireViewerMaxSession('rientro');
+        } else if (remaining <= computeExpiryWarnLeadMs(VIEWER_MAX_SESSION_MS)) {
+            showViewerMaxWarning();
+        }
+    };
+
     // 🔁 Dopo lo sblocco riapre il documento che aveva ricevuto 403.
     const resumePendingOpen = () => {
         if (!pendingOpen) return;
@@ -631,7 +740,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     /**
      * 👁️🔐 Riallinea il Caveau alla riapertura della scheda in primo piano.
-     * Emette l\'eventuale log di bonifica accodato durante la chiusura in background,
+     * Emette l'eventuale log di bonifica accodato durante la chiusura in background,
      * chiude eventuali visori attivi e forza la richiesta PIN o Passkey anche se il TTL
      * nel Service Worker non è ancora scaduto.
      * @returns {boolean} True se era attiva una chiusura in background gestita al rientro.
@@ -1865,6 +1974,16 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
         ackPort.addEventListener('message', onDiagMsg);
     });
 
+    // 💓 Attività dentro il visore: dopo l'aggancio del canale il frame scrive solo sulla porta dedicata,
+    // quindi il listener su window non la riceve mai. Qui la porta riarma timer visore e blocco interfaccia.
+    activeSandboxPort.addEventListener('message', (event) => {
+        const d = event.data;
+        if (!d || typeof d !== 'object' || d.type !== 'PANZER_ACTIVITY') return;
+        if (d.nonce !== currentNonce || activeSandboxNonce !== currentNonce) return;
+        armViewerTimer(true);
+        if (sdk && sdk.vaultManager) sdk.vaultManager.resetInactivityTimer();
+    });
+
     try {
         targetWin.postMessage({
             type: 'PANZER_ATTACH_CHANNEL',
@@ -1997,6 +2116,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             const mounted = await renderAndMountSandbox();
             if (abortedByLock()) return;
             if (mounted === false) return; // Visore chiuso dall'utente durante l'elaborazione.
+            startViewerMaxSession(); // ⏳🛑 Il tetto assoluto parte solo qui, all'apertura del documento.
             armViewerTimer(true);
 
             if (sandboxTitle) {
@@ -2021,12 +2141,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
     };
 
-    // ️🔎🔒 Chiusura Visore, sigillatura canale, revoca risorse e bonifica volatile della RAM.
+    // 🔎🔒 Chiusura Visore, sigillatura canale, revoca risorse e bonifica volatile della RAM.
     const closeSandbox = () => {
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
         viewerSessionDeadline = 0;
         dismissViewerExpiryWarning();
+        clearViewerMaxSession(); // 🧹🛑 Tetto massimo, scadenza e relativo avviso sempre azzerati alla chiusura.
         if (!sandboxModal.classList.contains('active') && !activeRawBuffer) return;
         
         // 🔒 Invio del comando di bonifica e sigillatura al contesto sandboxato prima della disattivazione.
@@ -2079,8 +2200,14 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     btnCloseSandbox.addEventListener('click', closeSandbox);
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
-    window.addEventListener('pagehide', () => { closeSandbox(); });
+    window.addEventListener('pagehide', () => { clearViewerMaxSession(); closeSandbox(); });
     
+    // 👁️🛑 Controllo del tetto massimo al rientro: se già scaduto chiude subito anche dopo un rientro da background.
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkViewerMaxOnResume();
+    });
+    window.addEventListener('pageshow', checkViewerMaxOnResume);
+
     /**
      * 👁️📡 Listener di visibilità della scheda / PWA.
      * Al ritorno in primo piano verifica se il Caveau era stato chiuso in background
@@ -2094,7 +2221,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     });
 
     // 👆 Attività nella cornice del visore (zoom, chiudi): riarma il timer di pulizia.
-    sandboxModal.addEventListener('pointerdown', armViewerTimer, { passive: true });
+    sandboxModal.addEventListener('pointerdown', () => armViewerTimer(true), { passive: true });
 
     // 💓 Attività dentro l'iframe opaco (segnalata da sandbox_viewer.js): riarma timer visore e blocco interfaccia.
     window.addEventListener('message', (event) => {
@@ -2102,7 +2229,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         const d = event.data;
         if (!d || typeof d !== 'object' || d.type !== 'PANZER_ACTIVITY') return;
         if (!activeSandboxNonce || d.nonce !== activeSandboxNonce) return;
-        armViewerTimer();
+        armViewerTimer(true); // attività reale nel visore: la scadenza del visore è a inattività, quindi si sposta
         if (sdk && sdk.vaultManager) sdk.vaultManager.resetInactivityTimer();
     });
 
@@ -2261,6 +2388,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 pendingOpen = null;
                 dismissVaultClosedCard();
                 dismissViewerExpiryWarning();
+                clearViewerMaxSession();
                 viewerSessionDeadline = 0;
                 closeSandbox();
                 return;
@@ -2278,6 +2406,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             pendingOpen = null;
             dismissVaultClosedCard();
             dismissViewerExpiryWarning();
+            clearViewerMaxSession();
             viewerSessionDeadline = 0;
             closeSandbox();
         },
