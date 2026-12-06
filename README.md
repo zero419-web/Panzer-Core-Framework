@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.9.3-1f4e79" alt="SDK Badge">
-  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.5.0-2563eb" alt="App Badge">
+  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.6.0-2563eb" alt="App Badge">
   <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.3.0-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.57+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/PoC-📱_PWA_x_PA-af0000" alt="PoC Badge">
@@ -296,7 +296,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🔌 Espandi Quick Start SDK & Visore Sandbox ( Guida Concettuale all'Integrazione )</strong></summary>
 <br>
 
-   - 🧩 Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js`, con `VaultManager v1.2.3`)** e **Visore Sandbox (`js/sandbox_viewer.js` `v1.0.3.0`)**. Per i dettagli su chiamate e payload, consulta `js/app.js` (`v2.4.5.0`) nella demo.
+   - 🧩 Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js`, con `VaultManager v1.2.3`)** e **Visore Sandbox (`js/sandbox_viewer.js` `v1.0.3.0`)**. Per i dettagli su chiamate e payload, consulta `js/app.js` (`v2.4.6.0`) nella demo.
 
 ---
 
@@ -403,7 +403,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🎯 Obiettivi del Progetto e Conformità Normativa</strong></summary>
 <br>
 
-- 🌀 **Proof of Concept (PoC) Operativo:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.57+**, il client **PanzerSDK v2.3.9.3** (`VaultManager v1.2.3`), il visore isolato **Sandbox Viewer v1.0.3.0** (con **PDF.js 6.2.108** eseguito interamente all'interno dell'`iframe` isolato) e la Dashboard **App Controller v2.4.5.0**, progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
+- 🌀 **Proof of Concept (PoC) Operativo:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.57+**, il client **PanzerSDK v2.3.9.3** (`VaultManager v1.2.3`), il visore isolato **Sandbox Viewer v1.0.3.0** (con **PDF.js 6.2.108** eseguito interamente all'interno dell'`iframe` isolato) e la Dashboard **App Controller v2.4.6.0** (con `deepFreeze` ricorsivo su `PIN_MODAL_THEME` e intestazioni JSDoc con emoji), progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
 
 - 🏛️ **Allineamento Normativo e Riuso PA:** <br> Garantisce continuità operativa *offline-first* e consultazione protetta di atti e documenti per gli operatori della **Pubblica Amministrazione** sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli). Il codice è rilasciato sotto licenza europea **EUPL v1.2** ed è strutturato secondo le linee guida tecniche **AgID** e l'**Art. 69 del Codice dell'Amministrazione Digitale (CAD)** per il riuso del software.
 
@@ -444,7 +444,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (Core Engine + Client SDK, App & Viewer)</strong></summary>
 <br>
 
-Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.57+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.3` / `VaultManager v1.2.3` / `app.js` `v2.4.5.0`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco/avviso, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per il parsing (via **PDF.js 6.2.108** confinato nel visore) e la visualizzazione protetta in `iframe`.
+Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.57+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.3` / `VaultManager v1.2.3` / `app.js` `v2.4.6.0`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco/avviso, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per il parsing (via **PDF.js 6.2.108** confinato nel visore) e la visualizzazione protetta in `iframe`.
 
 <br>
 
@@ -496,7 +496,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 </details>
 
 <details>
-<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.3 / `VaultManager v1.2.3`, `app.js` v2.4.5.0 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
+<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.3 / `VaultManager v1.2.3`, `app.js` v2.4.6.0 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
 <br>
 
 - **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s), Avvisi Caveau/Visore & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), **avviso dedicato alla chiusura del Caveau**, **avviso dedicato all'inattività del visore** (`VIEWER_IDLE_MS`), coordinamento di sblocco PIN/PRF (`onPromptPin`, `_promptUnlockIfLocked`, `handleForegroundVaultResume`), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
@@ -509,9 +509,9 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), controllo rigoroso su `event.source === window.parent`, `event.origin` e `nonce`, trasferimento tramite `ArrayBuffer` binario (senza eseguire il parser PDF in `app.js`), parsing e rendering rasterizzato delle pagine PDF tramite **PDF.js 6.2.108** direttamente dentro l'`iframe` isolato del visore, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, avviso di inattività del visore, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
 
-- **❄️ Immutabilità & Hardening Client:** <br> Sigillatura delle configurazioni e del manifesto in memoria (`Object.freeze` / `deepFreeze`), sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
+- **❄️ Immutabilità & Hardening Client:** <br> Sigillatura ricorsiva degli oggetti e configurazioni in memoria tramite `deepFreeze` (`PIN_MODAL_THEME`) e `Object.freeze`, sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
 
-- **🎖️ Zero-Dipendenze:** <br> Sviluppato interamente in **🍦 Vanilla JS**, senza framework esterni e allineato ai principi di riuso dell'**Art. 69 del CAD**.
+- **🎖️ Zero-Dipendenze:** <br> Sviluppato interamente in **🍦 Vanilla JS** con intestazioni JSDoc corredate di emoji sulle funzioni, senza framework esterni e allineato ai principi di riuso dell'**Art. 69 del CAD**.
 
 </details>
 

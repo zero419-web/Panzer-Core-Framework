@@ -382,7 +382,22 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.0.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.5.0</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.0.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.0</code> )</strong></summary>
+
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ APP v2.4.6.0 (<code>❄️🛡️ Deep Freeze Ricorsivo & Intestazioni 📚✨ JSDoc con Emoji</code>)</strong></summary>
+
+<br>
+
+- ❄️🛡️ **Congelamento Ricorsivo con `deepFreeze` (`app.js` `v2.4.6.0`):** <br> Introdotta la funzione ricorsiva `deepFreeze(obj)` per sigillare a runtime l'oggetto di configurazione `PIN_MODAL_THEME` e tutte le sue proprietà/oggetti annidati, rafforzando l'immutabilità contro manomissioni UI e *prototype pollution*.
+
+<br>
+
+- 📚✨ **Documentazione JSDoc con Emoji sulle Funzioni (`app.js` `v2.4.6.0`):** <br> Aggiunte intestazioni JSDoc descrittive (con parametri, tipi di ritorno ed emoji identificative) sulle funzioni del controller per migliorare leggibilità e manutenibilità.
+
+</details>
 
 <br>
 
