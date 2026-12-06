@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.5.0
+ * v2.4.6.0
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -9,6 +9,144 @@
  * * 📜 License: EUPL-1.2
  */
 import { PanzerSDK } from './SDK.js';
+
+/**
+ * ❄️ Congela ricorsivamente un oggetto di configurazione e le sue proprietà annidate.
+ *
+ * @template T
+ * @param {T} obj - Oggetto da sigillare a runtime.
+ * @returns {T} Lo stesso oggetto congelato ricorsivamente.
+ */
+const deepFreeze = (obj) => {
+    if (!obj || typeof obj !== 'object') return obj;
+    Object.getOwnPropertyNames(obj).forEach((name) => {
+        const prop = obj[name];
+        if (prop && typeof prop === 'object') {
+            deepFreeze(prop);
+        }
+    });
+    return Object.freeze(obj);
+};
+
+/**
+ * 🎨🔒 Tema sigillato del modale PIN e Passkey PRF per l'Ente Pubblico.
+ * Immutabile a runtime tramite deepFreeze per prevenire UI spoofing e prototype pollution.
+ */
+const PIN_MODAL_THEME = deepFreeze({
+    entityName: 'Comune Generico',
+    colors: {
+        primary: '#1d4ed8',
+        cardBg: '#0f172a',
+        modalBg: '#0f172a',
+        textPrimary: '#f8fafc',
+        textSecondary: '#cbd5e1',
+        textMuted: '#94a3b8',
+        accent: '#38bdf8',
+        surfaceDark: '#1e293b',
+        surfaceDeep: '#090d16',
+        borderSubtle: '#475569',
+        borderInput: '#64748b',
+        success: '#4ade80',
+        warning: '#fbbf24',
+        error: '#f87171',
+        shadow: 'rgba(0,0,0,0.5)'
+    },
+    icons: {
+        security: '🔐🪖',
+        passkey: '🧬🔐',
+        clearField: '✕',
+        closeModal: '✕',
+        showPin: '👁️',
+        hidePin: '🙈',
+        copyPin: '📋',
+        cleanBox: '🧹',
+        generatePin: '🎲',
+        passkeyAction: '🔐🧬'
+    },
+    titles: {
+        securityBunker: 'SICUREZZA BUNKER PA',
+        passkeySetup: 'ACCESSO RAPIDO PASSKEY',
+        generatedPinLabel: '🔑🎲 PIN GENERATO (32 CARATTERI)'
+    },
+    defaults: {
+        unlockMessage: 'Inserisci il PIN di sblocco:',
+        defaultStatusColor: '#cbd5e1',
+        feedbackWarningColor: '#fbbf24',
+        feedbackSuccessColor: '#4ade80',
+        feedbackErrorColor: '#f87171',
+        feedbackInfoColor: '#38bdf8'
+    },
+    placeholders: {
+        oldPin: 'Vecchio PIN',
+        newPinSetup: 'Crea PIN (16-32 caratteri)',
+        confirmPinSetup: 'Conferma PIN',
+        newPinChange: 'Nuovo PIN (16-32 caratteri)',
+        confirmPinChange: 'Conferma Nuovo PIN',
+        currentPinPrf: 'Inserisci PIN corrente',
+        unlockPin: 'Inserisci PIN'
+    },
+    buttons: {
+        unlockSubmit: 'Sblocca Caveau',
+        setupSubmit: 'Crea Caveau Cifrato',
+        changeSubmit: 'Aggiorna PIN',
+        registerPrfSubmit: '🧬 Associa Passkey / Biometria',
+        prfUnlock: '🔐🧬 Entra con Passkey / Biometria',
+        generateRandomPin: '🎲 Genera random PIN (32)',
+        copyPin: '📋 Copia PIN (32)',
+        cleanAndReturnSetup: '🧹 Pulisci e torna alla creazione',
+        cleanAndReturnChange: '🧹 Pulisci e torna al cambio PIN',
+        cancel: 'Annulla',
+        skipPrf: 'Salta (usa solo PIN)',
+        continueWithPin: '🔐 Continua con PIN',
+        clearFieldTitle: 'Svuota campo',
+        closeModalTitle: 'Chiudi',
+        togglePinVisibilityTitle: 'Mostra o nascondi PIN generato'
+    },
+    labels: {
+        confirmSavedCheckbox: '☑️ Ho copiato e salvato il PIN al sicuro (casella attiva dopo Copia).',
+        passkeySetupPrompt: 'PIN impostato. Vuoi associare ora una Passkey / Biometria per sbloccare il caveau senza PIN?'
+    },
+    warnings: {
+        generatedPinSetup: '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito questo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza PIN (né Passkey associata) il caveau cifrato non è recuperabile.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Prima completa "Crea Caveau Cifrato", poi potrai associare Passkey / Biometria (WebAuthn PRF) per l\'accesso rapido.',
+        generatedPinChange: '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito il nuovo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza il PIN (né Passkey associata) non potrai sbloccare il caveau dopo il cambio.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Dopo il rientro, inserisci il Vecchio PIN (se non già compilato) e conferma con "Aggiorna PIN".',
+        passkeyRetryOrSkip: '⚠️ Associazione non completata - Puoi riprovare oppure cliccare "Salta" per continuare con il PIN.',
+        passkeyRetryOrPin: '⚠️ Associazione non completata — Puoi riprovare o usare il PIN.'
+    },
+    messages: {
+        pinLengthRange: '⚠️🔢 Il PIN deve essere compreso tra 16 e 32 caratteri.',
+        pinTooFewUnique: '⚠️ PIN troppo banale: usa almeno 6 caratteri differenti.',
+        pinLowEntropy: '⚠️ PIN troppo prevedibile: aumenta la varietà dei caratteri.',
+        pinSequential: '⚠️ PIN troppo banale: evita sequenze continue o invertite.',
+        pinRepeatedPattern: '⚠️ PIN troppo banale: evita blocchi o sequenze ripetute.',
+        pinRepeatedBlock: '⚠️ PIN troppo banale: evita ripetizioni di blocchi.',
+        pinWeakToken: '⚠️ PIN troppo banale: evita parole o sequenze comuni.',
+        pinRandomGenError: 'Impossibile generare un PIN casuale conforme ai requisiti',
+        pinMismatch: '❌🔄 I PIN inseriti non coincidono. Riprova.',
+        oldPinLengthRange: '⚠️🔢 Il vecchio PIN deve essere tra 16 e 32 caratteri.',
+        newPinSameAsOld: '⚠️ Il nuovo PIN non può essere identico al vecchio PIN.',
+        currentPinLengthRange: '⚠️🔢 Inserisci un PIN valido (16-32 caratteri).',
+        unlockPinLengthRange: '⚠️🔢 Inserisci un PIN valido (16-32 caratteri).',
+        genAppliedSetup: '✅🔑 Campi compilati con PIN (32). Clicca "Crea Caveau Cifrato" per proseguire.',
+        genAppliedChange: '✅🔑 Nuovo PIN (32) compilato: inserisci il Vecchio PIN e clicca "Aggiorna PIN".',
+        genReadyToCopy: '🎲🔐 PIN forte (32 caratteri) generato: copialo e salvalo prima di proseguire.',
+        genCopiedSuccess: '📋✅ PIN (32) copiato: spunta la casella per proseguire.',
+        genCopiedManual: '⚠️ Copia manuale dal campo (👁️ per visualizzare).',
+        prfUnlockFallback: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
+        prfUnlockError: '⚠️ Errore Passkey: inserisci il PIN.',
+        vaultWiped: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        wrongPinFallback: 'PIN errato. Riprova.',
+        changePinErrorFallback: 'Vecchio PIN errato o errore interno.',
+        registerPrfErrorFallback: 'Associazione annullata o non riuscita.'
+    },
+    busyLabels: {
+        creatingVault: '⏳ Creazione Caveau...',
+        registeringPasskey: '⏳ Registrazione Passkey in corso...',
+        updatingPin: '⏳ Aggiornamento PIN...',
+        registeringPrf: '⏳ Registrazione Passkey...',
+        verifyingPrf: '⏳ Verifica Passkey / Biometria...',
+        verifyingPin: '⏳ Verifica PIN...'
+    }
+});
 
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
@@ -142,6 +280,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const VIEWER_MAX_NOTICE_KIND = 'viewer_max_session';
     const VIEWER_WARN_LEAD_MS = computeExpiryWarnLeadMs(VIEWER_IDLE_MS);
     
+    /**
+     * 🖥️ Scrive una riga di diagnostica formattata nella console terminale della dashboard.
+     *
+     * @param {'info'|'success'|'warn'|'error'|'sync'|'vault'} level - Livello di log.
+     * @param {string} text - Messaggio da stampare.
+     * @returns {void}
+     */
     const logToTerminal = (level, text) => {
         const timeString = new Date().toLocaleTimeString('it-IT', { hour12: false });
         const line = document.createElement('div');
@@ -159,11 +304,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         terminalOutput.scrollTop = terminalOutput.scrollHeight;
     };
 
+    /**
+     * 🏷️ Aggiorna testo e classe CSS del badge di stato principale della dashboard.
+     *
+     * @param {string} stateText - Etichetta testuale dello stato.
+     * @param {string} badgeClass - Classe CSS da applicare al badge.
+     * @returns {void}
+     */
     const setStatusBadge = (stateText, badgeClass) => {
         statusBadge.textContent = stateText;
         statusBadge.className = `badge-status ${badgeClass}`;
     };
     
+    /**
+     * 🧹 Rimuove i flag di sincronizzazione e sessione locale dagli storage del browser.
+     *
+     * @returns {void}
+     */
     const clearPanzerSessionFlags = () => {
         try {
             localStorage.removeItem('panzer_has_ever_synced');
@@ -178,6 +335,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const NOTICE_PRIORITY = { info: 1, warning: 2, critical: 3 };
     let activeNoticeMeta = null;
 
+    /**
+     * 🧽 Rimuove eventuali avvisi o blocker attivi dell'interfaccia utente.
+     *
+     * @returns {void}
+     */
     const clearAllUserNotices = () => {
         activeNoticeMeta = null;
         for (const id of [UNIVERSAL_NOTICE_BLOCKER_ID, VAULT_LOCKED_NOTICE_ID, VAULT_CLOSED_BANNER_ID, VIEWER_WARN_NOTICE_ID]) {
@@ -186,6 +348,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
+    /**
+     * 📣 Renderizza un avviso universale a slot singolo con gestione della priorità e azione associata.
+     *
+     * @param {Object} [options] - Configurazione dell'avviso.
+     * @returns {void}
+     */
     const renderUniversalNotice = ({
         kind = 'status',
         priority = 'info',
@@ -278,6 +446,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         (document.documentElement || document.body).appendChild(banner);
     };
 
+    /**
+     * 🔕 Chiude e annulla l'avviso di scadenza imminente del visore.
+     *
+     * @returns {void}
+     */
     const dismissViewerExpiryWarning = () => {
         clearTimeout(viewerExpiryWarnTimer);
         viewerExpiryWarnTimer = null;
@@ -299,8 +472,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     let sessionStatusAt = 0;
     let sessionUnlocked = false;
 
+    /**
+     * 🔌 Restituisce l'istanza attiva di PanzerSDK se inizializzata.
+     *
+     * @returns {PanzerSDK|null} Istanza SDK o null.
+     */
     const getSdkInstance = () => (typeof sdk !== 'undefined' && sdk) ? sdk : null;
 
+    /**
+     * 🤫 Verifica se l'avviso di caveau chiuso è stato silenziato per sessione o per 7 giorni.
+     *
+     * @returns {boolean} True se l'avviso è attualmente silenziato.
+     */
     const isVaultClosedSuppressed = () => {
         const mem = (typeof window !== 'undefined' && window.__panzerSuppressMem) || null;
         try {
@@ -325,6 +508,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         return false;
     };
 
+    /**
+     * 🪟 Delega al metodo interno dell'SDK il rendering di una card di blocco modale.
+     *
+     * @param {Object} blockerCfg - Configurazione del blocker.
+     * @returns {boolean} True se il rendering tramite SDK è stato eseguito.
+     */
     const renderCardBlockerViaSdk = (blockerCfg) => {
         const sdkInst = getSdkInstance();
         if (sdkInst && typeof sdkInst._renderModalBlocker === 'function') {
@@ -334,6 +523,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         return false;
     };
 
+    /**
+     * 🔒 Mostra il modale o avviso di caveau chiuso con opzioni di sblocco o prosecuzione lettura.
+     *
+     * @param {string} [detailText] - Messaggio esplicativo mostrato all'utente.
+     * @returns {void}
+     */
     const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         const vm = getSdkInstance() && getSdkInstance().vaultManager;
         // 🤫 Mai a scheda/PWA non visibile, né per un blocco avvenuto in background.
@@ -421,14 +616,33 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
+    /**
+     * 🚨 Alias di notifica per informare l'utente che il caveau risulta bloccato.
+     *
+     * @param {string} [detailText] - Messaggio esplicativo.
+     * @returns {void}
+     */
     const showLockedVaultAlert = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         showCaveauChiusoModal(detailText);
     };
 
+    /**
+     * 🗄️ Alias di notifica per mostrare l'avviso di chiusura del caveau.
+     *
+     * @param {string} [detailText] - Messaggio esplicativo.
+     * @returns {void}
+     */
     const showVaultClosedNotice = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         showCaveauChiusoModal(detailText);
     };
 
+    /**
+     * ⏱️ Mostra il prompt di verifica attività prima della scadenza per inattività o per TTL.
+     *
+     * @param {number} secsLeft - Secondi residui stimati.
+     * @param {'idle'|'ttl'} [reason='idle'] - Motivo della scadenza imminente.
+     * @returns {void}
+     */
     const showSessionActivityPrompt = (secsLeft, reason = 'idle') => {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
         const isTtl = reason === 'ttl';
@@ -490,13 +704,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 🔁 Riabilita l'avviso di inattività (dopo conferma dell'utente).
+    /**
+     * 🔁 Reimposta il flag di preavviso di inattività di sessione.
+     *
+     * @returns {void}
+     */
     const armSessionActivityTimer = () => {
         sessionIdleWarned = false;
     };
 
+    /**
+     * ❎ Chiude la card di verifica attività di sessione.
+     *
+     * @returns {void}
+     */
     const dismissSessionActivityPrompt = () => dismissCard(SESSION_ACTIVITY_CARD_ID);
+
+    /**
+     * ❎ Chiude la card di avviso di caveau chiuso.
+     *
+     * @returns {void}
+     */
     const dismissVaultClosedCard = () => dismissCard(VAULT_CLOSED_CARD_ID);
 
+    /**
+     * 🗑️ Rimuove una card modale dal DOM e ripristina lo scorrimento della pagina.
+     *
+     * @param {string} cardId - Identificativo DOM della card.
+     * @returns {void}
+     */
     const dismissCard = (cardId) => {
         const card = document.getElementById(cardId);
         if (!card) return;
@@ -505,6 +741,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.overflow = '';
     };
 
+    /**
+     * 🔄 Aggiorna periodicamente lo stato di sblocco del caveau interrogando il VaultManager.
+     *
+     * @param {Object} vm - Istanza del VaultManager.
+     * @returns {void}
+     */
     const refreshSessionStatus = (vm) => {
         sessionStatusAt = Date.now();
         vm.checkStatus((status) => {
@@ -574,6 +816,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }, 1000);
 
+    /**
+     * ⏳ Mostra l'avviso di chiusura automatica per inattività del visore e della sessione.
+     *
+     * @param {number} secsLeft - Secondi stimati prima della chiusura.
+     * @returns {void}
+     */
     const showViewerExpiryWarning = (secsLeft) => {
         if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
         const msg = `⏳ Visore e attività: chiusura automatica tra ~${secsLeft}s per inattività. Vuoi continuare?`;
@@ -599,6 +847,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 🧹 Riavvia il timer di pulizia del visore e il preavviso (solo se il visore è aperto).
+    /**
+     * ⏱️ Arma o riallinea il timer di inattività del visore e il relativo preavviso.
+     *
+     * @param {boolean} [forceReset=false] - Forza il ricalcolo della scadenza di inattività.
+     * @returns {void}
+     */
     const armViewerTimer = (forceReset = false) => {
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
@@ -657,6 +911,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // ⏳🛑 TETTO MASSIMO ASSOLUTO DEL VISORE: parte solo all'apertura del documento, mai rinnovabile.
+    /**
+     * 🛑 Azzera timer, scadenza e avviso del tetto massimo assoluto del visore.
+     *
+     * @returns {void}
+     */
     const clearViewerMaxSession = () => {
         clearTimeout(viewerMaxTimer);
         viewerMaxTimer = null;
@@ -669,6 +928,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // ⏳📢 Preavviso non rinnovabile (solo "Ho capito"): priorità critica, così "viewer_expiry" non lo sostituisce.
+    /**
+     * 📢 Mostra l'avviso critico non rinnovabile del limite massimo di consultazione del visore.
+     *
+     * @returns {void}
+     */
     const showViewerMaxWarning = () => {
         if (!viewerMaxDeadline || viewerMaxWarnAcked) return;
         if (document.visibilityState !== 'visible') return; // 🙈 mai a scheda nascosta (al rientro si ricontrolla)
@@ -693,6 +957,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 🛑🧹 Scadenza del tetto: chiude il visore, bonifica la RAM e impone un nuovo sblocco (senza preavviso se già scaduto).
+    /**
+     * 🧹 Chiude il visore, bonifica la RAM e forza il blocco alla scadenza del tetto massimo.
+     *
+     * @param {string} [source='timer'] - Origine della scadenza.
+     * @returns {void}
+     */
     const expireViewerMaxSession = (source = 'timer') => {
         if (!viewerMaxDeadline) return;
         const mins = Math.round(VIEWER_MAX_SESSION_MS / 60000);
@@ -708,6 +978,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // ▶️🛑 Avvio: una sola volta per documento aperto; non viene mai richiamato da attività, zoom o "Continua".
+    /**
+     * ▶️ Avvia i timer di preavviso e scadenza per il tetto massimo del visore.
+     *
+     * @returns {void}
+     */
     const startViewerMaxSession = () => {
         clearViewerMaxSession();
         viewerMaxDeadline = Date.now() + VIEWER_MAX_SESSION_MS;
@@ -716,6 +991,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 👁️🛑 Rientro in primo piano (timer congelati/sospensione): se il tetto è già superato chiude subito, senza preavviso.
+    /**
+     * 👁️ Verifica il tetto massimo del visore al rientro in primo piano della scheda.
+     *
+     * @returns {void}
+     */
     const checkViewerMaxOnResume = () => {
         if (!viewerMaxDeadline || document.visibilityState !== 'visible') return;
         if (!sandboxModal || !sandboxModal.classList.contains('active')) {
@@ -731,6 +1011,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 🔁 Dopo lo sblocco riapre il documento che aveva ricevuto 403.
+    /**
+     * 🔁 Riapre nel visore l'eventuale documento rimasto in sospeso dopo uno sblocco.
+     *
+     * @returns {void}
+     */
     const resumePendingOpen = () => {
         if (!pendingOpen) return;
         const p = pendingOpen;
@@ -770,10 +1055,20 @@ document.addEventListener('DOMContentLoaded', async () => {
      * lo sblocco con PIN o WebAuthn PRF e l'associazione della credenziale PRF.
      *
      * @param {'unlock'|'setup'|'change'|'register-prf'} [mode='unlock'] - Modalità operativa del modale.
-     * @param {string} [messageText='Inserisci il PIN di sblocco:'] - Messaggio informativo mostrato all'utente.
+     * @param {string} [messageText=PIN_MODAL_THEME.defaults.unlockMessage] - Messaggio informativo mostrato all'utente.
      * @returns {void}
      */
-    const showPinModal = (mode = 'unlock', messageText = 'Inserisci il PIN di sblocco:') => {
+    const showPinModal = (mode = 'unlock', messageText = PIN_MODAL_THEME.defaults.unlockMessage) => {
+        const themeColors = PIN_MODAL_THEME.colors;
+        const themeIcons = PIN_MODAL_THEME.icons;
+        const themeTitles = PIN_MODAL_THEME.titles;
+        const themePlaceholders = PIN_MODAL_THEME.placeholders;
+        const themeButtons = PIN_MODAL_THEME.buttons;
+        const themeLabels = PIN_MODAL_THEME.labels;
+        const themeWarnings = PIN_MODAL_THEME.warnings;
+        const themeMessages = PIN_MODAL_THEME.messages;
+        const themeBusy = PIN_MODAL_THEME.busyLabels;
+
         // =========================================================================
         // 🪟 1. INIZIALIZZAZIONE CONTENITORE MODALE GLOBALE
         // =========================================================================
@@ -783,9 +1078,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             pinModal.id = 'PA-pin-manager-modal';
             pinModal.style.cssText = `
                 position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
-                background: #0f172a; z-index: 2147483647;
+                background: ${themeColors.modalBg}; z-index: 2147483647;
                 display: flex; flex-direction: column; justify-content: center; align-items: center;
-                font-family: system-ui, sans-serif; color: #f8fafc; padding: 20px; box-sizing: border-box;
+                font-family: system-ui, sans-serif; color: ${themeColors.textPrimary}; padding: 20px; box-sizing: border-box;
             `;
             document.body.appendChild(pinModal);
         }
@@ -814,8 +1109,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         if (p2El) p2El.value = draft;
                         return p1El;
                     },
-                    onAppliedMsg: '✅🔑 Nuovo PIN (32) compilato: inserisci il Vecchio PIN e clicca "Aggiorna PIN".',
-                    cleanBtnLabel: '🧹 Pulisci e torna al cambio PIN'
+                    onAppliedMsg: themeMessages.genAppliedChange,
+                    cleanBtnLabel: themeButtons.cleanAndReturnChange
                 };
             }
             return {
@@ -830,8 +1125,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                     return p1El;
                 },
-                onAppliedMsg: '✅🔑 Campi compilati con PIN (32). Clicca "Crea Caveau Cifrato" per proseguire.',
-                cleanBtnLabel: '🧹 Pulisci e torna alla creazione'
+                onAppliedMsg: themeMessages.genAppliedSetup,
+                cleanBtnLabel: themeButtons.cleanAndReturnSetup
             };
         };
 
@@ -896,10 +1191,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             randByte[0] = 0;
-            throw new Error('Impossibile generare un PIN casuale conforme ai requisiti');
+            throw new Error(themeMessages.pinRandomGenError);
         };
 
-        const setModalFeedback = (text, color = '#fbbf24') => {
+        const setModalFeedback = (text, color = themeColors.warning) => {
             const msgEl = document.getElementById('pa-pin-modal-msg');
             if (msgEl) {
                 msgEl.textContent = text;
@@ -923,7 +1218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 genInp.type = 'password';
             }
             if (eyeBtn) {
-                eyeBtn.textContent = '👁️';
+                eyeBtn.textContent = themeIcons.showPin;
             }
             if (confirmChk) {
                 confirmChk.checked = false;
@@ -964,12 +1259,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         // =========================================================================
         const validateNonTrivialPinUI = (pinStr) => {
             if (typeof pinStr !== 'string' || pinStr.length < 16 || pinStr.length > 32) {
-                return '⚠️🔢 Il PIN deve essere compreso tra 16 e 32 caratteri.';
+                return themeMessages.pinLengthRange;
             }
             const chars = Array.from(pinStr);
             const lower = pinStr.toLowerCase();
             if (new Set(chars).size < 6) {
-                return '⚠️ PIN troppo banale: usa almeno 6 caratteri differenti.';
+                return themeMessages.pinTooFewUnique;
             }
             const freq = new Map();
             for (let i = 0; i < chars.length; i++) {
@@ -981,7 +1276,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 entropy -= p * Math.log2(p);
             }
             if (entropy < 2.35) {
-                return '⚠️ PIN troppo prevedibile: aumenta la varietà dei caratteri.';
+                return themeMessages.pinLowEntropy;
             }
             let ascRun = 1;
             let descRun = 1;
@@ -1002,13 +1297,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (descRun > maxRun) maxRun = descRun;
             }
             if (maxRun >= 6) {
-                return '⚠️ PIN troppo banale: evita sequenze continue o invertite.';
+                return themeMessages.pinSequential;
             }
             for (let patLen = 1; patLen <= Math.floor(chars.length / 2); patLen++) {
                 const unit = chars.slice(0, patLen).join('');
                 const repeated = unit.repeat(Math.ceil(chars.length / patLen)).slice(0, chars.length);
                 if (repeated === pinStr) {
-                    return '⚠️ PIN troppo banale: evita blocchi o sequenze ripetute.';
+                    return themeMessages.pinRepeatedPattern;
                 }
             }
             for (let blockLen = 3; blockLen <= 8; blockLen++) {
@@ -1016,7 +1311,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const b1 = chars.slice(i, i + blockLen).join('');
                     const b2 = chars.slice(i + blockLen, i + (blockLen * 2)).join('');
                     if (b1 === b2) {
-                        return '⚠️ PIN troppo banale: evita ripetizioni di blocchi.';
+                        return themeMessages.pinRepeatedBlock;
                     }
                 }
             }
@@ -1030,7 +1325,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             for (let i = 0; i < weakTokens.length; i++) {
                 const tok = weakTokens[i];
                 if (lower.includes(tok) || compact.includes(tok)) {
-                    return '⚠️ PIN troppo banale: evita parole o sequenze comuni.';
+                    return themeMessages.pinWeakToken;
                 }
             }
             return null;
@@ -1051,17 +1346,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             inp.spellcheck = false;
             inp.autocapitalize = 'off';
             inp.setAttribute('autocorrect', 'off');
-            inp.style.cssText = 'flex: 1; width: auto; padding: 12px; box-sizing: border-box; background: #0f172a; border: 1px solid #64748b; color: #fff; font-size: 1.05rem; border-radius: 6px; text-align: center; letter-spacing: 3px; margin-bottom: 0;';
+            inp.style.cssText = `flex: 1; width: auto; padding: 12px; box-sizing: border-box; background: ${themeColors.modalBg}; border: 1px solid ${themeColors.borderInput}; color: ${themeColors.textPrimary}; font-size: 1.05rem; border-radius: 6px; text-align: center; letter-spacing: 3px; margin-bottom: 0;`;
 
             const clearBtn = document.createElement('button');
             clearBtn.type = 'button';
-            clearBtn.title = 'Svuota campo';
-            clearBtn.setAttribute('aria-label', 'Svuota campo');
-            clearBtn.style.cssText = 'padding: 12px 14px; background: #334155; color: #f8fafc; border: 1px solid #64748b; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; line-height: 1;';
-            clearBtn.textContent = '✕';
+            clearBtn.title = themeButtons.clearFieldTitle;
+            clearBtn.setAttribute('aria-label', themeButtons.clearFieldTitle);
+            clearBtn.style.cssText = `padding: 12px 14px; background: #334155; color: ${themeColors.textPrimary}; border: 1px solid ${themeColors.borderInput}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; line-height: 1;`;
+            clearBtn.textContent = themeIcons.clearField;
             clearBtn.addEventListener('click', () => {
                 inp.value = '';
-                setModalFeedback(messageText, '#cbd5e1');
+                setModalFeedback(messageText, themeColors.textSecondary);
                 inp.focus();
             });
 
@@ -1076,36 +1371,37 @@ document.addEventListener('DOMContentLoaded', async () => {
         const buildPinCardFragment = () => {
             const frag = document.createDocumentFragment();
             const card = document.createElement('div');
-            card.style.cssText = 'position: relative; background: #1e293b; border: 1px solid #475569; padding: 30px; border-radius: 12px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5);';
+            card.dataset.entityName = PIN_MODAL_THEME.entityName;
+            card.style.cssText = `position: relative; background: ${themeColors.cardBg}; border: 1px solid ${themeColors.borderSubtle}; padding: 30px; border-radius: 12px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 25px ${themeColors.shadow};`;
 
             if (canDismissModal) {
                 const closeXBtn = document.createElement('button');
                 closeXBtn.type = 'button';
                 closeXBtn.id = 'pa-pin-close-x';
-                closeXBtn.setAttribute('aria-label', 'Chiudi');
-                closeXBtn.title = 'Chiudi';
-                closeXBtn.style.cssText = 'position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; background: transparent; color: #94a3b8; border: 1px solid #475569; border-radius: 6px; cursor: pointer; font-size: 1rem; line-height: 1; display: flex; align-items: center; justify-content: center;';
-                closeXBtn.textContent = '✕';
+                closeXBtn.setAttribute('aria-label', themeButtons.closeModalTitle);
+                closeXBtn.title = themeButtons.closeModalTitle;
+                closeXBtn.style.cssText = `position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; background: transparent; color: ${themeColors.textMuted}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 1rem; line-height: 1; display: flex; align-items: center; justify-content: center;`;
+                closeXBtn.textContent = themeIcons.closeModal;
                 card.appendChild(closeXBtn);
             }
 
             const iconDiv = document.createElement('div');
             iconDiv.style.cssText = 'font-size: 36px; margin-bottom: 12px;';
-            iconDiv.textContent = '🔐🪖';
+            iconDiv.textContent = themeIcons.security;
             card.appendChild(iconDiv);
 
             const titleEl = document.createElement('h3');
-            titleEl.style.cssText = 'margin-top: 0; color: #38bdf8; font-size: 1.2rem;';
-            titleEl.textContent = 'SICUREZZA BUNKER PA';
+            titleEl.style.cssText = `margin-top: 0; color: ${themeColors.accent}; font-size: 1.2rem;`;
+            titleEl.textContent = themeTitles.securityBunker;
             card.appendChild(titleEl);
 
             const msgEl = document.createElement('p');
             msgEl.id = 'pa-pin-modal-msg';
-            msgEl.style.cssText = 'font-size: 0.9rem; color: #cbd5e1; margin-bottom: 20px;';
+            msgEl.style.cssText = `font-size: 0.9rem; color: ${themeColors.textSecondary}; margin-bottom: 20px;`;
             msgEl.textContent = messageText;
             card.appendChild(msgEl);
 
-            let buttonText = 'Sblocca Caveau';
+            let buttonText = themeButtons.unlockSubmit;
 
             if (supportsPinGenerator) {
                 const isChangeMode = (mode === 'change');
@@ -1114,27 +1410,27 @@ document.addEventListener('DOMContentLoaded', async () => {
                 setupMainView.id = isChangeMode ? 'pa-change-main-view' : 'pa-setup-main-view';
 
                 if (isChangeMode) {
-                    setupMainView.appendChild(makePinRow('pa-pin-old', 'Vecchio PIN', 'current-password', '12px'));
-                    setupMainView.appendChild(makePinRow('pa-pin-1', 'Nuovo PIN (16-32 caratteri)', 'new-password', '12px'));
-                    setupMainView.appendChild(makePinRow('pa-pin-2', 'Conferma Nuovo PIN', 'new-password', '16px'));
-                    buttonText = 'Aggiorna PIN';
+                    setupMainView.appendChild(makePinRow('pa-pin-old', themePlaceholders.oldPin, 'current-password', '12px'));
+                    setupMainView.appendChild(makePinRow('pa-pin-1', themePlaceholders.newPinChange, 'new-password', '12px'));
+                    setupMainView.appendChild(makePinRow('pa-pin-2', themePlaceholders.confirmPinChange, 'new-password', '16px'));
+                    buttonText = themeButtons.changeSubmit;
                 } else {
-                    setupMainView.appendChild(makePinRow('pa-pin-1', 'Crea PIN (16-32 caratteri)', 'new-password', '12px'));
-                    setupMainView.appendChild(makePinRow('pa-pin-2', 'Conferma PIN', 'new-password', '16px'));
-                    buttonText = 'Crea Caveau Cifrato';
+                    setupMainView.appendChild(makePinRow('pa-pin-1', themePlaceholders.newPinSetup, 'new-password', '12px'));
+                    setupMainView.appendChild(makePinRow('pa-pin-2', themePlaceholders.confirmPinSetup, 'new-password', '16px'));
+                    buttonText = themeButtons.setupSubmit;
                 }
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = 'width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;';
+                actionBtn.style.cssText = `width: 100%; padding: 12px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;`;
                 actionBtn.textContent = buttonText;
                 setupMainView.appendChild(actionBtn);
 
                 const genPinBtn = document.createElement('button');
                 genPinBtn.type = 'button';
                 genPinBtn.id = 'pa-gen-random-pin-btn';
-                genPinBtn.style.cssText = 'width: 100%; padding: 11px; margin-top: 10px; background: #090d16; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: background 0.2s;';
-                genPinBtn.textContent = '🎲 Genera random PIN (32)';
+                genPinBtn.style.cssText = `width: 100%; padding: 11px; margin-top: 10px; background: ${themeColors.surfaceDeep}; color: ${themeColors.textPrimary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: background 0.2s;`;
+                genPinBtn.textContent = themeButtons.generateRandomPin;
                 setupMainView.appendChild(genPinBtn);
 
                 card.appendChild(setupMainView);
@@ -1146,8 +1442,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const genLabel = document.createElement('label');
                 genLabel.htmlFor = 'pa-gen-pin-input';
-                genLabel.style.cssText = 'display: block; font-size: 0.85rem; color: #38bdf8; font-weight: 600; margin-bottom: 8px; text-align: center;';
-                genLabel.textContent = '🔑🎲 PIN GENERATO (32 CARATTERI)';
+                genLabel.style.cssText = `display: block; font-size: 0.85rem; color: ${themeColors.accent}; font-weight: 600; margin-bottom: 8px; text-align: center;`;
+                genLabel.textContent = themeTitles.generatedPinLabel;
                 genBox.appendChild(genLabel);
 
                 const genRow = document.createElement('div');
@@ -1159,15 +1455,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                 genInp.readOnly = true;
                 genInp.setAttribute('aria-readonly', 'true');
                 genInp.spellcheck = false;
-                genInp.style.cssText = 'flex: 1; min-width: 0; padding: 10px; box-sizing: border-box; background: #090d16; border: 1px solid #475569; color: #f8fafc; font-size: 0.92rem; border-radius: 6px; text-align: center; letter-spacing: 1px;';
+                genInp.style.cssText = `flex: 1; min-width: 0; padding: 10px; box-sizing: border-box; background: ${themeColors.surfaceDeep}; border: 1px solid ${themeColors.borderSubtle}; color: ${themeColors.textPrimary}; font-size: 0.92rem; border-radius: 6px; text-align: center; letter-spacing: 1px;`;
 
                 const eyeBtn = document.createElement('button');
                 eyeBtn.type = 'button';
                 eyeBtn.id = 'pa-gen-pin-eye-btn';
-                eyeBtn.title = 'Mostra o nascondi PIN generato';
-                eyeBtn.setAttribute('aria-label', 'Mostra o nascondi PIN generato');
-                eyeBtn.style.cssText = 'padding: 10px 11px; background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; cursor: pointer; font-size: 0.95rem; line-height: 1;';
-                eyeBtn.textContent = '👁️';
+                eyeBtn.title = themeButtons.togglePinVisibilityTitle;
+                eyeBtn.setAttribute('aria-label', themeButtons.togglePinVisibilityTitle);
+                eyeBtn.style.cssText = `padding: 10px 11px; background: ${themeColors.modalBg}; color: ${themeColors.textPrimary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 0.95rem; line-height: 1;`;
+                eyeBtn.textContent = themeIcons.showPin;
 
                 genRow.appendChild(genInp);
                 genRow.appendChild(eyeBtn);
@@ -1176,38 +1472,38 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const copyBtn = document.createElement('button');
                 copyBtn.type = 'button';
                 copyBtn.id = 'pa-gen-pin-copy-btn';
-                copyBtn.style.cssText = 'width: 100%; padding: 10px; margin-bottom: 6px; background: #0f172a; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.92rem;';
-                copyBtn.textContent = '📋 Copia PIN (32)';
+                copyBtn.style.cssText = `width: 100%; padding: 10px; margin-bottom: 6px; background: ${themeColors.modalBg}; color: ${themeColors.accent}; border: 1px solid ${themeColors.accent}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.92rem;`;
+                copyBtn.textContent = themeButtons.copyPin;
                 genBox.appendChild(copyBtn);
 
                 const copyFeedback = document.createElement('div');
                 copyFeedback.id = 'pa-gen-pin-copy-msg';
-                copyFeedback.style.cssText = 'min-height: 18px; font-size: 0.82rem; color: #4ade80; text-align: center; margin-bottom: 10px;';
+                copyFeedback.style.cssText = `min-height: 18px; font-size: 0.82rem; color: ${themeColors.success}; text-align: center; margin-bottom: 10px;`;
                 genBox.appendChild(copyFeedback);
 
                 const warnArea = document.createElement('textarea');
                 warnArea.id = 'pa-gen-pin-warning';
                 warnArea.readOnly = true;
                 warnArea.rows = 6;
-                warnArea.style.cssText = 'width: 100%; padding: 10px; box-sizing: border-box; background: #0f172a; border: 1px solid #475569; color: #cbd5e1; font-size: 0.82rem; line-height: 1.45; border-radius: 6px; resize: none; overflow-y: auto; margin-bottom: 12px;';
+                warnArea.style.cssText = `width: 100%; padding: 10px; box-sizing: border-box; background: ${themeColors.modalBg}; border: 1px solid ${themeColors.borderSubtle}; color: ${themeColors.textSecondary}; font-size: 0.82rem; line-height: 1.45; border-radius: 6px; resize: none; overflow-y: auto; margin-bottom: 12px;`;
                 warnArea.value = isChangeMode
-                    ? '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito il nuovo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza il PIN (né Passkey associata) non potrai sbloccare il caveau dopo il cambio.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Dopo il rientro, inserisci il Vecchio PIN (se non già compilato) e conferma con "Aggiorna PIN".'
-                    : '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito questo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza PIN (né Passkey associata) il caveau cifrato non è recuperabile.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Prima completa "Crea Caveau Cifrato", poi potrai associare Passkey / Biometria (WebAuthn PRF) per l\'accesso rapido.';
+                    ? themeWarnings.generatedPinChange
+                    : themeWarnings.generatedPinSetup;
                 genBox.appendChild(warnArea);
 
                 const confirmRow = document.createElement('label');
                 confirmRow.id = 'pa-gen-pin-confirm-row';
                 confirmRow.htmlFor = 'pa-gen-pin-confirm-chk';
-                confirmRow.style.cssText = 'display: flex; gap: 8px; align-items: flex-start; font-size: 0.84rem; color: #f8fafc; cursor: not-allowed; opacity: 0.5; margin-bottom: 12px;';
+                confirmRow.style.cssText = `display: flex; gap: 8px; align-items: flex-start; font-size: 0.84rem; color: ${themeColors.textPrimary}; cursor: not-allowed; opacity: 0.5; margin-bottom: 12px;`;
 
                 const confirmChk = document.createElement('input');
                 confirmChk.type = 'checkbox';
                 confirmChk.id = 'pa-gen-pin-confirm-chk';
                 confirmChk.disabled = true;
-                confirmChk.style.cssText = 'margin-top: 2px; width: 16px; height: 16px; accent-color: #2563eb; cursor: pointer; flex-shrink: 0;';
+                confirmChk.style.cssText = `margin-top: 2px; width: 16px; height: 16px; accent-color: ${themeColors.primary}; cursor: pointer; flex-shrink: 0;`;
 
                 const confirmSpan = document.createElement('span');
-                confirmSpan.textContent = '☑️ Ho copiato e salvato il PIN al sicuro (casella attiva dopo Copia).';
+                confirmSpan.textContent = themeLabels.confirmSavedCheckbox;
 
                 confirmRow.appendChild(confirmChk);
                 confirmRow.appendChild(confirmSpan);
@@ -1217,39 +1513,39 @@ document.addEventListener('DOMContentLoaded', async () => {
                 cleanAndReturnBtn.type = 'button';
                 cleanAndReturnBtn.id = 'pa-gen-pin-clean-btn';
                 cleanAndReturnBtn.disabled = true;
-                cleanAndReturnBtn.style.cssText = 'width: 100%; padding: 11px; background: #090d16; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.92rem; opacity: 0.55;';
-                cleanAndReturnBtn.textContent = isChangeMode ? '🧹 Pulisci e torna al cambio PIN' : '🧹 Pulisci e torna alla creazione';
+                cleanAndReturnBtn.style.cssText = `width: 100%; padding: 11px; background: ${themeColors.surfaceDeep}; color: ${themeColors.textPrimary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.92rem; opacity: 0.55;`;
+                cleanAndReturnBtn.textContent = isChangeMode ? themeButtons.cleanAndReturnChange : themeButtons.cleanAndReturnSetup;
                 genBox.appendChild(cleanAndReturnBtn);
 
                 card.appendChild(genBox);
             } else if (mode === 'register-prf') {
-                card.appendChild(makePinRow('pa-pin-1', 'Inserisci PIN corrente', 'current-password', '12px'));
+                card.appendChild(makePinRow('pa-pin-1', themePlaceholders.currentPinPrf, 'current-password', '12px'));
                 const cancelBtn = document.createElement('button');
                 cancelBtn.type = 'button';
                 cancelBtn.id = 'pa-pin-cancel-btn';
-                cancelBtn.style.cssText = 'width: 100%; padding: 10px; margin-bottom: 12px; background: #0f172a; color: #cbd5e1; border: 1px solid #475569; border-radius: 6px; cursor: pointer; font-size: 0.9rem;';
-                cancelBtn.textContent = 'Annulla';
+                cancelBtn.style.cssText = `width: 100%; padding: 10px; margin-bottom: 12px; background: ${themeColors.modalBg}; color: ${themeColors.textSecondary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 0.9rem;`;
+                cancelBtn.textContent = themeButtons.cancel;
                 card.appendChild(cancelBtn);
-                buttonText = '🧬 Associa Passkey / Biometria';
+                buttonText = themeButtons.registerPrfSubmit;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = 'width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;';
+                actionBtn.style.cssText = `width: 100%; padding: 12px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;`;
                 actionBtn.textContent = buttonText;
                 card.appendChild(actionBtn);
             } else {
-                card.appendChild(makePinRow('pa-pin-1', 'Inserisci PIN', 'current-password', '12px'));
+                card.appendChild(makePinRow('pa-pin-1', themePlaceholders.unlockPin, 'current-password', '12px'));
                 const prfBtn = document.createElement('button');
                 prfBtn.type = 'button';
                 prfBtn.id = 'pa-prf-unlock-btn';
-                prfBtn.style.cssText = 'display: none; width: 100%; padding: 10px; margin-bottom: 14px; background: #0f172a; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem;';
-                prfBtn.textContent = '🔐🧬 Entra con Passkey / Biometria';
+                prfBtn.style.cssText = `display: none; width: 100%; padding: 10px; margin-bottom: 14px; background: ${themeColors.modalBg}; color: ${themeColors.accent}; border: 1px solid ${themeColors.accent}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem;`;
+                prfBtn.textContent = themeButtons.prfUnlock;
                 card.appendChild(prfBtn);
-                buttonText = 'Sblocca Caveau';
+                buttonText = themeButtons.unlockSubmit;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = 'width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;';
+                actionBtn.style.cssText = `width: 100%; padding: 12px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;`;
                 actionBtn.textContent = buttonText;
                 card.appendChild(actionBtn);
             }
@@ -1313,7 +1609,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 eyeBtn.addEventListener('click', () => {
                     const isHidden = genInp.type === 'password';
                     genInp.type = isHidden ? 'text' : 'password';
-                    eyeBtn.textContent = isHidden ? '🙈' : '👁️';
+                    eyeBtn.textContent = isHidden ? themeIcons.hidePin : themeIcons.showPin;
                 });
             }
 
@@ -1342,11 +1638,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (copyFeedback) {
                         if (copiedOk) {
                             enableConfirmCheckboxAfterCopy();
-                            copyFeedback.textContent = '📋✅ PIN (32) copiato: spunta la casella per proseguire.';
-                            copyFeedback.style.color = '#4ade80';
+                            copyFeedback.textContent = themeMessages.genCopiedSuccess;
+                            copyFeedback.style.color = themeColors.success;
                         } else {
-                            copyFeedback.textContent = '⚠️ Copia manuale dal campo (👁️ per visualizzare).';
-                            copyFeedback.style.color = '#fbbf24';
+                            copyFeedback.textContent = themeMessages.genCopiedManual;
+                            copyFeedback.style.color = themeColors.warning;
                         }
                     }
                 });
@@ -1361,7 +1657,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     generatedPinDraft = generateRandomStrongPin32();
                     genInp.type = 'password';
                     genInp.value = generatedPinDraft;
-                    if (eyeBtn) eyeBtn.textContent = '👁️';
+                    if (eyeBtn) eyeBtn.textContent = themeIcons.showPin;
                     if (confirmChk) {
                         confirmChk.checked = false;
                         confirmChk.disabled = true;
@@ -1379,7 +1675,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                     setupMainView.style.display = 'none';
                     genBox.style.display = 'block';
-                    setModalFeedback('🎲🔐 PIN forte (32 caratteri) generato: copialo e salvalo prima di proseguire.', '#38bdf8');
+                    setModalFeedback(themeMessages.genReadyToCopy, themeColors.accent);
                 });
             }
 
@@ -1397,7 +1693,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     scrubGeneratedPinBox();
                     genBox.style.display = 'none';
                     setupMainView.style.display = 'block';
-                    setModalFeedback(targetMeta.onAppliedMsg, '#4ade80');
+                    setModalFeedback(targetMeta.onAppliedMsg, themeColors.success);
                     if (focusTarget) focusTarget.focus();
                 });
             }
@@ -1416,7 +1712,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (!sdk || !sdk.vaultManager || typeof sdk.vaultManager.unlockVaultWithFallback !== 'function') return;
                 prfBtn.disabled = true;
                 const origText = prfBtn.textContent;
-                prfBtn.textContent = '⏳ Verifica Passkey / Biometria...';
+                prfBtn.textContent = themeBusy.verifyingPrf;
 
                 try {
                     const unlocked = await sdk.vaultManager.unlockVaultWithFallback(() => {});
@@ -1427,14 +1723,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                     } else {
                         prfBtn.disabled = false;
                         prfBtn.textContent = origText;
-                        setModalFeedback('🔐 Passkey non disponibile o annullata: inserisci il PIN.', '#fbbf24');
+                        setModalFeedback(themeMessages.prfUnlockFallback, themeColors.warning);
                         logToTerminal('info', '🔐 Fallback al PIN: sblocco PRF non completato.');
                         if (pin1Input) pin1Input.focus();
                     }
                 } catch (_) {
                     prfBtn.disabled = false;
                     prfBtn.textContent = origText;
-                    setModalFeedback('⚠️ Errore Passkey: inserisci il PIN.', '#fbbf24');
+                    setModalFeedback(themeMessages.prfUnlockError, themeColors.warning);
                     logToTerminal('warn', '⚠️ Fallback al PIN durante sblocco PRF.');
                     if (pin1Input) pin1Input.focus();
                 }
@@ -1463,12 +1759,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const strengthErr = validateNonTrivialPinUI(p1Val);
                 if (strengthErr) {
-                    setModalFeedback(strengthErr, '#fbbf24');
+                    setModalFeedback(strengthErr, themeColors.warning);
                     if (p1El) p1El.focus();
                     return;
                 }
                 if (p1Val !== p2Val) {
-                    setModalFeedback('❌🔄 I PIN inseriti non coincidono. Riprova.', '#f87171');
+                    setModalFeedback(themeMessages.pinMismatch, themeColors.error);
                     if (p2El) p2El.focus();
                     return;
                 }
@@ -1482,7 +1778,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     setupPinTemp = p1Val;
                     btn.disabled = true;
                     const origSetupText = btn.textContent;
-                    btn.textContent = '⏳ Creazione Caveau...';
+                    btn.textContent = themeBusy.creatingVault;
 
                     sdk.vaultManager.submitPin(setupPinTemp, 'setup', async (res) => {
                         btn.disabled = false;
@@ -1500,36 +1796,37 @@ document.addEventListener('DOMContentLoaded', async () => {
                             if (canPrf && typeof sdk.vaultManager.registerPrfCredential === 'function') {
                                 const prfFrag = document.createDocumentFragment();
                                 const prfCard = document.createElement('div');
-                                prfCard.style.cssText = 'position: relative; background: #1e293b; border: 1px solid #475569; padding: 30px; border-radius: 12px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.5);';
+                                prfCard.dataset.entityName = PIN_MODAL_THEME.entityName;
+                                prfCard.style.cssText = `position: relative; background: ${themeColors.surfaceDark}; border: 1px solid ${themeColors.borderSubtle}; padding: 30px; border-radius: 12px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 25px ${themeColors.shadow};`;
 
                                 const prfIcon = document.createElement('div');
                                 prfIcon.style.cssText = 'font-size: 36px; margin-bottom: 12px;';
-                                prfIcon.textContent = '🧬🔐';
+                                prfIcon.textContent = themeIcons.passkey;
                                 prfCard.appendChild(prfIcon);
 
                                 const prfTitle = document.createElement('h3');
-                                prfTitle.style.cssText = 'margin-top: 0; color: #38bdf8; font-size: 1.2rem;';
-                                prfTitle.textContent = 'ACCESSO RAPIDO PASSKEY';
+                                prfTitle.style.cssText = `margin-top: 0; color: ${themeColors.accent}; font-size: 1.2rem;`;
+                                prfTitle.textContent = themeTitles.passkeySetup;
                                 prfCard.appendChild(prfTitle);
 
                                 const prfMsg = document.createElement('p');
                                 prfMsg.id = 'pa-prf-setup-msg';
-                                prfMsg.style.cssText = 'font-size: 0.9rem; color: #cbd5e1; margin-bottom: 20px;';
-                                prfMsg.textContent = 'PIN impostato. Vuoi associare ora una Passkey / Biometria per sbloccare il caveau senza PIN?';
+                                prfMsg.style.cssText = `font-size: 0.9rem; color: ${themeColors.textSecondary}; margin-bottom: 20px;`;
+                                prfMsg.textContent = themeLabels.passkeySetupPrompt;
                                 prfCard.appendChild(prfMsg);
 
                                 const regBtn = document.createElement('button');
                                 regBtn.type = 'button';
                                 regBtn.id = 'pa-prf-register-btn';
-                                regBtn.style.cssText = 'width: 100%; padding: 12px; margin-bottom: 10px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem;';
-                                regBtn.textContent = '🔐🧬 Associa Passkey / Biometria';
+                                regBtn.style.cssText = `width: 100%; padding: 12px; margin-bottom: 10px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem;`;
+                                regBtn.textContent = themeButtons.prfUnlock;
                                 prfCard.appendChild(regBtn);
 
                                 const skipBtn = document.createElement('button');
                                 skipBtn.type = 'button';
                                 skipBtn.id = 'pa-prf-skip-btn';
-                                skipBtn.style.cssText = 'width: 100%; padding: 10px; background: #0f172a; color: #cbd5e1; border: 1px solid #475569; border-radius: 6px; cursor: pointer; font-size: 0.9rem;';
-                                skipBtn.textContent = 'Salta (usa solo PIN)';
+                                skipBtn.style.cssText = `width: 100%; padding: 10px; background: ${themeColors.modalBg}; color: ${themeColors.textSecondary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 0.9rem;`;
+                                skipBtn.textContent = themeButtons.skipPrf;
                                 prfCard.appendChild(skipBtn);
 
                                 prfFrag.appendChild(prfCard);
@@ -1548,7 +1845,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                                         regBtn.disabled = true;
                                         if (skipBtn) skipBtn.disabled = true;
                                         const origRegText = regBtn.textContent;
-                                        regBtn.textContent = '⏳ Registrazione Passkey in corso...';
+                                        regBtn.textContent = themeBusy.registeringPasskey;
 
                                         const regRes = await sdk.vaultManager.registerPrfCredential(setupPinTemp);
                                         if (setupPinTemp) {
@@ -1563,8 +1860,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                                             if (skipBtn) skipBtn.disabled = false;
                                             regBtn.textContent = origRegText;
                                             if (setupMsg) {
-                                                setupMsg.textContent = `⚠️ Associazione non completata - Puoi riprovare oppure cliccare "Salta" per continuare con il PIN.`;
-                                                setupMsg.style.color = '#fbbf24';
+                                                setupMsg.textContent = themeWarnings.passkeyRetryOrSkip;
+                                                setupMsg.style.color = themeColors.warning;
                                             }
                                             logToTerminal('warn', `⚠️ Associazione PRF non completata -> fallback al solo PIN: ${regRes?.error || 'annullata'}`);
                                         }
@@ -1576,11 +1873,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                         } else {
                             setupPinTemp = '';
                             if (res && (res.wiped || (res.attemptsLeft === 0) || (res.error && res.error.toLowerCase().includes("rimasti 0")))) {
-                                setModalFeedback('🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.', '#f87171');
+                                setModalFeedback(themeMessages.vaultWiped, themeColors.error);
                                 clearPanzerSessionFlags();
                                 setTimeout(() => window.location.reload(), 1200);
                             } else {
-                                setModalFeedback(`❌🔒 ${res?.error || "PIN errato. Riprova."}`, '#f87171');
+                                setModalFeedback(`❌🔒 ${res?.error || themeMessages.wrongPinFallback}`, themeColors.error);
                                 if (pin1Input) pin1Input.focus();
                             }
                         }
@@ -1591,13 +1888,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const oldVal = oldEl ? oldEl.value : '';
 
                     if (!oldVal || oldVal.length < 16 || oldVal.length > 32) {
-                        setModalFeedback('⚠️🔢 Il vecchio PIN deve essere tra 16 e 32 caratteri.', '#fbbf24');
+                        setModalFeedback(themeMessages.oldPinLengthRange, themeColors.warning);
                         if (oldEl) oldEl.focus();
                         return;
                     }
 
                     if (oldVal === p1Val) {
-                        setModalFeedback('⚠️ Il nuovo PIN non può essere identico al vecchio PIN.', '#fbbf24');
+                        setModalFeedback(themeMessages.newPinSameAsOld, themeColors.warning);
                         if (pin1Input) pin1Input.focus();
                         return;
                     }
@@ -1605,7 +1902,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     oldEl.value = '';
                     btn.disabled = true;
                     const origChangeText = btn.textContent;
-                    btn.textContent = '⏳ Aggiornamento PIN...';
+                    btn.textContent = themeBusy.updatingPin;
 
                     sdk.vaultManager.changePin(oldVal, p1Val, (res) => {
                         btn.disabled = false;
@@ -1615,9 +1912,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                             closeModalCleanly();
                             logToTerminal('success', '🔑✅ PIN modificato con successo.');
                         } else {
-                            const errMsg = res?.error || 'Vecchio PIN errato o errore interno.';
+                            const errMsg = res?.error || themeMessages.changePinErrorFallback;
                             logToTerminal('error', `❌🔑 Errore cambio PIN: ${errMsg}`);
-                            setModalFeedback(`❌🔑 ${errMsg}`, '#f87171');
+                            setModalFeedback(`❌🔑 ${errMsg}`, themeColors.error);
                             if (oldEl) oldEl.focus();
                         }
                     });
@@ -1626,7 +1923,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // 🧬 Associazione Passkey PRF su caveau già configurato
                 const pinVal = pin1Input.value;
                 if (pinVal.length < 16 || pinVal.length > 32) {
-                    setModalFeedback('⚠️🔢 Inserisci un PIN valido (16-32 caratteri).', '#fbbf24');
+                    setModalFeedback(themeMessages.currentPinLengthRange, themeColors.warning);
                     if (pin1Input) pin1Input.focus();
                     return;
                 }
@@ -1635,7 +1932,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 btn.disabled = true;
                 if (cancelBtn) cancelBtn.disabled = true;
                 const origBtnText = btn.textContent;
-                btn.textContent = '⏳ Registrazione Passkey...';
+                btn.textContent = themeBusy.registeringPrf;
 
                 sdk.vaultManager.registerPrfCredential(pinVal).then((res) => {
                     btn.disabled = false;
@@ -1645,17 +1942,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                         closeModalCleanly();
                         logToTerminal('success', '🔐🧬 Passkey PRF associata correttamente al caveau.');
                     } else {
-                        const errMsg = res?.error || 'Associazione annullata o non riuscita.';
+                        const errMsg = res?.error || themeMessages.registerPrfErrorFallback;
                         logToTerminal('warn', `⚠️ Associazione Passkey PRF fallita -> fallback al PIN: ${errMsg}`);
-                        setModalFeedback(`⚠️ Associazione non completata — Puoi riprovare o usare il PIN.`, '#fbbf24');
+                        setModalFeedback(themeWarnings.passkeyRetryOrPin, themeColors.warning);
 
                         const cardEl = pinModal.querySelector('div');
                         if (cardEl && !document.getElementById('pa-prf-to-pin-btn')) {
                             const toPinBtn = document.createElement('button');
                             toPinBtn.type = 'button';
                             toPinBtn.id = 'pa-prf-to-pin-btn';
-                            toPinBtn.style.cssText = 'width: 100%; padding: 10px; margin-top: 10px; background: #0f172a; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem;';
-                            toPinBtn.textContent = '🔐 Continua con PIN';
+                            toPinBtn.style.cssText = `width: 100%; padding: 10px; margin-top: 10px; background: ${themeColors.modalBg}; color: ${themeColors.accent}; border: 1px solid ${themeColors.accent}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem;`;
+                            toPinBtn.textContent = themeButtons.continueWithPin;
                             toPinBtn.addEventListener('click', () => {
                                 if (sdk && sdk.vaultManager && typeof sdk.vaultManager.checkStatus === 'function') {
                                     sdk.vaultManager.checkStatus((st) => {
@@ -1679,7 +1976,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 // 🔓 Sblocco caveau tramite PIN
                 const pinVal = pin1Input.value;
                 if (pinVal.length < 16 || pinVal.length > 32) {
-                    setModalFeedback('⚠️🔢 Inserisci un PIN valido (16-32 caratteri).', '#fbbf24');
+                    setModalFeedback(themeMessages.unlockPinLengthRange, themeColors.warning);
                     if (pin1Input) pin1Input.focus();
                     return;
                 }
@@ -1687,7 +1984,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 btn.disabled = true;
                 const origUnlockText = btn.textContent;
-                btn.textContent = '⏳ Verifica PIN...';
+                btn.textContent = themeBusy.verifyingPin;
 
                 sdk.vaultManager.submitPin(pinVal, 'unlock', (res) => {
                     btn.disabled = false;
@@ -1701,11 +1998,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                         resumePendingOpen();
                     } else {
                         if (res && res.wiped) {
-                            setModalFeedback('🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.', '#f87171');
+                            setModalFeedback(themeMessages.vaultWiped, themeColors.error);
                             clearPanzerSessionFlags();
                             setTimeout(() => window.location.reload(), 1200);
                         } else {
-                            setModalFeedback(`❌🔒 ${res?.error || "PIN errato. Riprova."}`, '#f87171');
+                            setModalFeedback(`❌🔒 ${res?.error || themeMessages.wrongPinFallback}`, themeColors.error);
                             if (pin1Input) pin1Input.focus();
                         }
                     }
@@ -1728,6 +2025,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // 🔍❄️ Helper per MIME Type
     const CoreUtils = Object.freeze({
+        /**
+         * 🔎 Determina il MIME type più affidabile a partire dall'header HTTP o dall'estensione dell'URL.
+         *
+         * @param {string} url - URL o percorso della risorsa.
+         * @param {string} headerType - Content-Type ricevuto dalla risposta.
+         * @returns {string} MIME type risolto.
+         */
         detectMimeType(url, headerType) {
             if (headerType && headerType !== 'application/octet-stream' && headerType !== 'text/plain') {
                 return headerType;
@@ -1747,6 +2051,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // 🔌 Chiude e rilascia l'eventuale porta MessageChannel attiva verso il visore.
+    /**
+     * 🔌 Chiude e rilascia la porta MessageChannel attiva verso il frame sandboxato.
+     *
+     * @returns {void}
+     */
     const closeSandboxPort = () => {
         if (activeSandboxPort) {
             try {
@@ -1757,6 +2066,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 🔭 Invio comandi al visore tramite porta MessageChannel dedicata (con fallback su window.postMessage).
+    /**
+     * 📡 Invia un messaggio autenticato tramite nonce al visore sandboxato.
+     *
+     * @param {Object} payload - Oggetto comando da recapitare al visore.
+     * @returns {boolean} True se l'invio è stato effettuato.
+     */
     const postToSandboxFrame = (payload) => {
         if (!sandboxFrame || !sandboxFrame.contentWindow || !activeSandboxNonce) return false;
         const msg = {
@@ -1775,6 +2090,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
+    /**
+     * 🔍 Applica il livello di zoom corrente al documento montato nel visore sandboxato.
+     *
+     * @returns {void}
+     */
     const applyZoom = () => {
         if (!activeMimeType) return;
         const posted = postToSandboxFrame({
@@ -1808,6 +2128,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // 📥 Lettura di un file del visore dal contesto principale (passa dal Service Worker).
+    /**
+     * 📥 Scarica dal contesto principale un asset necessario al visore sandboxato.
+     *
+     * @param {string} path - Percorso relativo dell'asset.
+     * @returns {Promise<Response>} Risposta HTTP valida.
+     */
     const fetchViewerAsset = async (path) => {
         const res = await fetch(path);
         if (!res.ok) throw new Error(`${path} non disponibile (HTTP ${res.status})`);
@@ -1815,6 +2141,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // 🖼️📄 Generatore del visore protetto.
+/**
+ * 🖼️ Costruisce, aggancia e alimenta il documento isolato dentro il frame sandbox.
+ *
+ * @returns {Promise<boolean|undefined>} Esito del riscontro del visore o undefined in caso di interruzione.
+ */
 const renderAndMountSandbox = async () => {
     const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
     if (!sandboxFrame || !targetWin) {
@@ -2049,6 +2380,13 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
 };
 
     // 🔒 Visore Sandbox Protetto per la consultazione in sola lettura di atti, immagini e documenti PA.
+    /**
+     * 🔒 Recupera una risorsa protetta e la apre nel visore sandboxato in sola lettura.
+     *
+     * @param {string} url - URL o percorso della risorsa da aprire.
+     * @param {string} fileName - Nome leggibile visualizzato nella barra del visore.
+     * @returns {Promise<void>}
+     */
     const openInSandbox = async (url, fileName) => {
         const openGeneration = fullLockGeneration;
         // 🛡️ Se nel frattempo è scattato un blocco totale, nulla di quanto caricato deve restare in memoria o a video.
@@ -2187,6 +2525,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     // 🔎🔒 Chiusura Visore, sigillatura canale, revoca risorse e bonifica volatile della RAM.
+    /**
+     * 🧹 Chiude il visore sandboxato, revoca gli Object URL e bonifica i buffer in RAM.
+     *
+     * @returns {void}
+     */
     const closeSandbox = () => {
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
@@ -2501,6 +2844,12 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     let runProtectedManifestLoader = null;
 
     // 📦 Esegue il caricamento di Res-PA-manifest.json solo quando il caveau non è bloccato in fase di riapertura
+    /**
+     * 📦 Coordina il caricamento del manifest protetto evitando richieste premature durante il blocco.
+     *
+     * @param {Function} [loaderFn] - Funzione asincrona che scarica ed elabora il manifest.
+     * @returns {void}
+     */
     const loadProtectedManifestSafe = (loaderFn) => {
         if (typeof loaderFn === 'function') {
             runProtectedManifestLoader = loaderFn;
@@ -2534,6 +2883,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     // 🔓 Richiama questo helper appena il caveau viene sbloccato con PIN o Passkey
+    /**
+     * 🔓 Esegue l'eventuale caricamento del manifest accodato dopo lo sblocco del caveau.
+     *
+     * @returns {void}
+     */
     const flushPendingManifestLoad = () => {
         if (pendingManifestLoad && typeof runProtectedManifestLoader === 'function') {
             pendingManifestLoad = false;
@@ -2622,6 +2976,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
 
     // 📊🔎🗄️ Rendering Tabella Ispezione Stiva.
+    /**
+     * 📊 Aggiorna e renderizza la tabella di ispezione delle risorse in cache e nel manifest.
+     *
+     * @returns {Promise<void>}
+     */
     const renderStorageTable = async () => {
         const showCore = toggleCoreAssets ? toggleCoreAssets.checked : true;
 
@@ -2764,14 +3123,14 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 const res = await fetch(getDefined_Manifest_Assets);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-                const deepFreeze = (obj) => {
+                const freezeManifest = (obj) => {
                     Object.getOwnPropertyNames(obj).forEach(name => {
                         const prop = obj[name];
-                        if (prop && typeof prop === 'object') deepFreeze(prop);
+                        if (prop && typeof prop === 'object') freezeManifest(prop);
                     });
                     return Object.freeze(obj);
                 };
-                manifestCache = deepFreeze(await res.json());
+                manifestCache = freezeManifest(await res.json());
 
                 logToTerminal('success', `✅📜🛒 Manifesto caricato: ${manifestCache.ente} (v${manifestCache.version})`);
 
