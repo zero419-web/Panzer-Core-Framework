@@ -7,6 +7,8 @@ releaseDate: 2026-12-06
 logo: https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg
 platforms:
   - web
+categories:
+  - document-management
 organisation:
   name: zero419-web
   uri: https://github.com/zero419-web/
@@ -14,9 +16,8 @@ developmentStatus: development
 softwareType: standalone/web
 description:
   it:
-    shortDescription: >-
-      Blueprint Zero-Trust & Zero-Dependency per operatori PA sul campo con PWA
-      Offline-First, caveau cifrato e Visore Sandbox isolato.
+    shortDescription: Blueprint Zero-Trust & Zero-Dependency per operatori PA sul
+      campo con PWA Offline-First, caveau cifrato e Visore Sandbox isolato.
     longDescription: >
       Blueprint architetturale di difesa attiva e Proof of Concept (PoC) per
       Progressive Web App (PWA) Zero-Dependency basata su Core Panzer in
@@ -46,22 +47,27 @@ description:
       Il framework include un SDK modulare e una Dashboard PA per Sync Download,
       monitoraggio telemetrico della cache e gestione documentale protetta.
     features:
-      - Blueprint Zero-Trust per operatori PA sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli).
-      - Caveau locale cifrato (AES-GCM 256-bit) con sblocco PIN (PBKDF2) o Passkey/Biometria (WebAuthn PRF).
-      - Service Worker Panzer Core offline-first (Bunker Mode) con sync adattiva e anti-Lie-Fi.
-      - Visore Sandbox isolato in iframe per consultazione protetta di PDF e atti sul campo.
-      - Bonifica RAM, auto-lock, purga locale atomica e verifica forense binaria (DNA Check).
+      - Blueprint Zero-Trust per operatori PA sul campo (Polizia Locale,
+        Protezione Civile, Sanità, Controlli).
+      - Caveau locale cifrato (AES-GCM 256-bit) con sblocco PIN (PBKDF2) o
+        Passkey/Biometria (WebAuthn PRF).
+      - Service Worker Panzer Core offline-first (Bunker Mode) con sync adattiva
+        e anti-Lie-Fi.
+      - Visore Sandbox isolato in iframe per consultazione protetta di PDF e
+        atti sul campo.
+      - Bonifica RAM, auto-lock, purga locale atomica e verifica forense binaria
+        (DNA Check).
       - Hardening anti-profiling con sterilizzazione errori e jitter temporale.
   en:
-    shortDescription: >-
-      Zero-Trust & Zero-Dependency security blueprint for PA field operators
-      with Offline-First PWA, encrypted vault, and isolated Sandbox Viewer.
+    shortDescription: Zero-Trust & Zero-Dependency security blueprint for PA field
+      operators with Offline-First PWA, encrypted vault, and isolated Sandbox
+      Viewer.
     longDescription: >
       Active-defense architectural blueprint and Proof of Concept (PoC) for a
-      sovereign, Zero-Dependency Progressive Web App (PWA) powered by Panzer Core
-      under a Zero-Trust paradigm, designed to protect Public Administration
-      personnel operating in the field, on shared devices, or in critical
-      scenarios with absent or degraded connectivity.
+      sovereign, Zero-Dependency Progressive Web App (PWA) powered by Panzer
+      Core under a Zero-Trust paradigm, designed to protect Public
+      Administration personnel operating in the field, on shared devices, or in
+      critical scenarios with absent or degraded connectivity.
 
       Tailored for Local Police, Civil Protection, community healthcare, and
       environmental/technical inspections, the system ensures offline-first
@@ -82,11 +88,16 @@ description:
       The framework includes a modular SDK and a PA Dashboard for Sync Download,
       cache telemetry monitoring, and protected document workflows.
     features:
-      - Zero-Trust security blueprint for PA field operators (Police, Civil Protection, Healthcare, Inspections).
-      - Local encrypted vault (AES-GCM 256-bit) with PIN (PBKDF2) or Passkey (WebAuthn PRF) unlocking.
-      - Offline-first Panzer Core Service Worker (Bunker Mode) with adaptive sync and anti-Lie-Fi.
-      - Isolated iframe Sandbox Viewer for protected field consultation of PDFs and records.
-      - Active RAM zeroization, auto-lock, atomic local purge, and forensic binary checks (DNA Check).
+      - Zero-Trust security blueprint for PA field operators (Police, Civil
+        Protection, Healthcare, Inspections).
+      - Local encrypted vault (AES-GCM 256-bit) with PIN (PBKDF2) or Passkey
+        (WebAuthn PRF) unlocking.
+      - Offline-first Panzer Core Service Worker (Bunker Mode) with adaptive
+        sync and anti-Lie-Fi.
+      - Isolated iframe Sandbox Viewer for protected field consultation of PDFs
+        and records.
+      - Active RAM zeroization, auto-lock, atomic local purge, and forensic
+        binary checks (DNA Check).
       - Anti-profiling hardening with error sanitization and timing jitter.
 legal:
   license: EUPL-1.2
@@ -101,3 +112,11 @@ localisation:
   localisationReady: false
   availableLanguages:
     - it-IT
+IT:
+  countryExtensionVersion: "1.0"
+  piattaforme:
+    spid: false
+    cie: false
+    anpr: false
+    pagopa: false
+    io: false
