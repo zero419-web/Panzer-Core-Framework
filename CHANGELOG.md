@@ -6,19 +6,23 @@
 <br>
 
 <details>
-<summary><strong>🪖 NOVITÀ v7.9.57+ (<code>🔐🔄 Allineamento Lifecycle, Sblocco PIN/PRF & Hardening Messaggistica/RAM</code>)</strong></summary>
+<summary><strong>🪖 NOVITÀ v7.9.57+ (<code>🔐🔄 Lifecycle Sessione, Filtro Caveau Chiuso & Hardening SW/RAM</code>)</strong></summary>
 
 <br>
 
-- 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` & `SDK.js`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii, includendo il ripristino della chiave di sessione dopo sospensione del Service Worker (`getStoredKey` / `sessionKeyStore` entro il TTL) e l'azzeramento di `vaultLocked = false` su reset/wipe o riapertura caveau.
+- 🌐🔐 **Filtro Online Selettivo a Caveau Chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`):** <br> Quando il caveau è chiuso (`!encryptionKey`), sul traffico online viene applicato il controllo `isVaultClosedCodeOnlineOnly` che lascia transitare via rete (`NetworkFirst` / `SWR_SAVE` con `checkRealOnline('fetch')`) **esclusivamente le estensioni dichiarate in `CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`** (`['html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest']`), mentre le risorse non ammesse a caveau chiuso restano bloccate/negate.
 
 <br>
 
-- ⏱️🛡️ **Resilienza Timer, Background Lock, Avvisi Caveau/Visore & Messaggistica SW (`SDK.js` & `ServiceWorker.js`):** <br> Rafforzata la sincronizzazione tra `SESSION_TTL_MS`, `INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`, `LOCK_VAULT`, `VAULT_LOCKED`, `CHECK_VAULT_STATUS` e risposte `403`, con verifica coerente dell'origine sui messaggi provenienti dal Service Worker, pulizia dei listener temporanei, avvisi dedicati alla chiusura del Caveau e all'inattività del visore, disattivazione di `navigationPreload` in `activate` e generazione della pagina di sblocco HTML (`generateUnlockPage`) con nonce CSP casuale (`default-src 'none'`) e impostazione di `panzer_tab_active`.
+- ⏳🔑 **Ciclo di Vita Chiave, Sessione & Ripristino Caveau (`sessionKeyStore` / `SESSION_TTL_MS`):** <br> Rafforzati il ripristino della chiave di sessione dopo sospensione del Service Worker (`getStoredKey` / `sessionKeyStore` entro `SESSION_TTL_MS` di 10 minuti), la verifica di integrità del caveau (`verifyVaultIntegrity`), l'azzeramento di `vaultLocked = false` su reset/wipe o riapertura caveau e la sincronizzazione con `LOCK_VAULT`, `VAULT_LOCKED` e `CHECK_VAULT_STATUS`.
 
 <br>
 
-- 🧹🔐 **Bonifica RAM, Integrità Cache, Slicing Viste & Hardening Fallback (`ServiceWorker.js`, `SDK.js`, `app.js` & `js/sandbox_viewer.js`):** <br> Consolidato l'azzeramento sistematico con `.fill(0)` nei blocchi `finally` per buffer sensibili, copie/viste temporanee (`prfOutputCopy`, `saltBytes`, test canarino, buffer decifrati e intermedi, varianti immagine e placeholder), slicing esatto (`byteOffset` / `byteLength`) per `ArrayBuffer` e `ArrayBufferView`, verifica d'integrità (`isValidBlob`, `getHash` con impronta contestuale/salt `X-PWA-Hash`, `sessionKeyStore`), discriminazione mirata `isVaultError` (`VAULT_LOCKED_NO_KEY`), controllo anticipato `MAX_ALLOWED_ASSETS = 500` con emissione `SYNC_RETRY`, allineamento `UNLOCK_PRF` / `REGISTER_PRF` (`PRF_UNLOCK_RESULT`), hardening su `generateErrorPage`, `createCleanError`, `await CoreAssets_Destroy_Caches()`, `HEAD` su `503`, `injectSecurityHeaders`, generatore PIN a 32 caratteri in setup, spostamento ed esecuzione isolata di **PDF.js 6.2.108** direttamente nel visore sandbox (`js/sandbox_viewer.js`) e bonifica visore (`PANZER_CLEAR_VIEWER` con `replaceChildren()`, `Uint8Array.fill(0)`, controllo `event.source === window.parent`, `event.origin` e `nonce` con `PANZER_VIEWER_ERR`).
+- 🪳🔐🖥️ **Pagina di Sblocco HTML (`generateUnlockPage`), `navigationPreload` & Messaggistica IPC:** <br> Disattivata `navigationPreload` in `activate`, introdotta la generazione della pagina di sblocco HTML (`generateUnlockPage`) con nonce CSP casuale (`default-src 'none'`) e impostazione di `panzer_tab_active`, e rafforzata la verifica dell'origine sui messaggi in ingresso (`ALLOWED_IPC_TYPES`).
+
+<br>
+
+- 🪳🧹🔐 **Bonifica RAM, Integrità Cache, Slicing Viste & Hardening Fallback (`ServiceWorker.js`):** <br> Consolidato l'azzeramento sistematico con `.fill(0)` nei blocchi `finally` per buffer sensibili (incluso il test canarino `vaultCanaryText: 'KANARY_OK_PANZER_KEY'`, buffer decifrati e intermedi, varianti immagine e placeholder), lo slicing esatto (`byteOffset` / `byteLength`) per `ArrayBuffer` e `ArrayBufferView`, la verifica d'integrità (`isValidBlob`, `getHash` con impronta contestuale/salt `PANZER_USERCACHE_SALT_V1` e header `X-PWA-Hash`, `sessionKeyStore`), la discriminazione mirata `isVaultError` (`VAULT_LOCKED_NO_KEY`), il controllo anticipato `MAX_ALLOWED_ASSETS = 500` con emissione `SYNC_RETRY`, l'allineamento `UNLOCK_PRF` / `REGISTER_PRF` (`PRF_UNLOCK_RESULT`) e l'hardening su `generateErrorPage`, `createCleanError`, `await CoreAssets_Destroy_Caches()`, `HEAD` su `503` e `injectSecurityHeaders`.
 
 </details>
 
@@ -395,7 +399,7 @@
 
 <br>
 
-- 🔐🔄 **Coordinamento Sblocco PIN / PRF, Messaggistica SW & Bonifica RAM:** <br> Sincronizzato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, allineati i timer (`SESSION_TTL_MS`, `INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`, `LOCK_VAULT`, `VAULT_LOCKED`, `CHECK_VAULT_STATUS`), rafforzato il controllo origine sui messaggi SW e consolidato `.fill(0)` e slicing esatto (`byteOffset` / `byteLength`) sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
+- 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` `v2.4.5.0` & `SDK.js` `v2.3.9.3`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii, sincronizzando i timer (`INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`), rafforzando il controllo origine sui messaggi SW con pulizia dei listener temporanei e consolidando `.fill(0)` e slicing esatto (`byteOffset` / `byteLength`) sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
 
 </details>
 
@@ -687,7 +691,7 @@
 
 <br>
 
-- 📌🗄️ **Prefisso Cache Parametrico:** <br> Gestione centralizzata (`PA_PANZER_ENGINE_v`).
+- 📌🗄️ **Prefisso Cache Parametrico:** <br> Gestione centralizzata (`PA_PANZER_ENGINE_v` / `user_PA_PANZER_ENGINE_v`).
 
 </details>
 
