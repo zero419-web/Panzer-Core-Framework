@@ -459,8 +459,6 @@ export class PanzerVaultManager {
                     if (this.sdk && (this.sdk._isPurging || this.sdk._wipeConfirmed)) return;
                     if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
                 }
-                    if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
-                }
             });
         }
     }
