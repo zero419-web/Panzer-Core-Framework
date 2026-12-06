@@ -765,9 +765,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     /**
      * 🔏 Modale Grafico Unificato per Gestione PIN e Passkey PRF (Setup, Sblocco, Cambio, Associa PRF).
-     * Gestisce all'interno dello stesso involucro la creazione del caveau (inclusa la generazione opzionale
-     * di un PIN casuale a 32 caratteri con avviso, conferma e bonifica Zero-Trust), lo sblocco con PIN
-     * o WebAuthn PRF, la modifica del PIN e l'associazione della credenziale PRF.
+     * Gestisce all'interno dello stesso involucro la creazione del caveau e la modifica del PIN
+     * (inclusa la generazione opzionale di un PIN casuale a 32 caratteri con avviso, conferma e bonifica Zero-Trust),
+     * lo sblocco con PIN o WebAuthn PRF e l'associazione della credenziale PRF.
      *
      * @param {'unlock'|'setup'|'change'|'register-prf'} [mode='unlock'] - Modalità operativa del modale.
      * @param {string} [messageText='Inserisci il PIN di sblocco:'] - Messaggio informativo mostrato all'utente.
@@ -799,7 +799,41 @@ document.addEventListener('DOMContentLoaded', async () => {
         // =========================================================================
         let setupPinTemp = '';
         let generatedPinDraft = '';
+        const supportsPinGenerator = (mode === 'setup' || mode === 'change');
         const canDismissModal = (mode === 'change' || mode === 'register-prf');
+
+        const getTargetPinFields = () => {
+            if (mode === 'change') {
+                return {
+                    first: document.getElementById('pa-pin-1'),
+                    second: document.getElementById('pa-pin-2'),
+                    applyDraft: (draft) => {
+                        const p1El = document.getElementById('pa-pin-1');
+                        const p2El = document.getElementById('pa-pin-2');
+                        if (p1El) p1El.value = draft;
+                        if (p2El) p2El.value = draft;
+                        return p1El;
+                    },
+                    onAppliedMsg: '✅🔑 Nuovo PIN (32) compilato: inserisci il Vecchio PIN e clicca "Aggiorna PIN".',
+                    cleanBtnLabel: '🧹 Pulisci e torna al cambio PIN'
+                };
+            }
+            return {
+                first: document.getElementById('pa-pin-1'),
+                second: document.getElementById('pa-pin-2'),
+                applyDraft: (draft) => {
+                    const p1El = document.getElementById('pa-pin-1');
+                    const p2El = document.getElementById('pa-pin-2');
+                    if (p1El && p2El) {
+                        p1El.value = draft;
+                        p2El.value = draft;
+                    }
+                    return p1El;
+                },
+                onAppliedMsg: '✅🔑 Campi compilati con PIN (32). Clicca "Crea Caveau Cifrato" per proseguire.',
+                cleanBtnLabel: '🧹 Pulisci e torna alla creazione'
+            };
+        };
 
         // 🎲 Generatore crittografico di PIN casuale a 32 caratteri (rejection sampling + Fisher-Yates + validazione pattern)
         const generateRandomStrongPin32 = () => {
@@ -1073,18 +1107,27 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             let buttonText = 'Sblocca Caveau';
 
-            if (mode === 'setup') {
-                // 📦 Sotto-blocco A: Vista creazione PIN e pulsante nero random PIN (32)
+            if (supportsPinGenerator) {
+                const isChangeMode = (mode === 'change');
+                // 📦 Sotto-blocco A: Vista principale (setup o change) riutilizzata nello stesso modale
                 const setupMainView = document.createElement('div');
-                setupMainView.id = 'pa-setup-main-view';
+                setupMainView.id = isChangeMode ? 'pa-change-main-view' : 'pa-setup-main-view';
 
-                setupMainView.appendChild(makePinRow('pa-pin-1', 'Crea PIN (16-32 caratteri)', 'new-password', '12px'));
-                setupMainView.appendChild(makePinRow('pa-pin-2', 'Conferma PIN', 'new-password', '16px'));
+                if (isChangeMode) {
+                    setupMainView.appendChild(makePinRow('pa-pin-old', 'Vecchio PIN', 'current-password', '12px'));
+                    setupMainView.appendChild(makePinRow('pa-pin-1', 'Nuovo PIN (16-32 caratteri)', 'new-password', '12px'));
+                    setupMainView.appendChild(makePinRow('pa-pin-2', 'Conferma Nuovo PIN', 'new-password', '16px'));
+                    buttonText = 'Aggiorna PIN';
+                } else {
+                    setupMainView.appendChild(makePinRow('pa-pin-1', 'Crea PIN (16-32 caratteri)', 'new-password', '12px'));
+                    setupMainView.appendChild(makePinRow('pa-pin-2', 'Conferma PIN', 'new-password', '16px'));
+                    buttonText = 'Crea Caveau Cifrato';
+                }
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
                 actionBtn.style.cssText = 'width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;';
-                actionBtn.textContent = 'Crea Caveau Cifrato';
+                actionBtn.textContent = buttonText;
                 setupMainView.appendChild(actionBtn);
 
                 const genPinBtn = document.createElement('button');
@@ -1147,7 +1190,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 warnArea.readOnly = true;
                 warnArea.rows = 6;
                 warnArea.style.cssText = 'width: 100%; padding: 10px; box-sizing: border-box; background: #0f172a; border: 1px solid #475569; color: #cbd5e1; font-size: 0.82rem; line-height: 1.45; border-radius: 6px; resize: none; overflow-y: auto; margin-bottom: 12px;';
-                warnArea.value = '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito questo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza PIN (né Passkey associata) il caveau cifrato non è recuperabile.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Prima completa "Crea Caveau Cifrato", poi potrai associare Passkey / Biometria (WebAuthn PRF) per l\'accesso rapido.';
+                warnArea.value = isChangeMode
+                    ? '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito il nuovo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza il PIN (né Passkey associata) non potrai sbloccare il caveau dopo il cambio.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Dopo il rientro, inserisci il Vecchio PIN (se non già compilato) e conferma con "Aggiorna PIN".'
+                    : '⚠️🛡️ AVVISO OPERATIVO:\n• Salva subito questo PIN a 32 caratteri nel tuo gestore credenziali o in un luogo sicuro.\n• Senza PIN (né Passkey associata) il caveau cifrato non è recuperabile.\n• 📋🧹 Buona norma sugli appunti (clipboard): una volta incollato il PIN al sicuro, svuota o sovrascrivi gli appunti del sistema (Android, iOS, Windows, macOS, Linux) per non lasciare il PIN in memoria condivisa.\n• Prima completa "Crea Caveau Cifrato", poi potrai associare Passkey / Biometria (WebAuthn PRF) per l\'accesso rapido.';
                 genBox.appendChild(warnArea);
 
                 const confirmRow = document.createElement('label');
@@ -1173,21 +1218,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 cleanAndReturnBtn.id = 'pa-gen-pin-clean-btn';
                 cleanAndReturnBtn.disabled = true;
                 cleanAndReturnBtn.style.cssText = 'width: 100%; padding: 11px; background: #090d16; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.92rem; opacity: 0.55;';
-                cleanAndReturnBtn.textContent = '🧹 Pulisci e torna alla creazione';
+                cleanAndReturnBtn.textContent = isChangeMode ? '🧹 Pulisci e torna al cambio PIN' : '🧹 Pulisci e torna alla creazione';
                 genBox.appendChild(cleanAndReturnBtn);
 
                 card.appendChild(genBox);
-            } else if (mode === 'change') {
-                card.appendChild(makePinRow('pa-pin-old', 'Vecchio PIN', 'current-password', '12px'));
-                card.appendChild(makePinRow('pa-pin-1', 'Nuovo PIN', 'new-password', '12px'));
-                card.appendChild(makePinRow('pa-pin-2', 'Conferma Nuovo PIN', 'new-password', '16px'));
-                buttonText = 'Aggiorna PIN';
-
-                const actionBtn = document.createElement('button');
-                actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = 'width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;';
-                actionBtn.textContent = buttonText;
-                card.appendChild(actionBtn);
             } else if (mode === 'register-prf') {
                 card.appendChild(makePinRow('pa-pin-1', 'Inserisci PIN corrente', 'current-password', '12px'));
                 const cancelBtn = document.createElement('button');
@@ -1244,10 +1278,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             cancelBtn.addEventListener('click', closeModalCleanly);
         }
 
-        // 🎲 Listener pannello interno PIN generato a 32 caratteri (solo setup)
-        if (mode === 'setup') {
+        // 🎲 Listener pannello interno PIN generato a 32 caratteri (setup e change nello stesso modale)
+        if (supportsPinGenerator) {
             const genPinBtn = document.getElementById('pa-gen-random-pin-btn');
-            const setupMainView = document.getElementById('pa-setup-main-view');
+            const setupMainView = document.getElementById(mode === 'change' ? 'pa-change-main-view' : 'pa-setup-main-view');
             const genBox = document.getElementById('pa-setup-generated-box');
             const genInp = document.getElementById('pa-gen-pin-input');
             const eyeBtn = document.getElementById('pa-gen-pin-eye-btn');
@@ -1353,19 +1387,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                 cleanAndReturnBtn.addEventListener('click', () => {
                     if (!confirmChk || confirmChk.disabled || !confirmChk.checked) return;
 
-                    const pin1El = document.getElementById('pa-pin-1');
-                    const pin2El = document.getElementById('pa-pin-2');
-                    if (pin1El && pin2El && generatedPinDraft) {
-                        pin1El.value = generatedPinDraft;
-                        pin2El.value = generatedPinDraft;
+                    const targetMeta = getTargetPinFields();
+                    let focusTarget = null;
+                    if (generatedPinDraft && typeof targetMeta.applyDraft === 'function') {
+                        focusTarget = targetMeta.applyDraft(generatedPinDraft);
                     }
 
-                    // 🧹 Bonifica Zero-Trust del campo PIN generato prima del rientro alla vista setup
+                    // 🧹 Bonifica Zero-Trust del campo PIN generato prima del rientro alla vista principale
                     scrubGeneratedPinBox();
                     genBox.style.display = 'none';
                     setupMainView.style.display = 'block';
-                    setModalFeedback('✅🔑 Campi compilati con PIN (32). Clicca "Crea Caveau Cifrato" per proseguire.', '#4ade80');
-                    if (pin1El) pin1El.focus();
+                    setModalFeedback(targetMeta.onAppliedMsg, '#4ade80');
+                    if (focusTarget) focusTarget.focus();
                 });
             }
         }
@@ -1578,6 +1611,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         btn.disabled = false;
                         btn.textContent = origChangeText;
                         if (res && res.success) {
+                            scrubGeneratedPinBox();
                             closeModalCleanly();
                             logToTerminal('success', '🔑✅ PIN modificato con successo.');
                         } else {
