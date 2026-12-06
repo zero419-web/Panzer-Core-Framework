@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.0.5.0
+ * v1.0.5.2
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense al 2% e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense allo 0.05 e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -376,7 +376,7 @@
      * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
      * @returns {Promise<void>}
      */
-    const bakeForensicWatermark = async (canvas) => {
+    const bakeForensicWatermark = async (canvas, isImageAsset = false) => {
         if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
@@ -386,20 +386,31 @@
         const h = canvas.height;
         const diagonal = Math.hypot(w, h);
         const angleRad = (-28 * Math.PI) / 180;
-        const rowStep = 44;
-        const colStep = Math.max(340, Math.round(ctx.measureText ? (ctx.measureText(watermarkText).width + 120) : 420));
+
+        // 📏 Scala font e passo della griglia in base alla dimensione del canvas (con leggero incremento su immagini).
+        const minSide = Math.min(w, h);
+        const scaleFactor = isImageAsset ? 0.028 : 0.022;
+        const minFontPx = isImageAsset ? 15 : 13;
+        const maxFontPx = isImageAsset ? 44 : 36;
+        const fontPx = Math.max(minFontPx, Math.min(maxFontPx, Math.round(minSide * scaleFactor)));
+        const rowStep = Math.max(isImageAsset ? 52 : 44, Math.round(fontPx * (isImageAsset ? 2.8 : 3.1)));
 
         ctx.save();
-        ctx.globalAlpha = 0.02;
-        ctx.font = '600 13px monospace';
+        ctx.globalAlpha = 0.05;
+        ctx.font = `600 ${fontPx}px monospace`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
+
+        const measuredWidth = ctx.measureText ? ctx.measureText(watermarkText).width : (watermarkText.length * fontPx * 0.6);
+        const colStep = Math.max(300, Math.round(measuredWidth + fontPx * (isImageAsset ? 6 : 8)));
+        const textOffsetY = Math.max(8, Math.round(fontPx * 0.75));
+        const lineWidthPx = Math.max(1, Math.round(fontPx / 12));
 
         // 🔄 Ruota il sistema di coordinate attorno al centro e copre l'intera diagonale.
         ctx.translate(w / 2, h / 2);
         ctx.rotate(angleRad);
 
-        const halfDiag = Math.ceil(diagonal / 2) + 80;
+        const halfDiag = Math.ceil(diagonal / 2) + colStep;
         let rowIndex = 0;
 
         for (let y = -halfDiag; y <= halfDiag; y += rowStep) {
@@ -407,7 +418,7 @@
             const isDarkRow = rowIndex % 2 === 0;
             ctx.fillStyle = isDarkRow ? '#000000' : '#FFFFFF';
             ctx.strokeStyle = isDarkRow ? '#000000' : '#FFFFFF';
-            ctx.lineWidth = 1;
+            ctx.lineWidth = lineWidthPx;
 
             // ➖ Sottile linea di griglia diagonale alternata.
             ctx.beginPath();
@@ -417,7 +428,11 @@
 
             const xOffset = isDarkRow ? 0 : Math.floor(colStep / 2);
             for (let x = -halfDiag - xOffset; x <= halfDiag + colStep; x += colStep) {
-                ctx.fillText(watermarkText, x, y - 9);
+                // 🖼️ Su immagini aggiunge un doppio passaggio sottile allineato per migliorare la tenuta dopo ricampionamento.
+                ctx.fillText(watermarkText, x, y - textOffsetY);
+                if (isImageAsset) {
+                    ctx.fillText(watermarkText, x + 0.5, y - textOffsetY + 0.5);
+                }
             }
             rowIndex++;
         }
@@ -426,7 +441,7 @@
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense al 2%
+     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense allo 0.05
      * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
      * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
      * @param {string} mimeType - MIME type dell'immagine.
@@ -460,7 +475,7 @@
             }
 
             ctx.drawImage(imgEl, 0, 0, width, height);
-            await bakeForensicWatermark(canvas);
+            await bakeForensicWatermark(canvas, true);
 
             const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
             if (!pngBlob) {
@@ -858,7 +873,7 @@
     });
 
     /**
-     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense al 2% e restituisce i buffer PNG.
+     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense allo 0.05 e restituisce i buffer PNG.
      * @param {Object} data - Payload del comando `PANZER_RENDER_PDF`.
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
@@ -912,7 +927,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense al 2% subito dopo il render e prima dell'esportazione in Blob.
+                    // 💧 Applicazione watermark forense allo 0.05 subito dopo il render e prima dell'esportazione in Blob.
                     await bakeForensicWatermark(canvas);
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
@@ -1136,7 +1151,7 @@
                 let mountedCount = 0;
 
                 if (mime.startsWith('image/') && data.buffer instanceof ArrayBuffer) {
-                    // 💧 Decodifica immagine su canvas off-screen, applica watermark al 2% e monta il PNG risultante.
+                    // 💧 Decodifica immagine su canvas off-screen, applica watermark allo 0.05 e monta il PNG risultante.
                     bakeImageBufferWithWatermark(data.buffer, mime).then((watermarkedBlob) => {
                         if (channelSealed || !root) return;
                         const objUrl = URL.createObjectURL(watermarkedBlob);
