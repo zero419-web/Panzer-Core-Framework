@@ -407,7 +407,9 @@
 
 <br>
 
-- 🪳🎲️ **Validazione Pattern sul Generatore PIN a 32 Caratteri (`app.js` `v2.4.5.0`):** <br> Integrata la verifica tramite `validateNonTrivialPinString(pinStr).valid` ( con limite di tentativi e bonifica zero-byte dei buffer temporanei ) in `generateRandomStrongPin32` affinché il PIN casuale generato rispetti i requisiti di robustezza già in fase di creazione.
+- 🪳🎲️ Validazione Pattern sul Generatore PIN a 32 Caratteri e Cambio PIN (`app.js` `v2.4.5.0`)
+   * ✅🎲 **Validazione in generazione (`generateRandomStrongPin32`):** integrata la verifica tramite `validateNonTrivialPinString(pinStr).valid` — con limite di tentativi e bonifica zero-byte dei buffer temporanei — affinché il PIN casuale generato rispetti i requisiti di robustezza già in fase di creazione.
+   * 📊♻️ **Riutilizzo nel cambio PIN:** la stessa logica di validazione viene impiegata anche durante il flusso di cambio PIN per garantire uniformità dei controlli di sicurezza.
 
 </details>
 
