@@ -390,6 +390,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         return resolvedSalt;
     };
     
+            return resolvedSalt;
+    };
+
+    /**
+     * 🧹🧬 Rimuove l'ancora del profilo browser sia da localStorage che da OPFS.
+     *
+     * @returns {Promise<void>}
+     */
+    const purgeBrowserProfileSalt = async () => {
+        try {
+            localStorage.removeItem('panzer_browser_profile_salt_v1');
+        } catch (_) {}
+
+        try {
+            if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+                const root = await navigator.storage.getDirectory();
+                await root.removeEntry('.panzer_profile_anchor.bin');
+            }
+        } catch (_) {}
+    };
+    
     // 🛡️ Blocker Universale per i messaggi all'utente (slot singolo, priorità, responsive mobile/desktop)
     const UNIVERSAL_NOTICE_BLOCKER_ID = 'PA-universal-notice-blocker';
     const VAULT_LOCKED_NOTICE_ID = 'PA-vault-locked-blocker-notice';
@@ -1936,6 +1957,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             if (res && (res.wiped || (res.attemptsLeft === 0) || (res.error && res.error.toLowerCase().includes("rimasti 0")))) {
                                 setModalFeedback(themeMessages.vaultWiped, themeColors.error);
                                 clearPanzerSessionFlags();
+                                await purgeBrowserProfileSalt();
                                 setTimeout(() => window.location.reload(), 1200);
                             } else {
                                 setModalFeedback(`❌🔒 ${res?.error || themeMessages.wrongPinFallback}`, themeColors.error);
@@ -2061,6 +2083,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         if (res && res.wiped) {
                             setModalFeedback(themeMessages.vaultWiped, themeColors.error);
                             clearPanzerSessionFlags();
+                            await purgeBrowserProfileSalt();
                             setTimeout(() => window.location.reload(), 1200);
                         } else {
                             setModalFeedback(`❌🔒 ${res?.error || themeMessages.wrongPinFallback}`, themeColors.error);
@@ -2747,6 +2770,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             buttonText: "🔄🗄️ Risincronizza e Ripristina Stiva",
             buttonAction: () => {
                 localStorage.removeItem('panzer_vault_synced');
+                await purgeBrowserProfileSalt();
                 window.location.reload();
             },
             overlayBg: "rgba(15, 23, 42, 0.98)",
@@ -3254,6 +3278,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     btnPurge.addEventListener('click', () => {
         if (confirm('🚨🗑🗄 Confermi la purga totale della stiva e della cache locale?️')) {
             closeSandbox();
+            await purgeBrowserProfileSalt();
             sdk.purgeVault();
         }
     });
