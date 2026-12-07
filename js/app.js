@@ -329,6 +329,67 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) {}
     };
     
+    /**
+     * 🧬🔐 Recupera o genera un sale crittografico persistente e univoco per il profilo browser corrente. 👤🫆
+     * Utilizza una doppia persistenza ridondante (OPFS + localStorage) con auto-ripristino incrociato
+     * per distinguere dispositivi identici e profili diversi dello stesso terminale in modalità offline-first.
+     *
+     * @returns {Promise<string>} Stringa esadecimale a 32 caratteri (128 bit) univoca per il profilo browser.
+     */
+    const getOrCreateBrowserProfileSalt = async () => {
+        const LS_KEY = 'panzer_browser_profile_salt_v1';
+        const OPFS_FILE = '.panzer_profile_anchor.bin';
+        const isValidSalt = (val) => typeof val === 'string' && /^[0-9a-f]{32}$/i.test(val.trim());
+
+        let lsSalt = '';
+        let opfsSalt = '';
+
+        // 1️⃣ Lettura primaria da localStorage
+        try {
+            const rawLs = localStorage.getItem(LS_KEY);
+            if (isValidSalt(rawLs)) lsSalt = rawLs.trim().toLowerCase();
+        } catch (_) {}
+
+        // 2️⃣ Lettura ridondante dal filesystem privato OPFS (isolato per profilo e non visibile in Local Storage)
+        try {
+            if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+                const root = await navigator.storage.getDirectory();
+                const handle = await root.getFileHandle(OPFS_FILE, { create: false });
+                const file = await handle.getFile();
+                const rawOpfs = await file.text();
+                if (isValidSalt(rawOpfs)) opfsSalt = rawOpfs.trim().toLowerCase();
+            }
+        } catch (_) {}
+
+        // 3️⃣ Risoluzione con auto-ripristino incrociato se uno dei due storage è stato cancellato
+        let resolvedSalt = opfsSalt || lsSalt;
+
+        if (!resolvedSalt) {
+            const rnd = new Uint8Array(16);
+            crypto.getRandomValues(rnd);
+            resolvedSalt = Array.from(rnd, (b) => b.toString(16).padStart(2, '0')).join('');
+            rnd.fill(0);
+        }
+
+        // 🔄 Riallineamento dei due storage in caso di mancata sincronizzazione
+        if (lsSalt !== resolvedSalt) {
+            try { localStorage.setItem(LS_KEY, resolvedSalt); } catch (_) {}
+        }
+        if (opfsSalt !== resolvedSalt) {
+            try {
+                if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+                    const root = await navigator.storage.getDirectory();
+                    const handle = await root.getFileHandle(OPFS_FILE, { create: true });
+                    const writable = await handle.createWritable();
+                    await writable.write(resolvedSalt);
+                    await writable.close();
+                }
+            } catch (_) {}
+        }
+
+        return resolvedSalt;
+    };
+    
     // 🛡️ Blocker Universale per i messaggi all'utente (slot singolo, priorità, responsive mobile/desktop)
     const UNIVERSAL_NOTICE_BLOCKER_ID = 'PA-universal-notice-blocker';
     const VAULT_LOCKED_NOTICE_ID = 'PA-vault-locked-blocker-notice';
@@ -2243,6 +2304,9 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
     if (typeof activeSandboxPort.start === 'function') {
         activeSandboxPort.start();
     }
+    
+    // 🧬 Acquisizione del sale univoco del profilo browser per ancorare il DEV-ID a 4 byte del watermark
+    const deviceSalt = await getOrCreateBrowserProfileSalt();
 
     // 📦 Preparazione del payload binario (copia e trasferimento ArrayBuffer) in base al tipo MIME validato.
     let payload = null;
@@ -2255,7 +2319,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
             type: 'PANZER_RENDER_VIEWER',
             mimeType: activeMimeType,
             buffer: copyBuf,
-            zoom: currentZoom
+            zoom: currentZoom,
+            deviceSalt
         };
     } else if (activeMimeType && activeMimeType.includes('pdf') && activeRawBuffer) {
         // 📦 L'iframe a origine opaca non può scaricare nulla: libreria e documento gli vengono consegnati.
@@ -2276,7 +2341,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
             workerSource,
             decoders: { 'jbig2_nowasm_fallback.js': jbig2Source, 'openjpeg_nowasm_fallback.js': jpxSource },
             scale: window.devicePixelRatio > 1 ? 1.5 : 1.2,
-            zoom: currentZoom
+            zoom: currentZoom,
+            deviceSalt
         };
     } else if (activeRawBuffer) {
         const copyBuf = activeRawBuffer.slice(0);
@@ -2285,7 +2351,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
             type: 'PANZER_RENDER_VIEWER',
             mimeType: activeMimeType || 'application/octet-stream',
             buffer: copyBuf,
-            zoom: currentZoom
+            zoom: currentZoom,
+            deviceSalt
         };
     }
 

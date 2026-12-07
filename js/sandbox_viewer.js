@@ -296,11 +296,16 @@
     };
 
     /**
-     * 🫆 Calcola in modo asincrono e deterministico l'impronta dispositivo/profilo e la cachea in RAM.
-     * @returns {Promise<{ devId: string, summary: string, digestHex: string }>} Oggetto con DEV-ID a 8 hex maiuscoli e sintesi OS/HW.
+     * 🫆🔒 Calcola l'impronta digitale deterministica del dispositivo e del profilo browser.
+     * Combina i segnali hardware/grafici locali con il sale univoco del profilo ricevuto dal contesto padre,
+     * generando un digest SHA-256 troncato a 8 caratteri esadecimali (4 byte) per il payload forense.
+     *
+     * @param {string} [deviceSalt=''] - Sale crittografico del profilo browser inviato dalla pagina padre.
+     * @returns {Promise<{salt: string, devId: string, summary: string, digestHex: string}>} Profilo identificativo calcolato.
      */
-    const computeDeviceProfileFingerprint = async () => {
-        if (cachedDeviceProfile) {
+    const computeDeviceProfileFingerprint = async (deviceSalt = '') => {
+        const normalizedSalt = typeof deviceSalt === 'string' ? deviceSalt.trim() : '';
+        if (cachedDeviceProfile && cachedDeviceProfile.salt === normalizedSalt) {
             return cachedDeviceProfile;
         }
 
@@ -329,19 +334,21 @@
             timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
         } catch (_) {}
 
+        // 🔗 Unione dei segnali hardware/browser con l'ancora univoca del profilo ricevuta dal padre
         const rawPayload = [
+            normalizedSalt,
             hwConcurrency,
             deviceMemory,
             maxTouchPoints,
             screenRes,
             colorDepth,
             pixelRatio,
-            gpuRenderer,
-            canvasFp,
             userAgent,
             platform,
             languages,
-            timeZone
+            timeZone,
+            gpuRenderer,
+            canvasFp
         ].join('|');
 
         // 🔐 Digest SHA-256 deterministico via WebCrypto.
@@ -353,10 +360,12 @@
             digestHex += hashBytes[i].toString(16).padStart(2, '0');
         }
         const upperHex = digestHex.toUpperCase();
+        // 📏 8 caratteri hex = 4 byte esatti per il payload forense.
         const devId = upperHex.slice(0, 8);
         const summary = buildHardwareSummary(userAgent, platform, maxTouchPoints, hwConcurrency);
 
         cachedDeviceProfile = {
+            salt: normalizedSalt,
             devId,
             summary,
             digestHex: upperHex
@@ -619,16 +628,19 @@
     /**
      * 💧 Imprime la struttura strategica a blocchi ripetitivi 64x64 con impatto RAM minimo (`O(1)` di buffer extra)
      * e campionamento veloce per blocco, mitigando l'impatto su zone piane o estreme (0 / 255).
+     *
      * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
+     * @param {boolean} [_isImageAsset=false] - Indica se l'asset sorgente è un'immagine statica.
+     * @param {string} [deviceSalt=''] - Sale crittografico univoco del profilo browser inviato dalla pagina padre.
      * @returns {Promise<void>}
      */
-    const bakeForensicWatermark = async (canvas, _isImageAsset = false) => {
+    const bakeForensicWatermark = async (canvas, _isImageAsset = false, deviceSalt = '') => {
         if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
         
-        // 👤🫆 Restituisce il profilo univoco e lo invia alla Dashboard.
-        const profile = await computeDeviceProfileFingerprint();
+        // 👤🫆 Restituisce il profilo univoco (hardware + sale profilo) e lo invia alla Dashboard.
+        const profile = await computeDeviceProfileFingerprint(deviceSalt);
         if (!devIdNotified && profile && profile.devId) {
             devIdNotified = true;
             postUpstream({ type: 'PANZER_DEV_ID', devId: profile.devId });
@@ -715,13 +727,14 @@
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense strategico 64x64
-     * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
-     * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
-     * @param {string} mimeType - MIME type dell'immagine.
-     * @returns {Promise<Blob>} Blob PNG con watermark forense integrato.
+     * 🖼️🛡️ Decodifica un buffer immagine, applica il watermark forense con il sale del profilo e restituisce il Blob.
+     *
+     * @param {ArrayBuffer} arrayBuffer - Buffer binario dell'immagine.
+     * @param {string} mimeType - Tipo MIME dell'immagine.
+     * @param {string} [deviceSalt=''] - Sale univoco del profilo browser.
+     * @returns {Promise<Blob>} Blob immagine marchiato.
      */
-    const bakeImageBufferWithWatermark = async (arrayBuffer, mimeType) => {
+    const bakeImageBufferWithWatermark = async (arrayBuffer, mimeType, deviceSalt = '') => {
         const srcBlob = new Blob([arrayBuffer], { type: mimeType });
         const srcUrl = URL.createObjectURL(srcBlob);
         const canvas = document.createElement('canvas');
@@ -749,7 +762,8 @@
             }
 
             ctx.drawImage(imgEl, 0, 0, width, height);
-            await bakeForensicWatermark(canvas, true);
+            // 🧬 Passaggio sale profilo al watermark.
+            await bakeForensicWatermark(canvas, true, deviceSalt);
 
             const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
             if (!pngBlob) {
@@ -1202,7 +1216,9 @@
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
                     // 💧 Applicazione watermark forense strategico 64x64 subito dopo il render e prima dell'esportazione in Blob.
-                    await bakeForensicWatermark(canvas);
+                    // 🛡️🧬 Applicazione watermark forense su ogni pagina PDF con il sale del profilo browser
+                    await bakeForensicWatermark(canvas, false, data.deviceSalt || '');
+
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
                 } finally {
@@ -1409,11 +1425,14 @@
                 sealAndWipeViewer();
                 return;
             }
-
+            
             // 🖼️📄 Montaggio locale del contenuto (immagine con watermark forense, PDF ibrido in RAM o risorsa generica).
             if (data.type === 'PANZER_RENDER_VIEWER') {
                 if (!isValidMime(data.mimeType)) return;
                 if (data.zoom !== undefined && !isValidZoom(data.zoom)) return;
+
+                // 🧬 Estrazione sicura del sale crittografico del profilo browser inviato dalla pagina padre
+                const deviceSalt = typeof data.deviceSalt === 'string' ? data.deviceSalt : '';
 
                 cleanupPdfHybridState();
                 revokeLocalUrls();
@@ -1426,8 +1445,8 @@
                 let mountedCount = 0;
 
                 if (mime.startsWith('image/') && data.buffer instanceof ArrayBuffer) {
-                    // 💧 Decodifica immagine su canvas off-screen, applica il watermark forense e monta il PNG risultante.
-                    bakeImageBufferWithWatermark(data.buffer, mime).then((watermarkedBlob) => {
+                    // 💧🧬 Decodifica immagine su canvas off-screen, applica il watermark forense (ancorato al profilo) e monta il PNG risultante.
+                    bakeImageBufferWithWatermark(data.buffer, mime, deviceSalt).then((watermarkedBlob) => {
                         if (channelSealed || !root) return;
                         const objUrl = URL.createObjectURL(watermarkedBlob);
                         currentUrls.push(objUrl);
