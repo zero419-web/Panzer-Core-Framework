@@ -50,10 +50,6 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 ```
    * ( *oppure un PIN misto di 16–32 caratteri con simile varietà* ).
 
-> [!TIP]
-> **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
-
-
 <details>
 <summary><strong>🔍🧪 TOOL 🔬🧬 ANALISI FORENSE OFFLINE &amp; VERIFICA DEV-ID PIN (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
