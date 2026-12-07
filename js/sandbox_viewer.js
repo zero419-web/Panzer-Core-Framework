@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.4.0.0
+ * v1.5.0.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 adattivo al dettaglio locale (~1.1%–2.0%) e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 (carico compatto 16 byte + CRC32) adattivo al dettaglio locale (~1.1%–2.0%) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -385,35 +385,68 @@
         ]);
     };
 
-    /**
-     * 🏛️ Compone la stringa completa del watermark forense per il documento corrente.
-     * @returns {Promise<string>} Stringa formattata con PA, timestamp, sintesi OS/HW, DEV-ID e SID.
-     */
-    const composeForensicWatermarkText = async () => {
-        const profile = await computeDeviceProfileFingerprint();
-        const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
-        const stamp = formatLocalTimestamp(new Date());
-        return `🏛️ PA | ⌚ ${stamp} | ${profile.summary} | 🫆👤 DEV-ID:${profile.devId} | 🆔📄 SID:${sidHex}`;
-    };
-
-    /**
-     * 💧 Applica su un HTMLCanvasElement una griglia diagonale ripetuta (-28°) con opacità 2% (0.02),
-     * alternando tracce scure (#000000) e chiare (#FFFFFF) per leggibilità su sfondi chiari e scuri.
-     * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
-     * @returns {Promise<void>}
-     */
+    // 🧬 Formato del carico forense (DEVE restare identico nell'estrattore HTML).
+    // Un blocco 64x64 contiene 16x16 = 256 sotto-celle => 256 bit di capacità.
+    // Il carico è quindi COMPATTO: 16 byte (128 bit), ciascun bit ripetuto su 2 celle (ridondanza x2).
+    //   byte 0      : [OS(4 bit) | Touch(1 bit) | versione(3 bit) = 1]
+    //   byte 1      : core logici (0 = n/d)
+    //   byte 2..5   : DEV-ID (4 byte)
+    //   byte 6..8   : SID (3 byte)
+    //   byte 9..11  : data/ora (minuti dal 2020-01-01, 3 byte)
+    //   byte 12..15 : CRC32 (big-endian) dei byte 0..11
     const PANZER_BLOCK_SIZE = 64;
     const PANZER_SUB_SIZE = 4;
     const PANZER_SYNC_SEED = 20261207;
+    const PANZER_PAYLOAD_BYTES = 16;
+    const PANZER_PAYLOAD_BITS = PANZER_PAYLOAD_BYTES * 8; // 128
+    const PANZER_FORMAT_VERSION = 1;
+    const PANZER_OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
 
     /**
-     * 🧮 Calcola un byte di controllo CRC8 derivato dai primi 256 bit dello SHA-256 del payload.
-     * @param {Uint8Array} dataBytes - Byte del payload (DEV-ID + SID).
-     * @returns {Promise<number>} Byte di controllo (0..255).
+     * 🧮 CRC32 (IEEE 802.3) sincrono.
+     * @param {Uint8Array} bytes - Dati da proteggere.
+     * @returns {number} CRC32 a 32 bit senza segno.
      */
-    const computePayloadCheckByte = async (dataBytes) => {
-        const digestBuf = await crypto.subtle.digest('SHA-256', dataBytes);
-        return new Uint8Array(digestBuf)[0];
+    const crc32Bytes = (bytes) => {
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) {
+            crc ^= bytes[i];
+            for (let k = 0; k < 8; k++) {
+                crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+            }
+        }
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+    };
+
+    /**
+     * 📦 Costruisce il carico forense compatto da 16 byte (con CRC32 finale).
+     * @param {string} devIdHex - DEV-ID a 8 hex.
+     * @param {string} sidHex - SID a 6 hex.
+     * @param {string} stamp - Data/ora `YYYY-MM-DD HH:mm`.
+     * @param {string} summary - Sintesi `<OS> <Touch|Desktop> <N>c`.
+     * @returns {Uint8Array} Carico di 16 byte.
+     */
+    const buildPayload16 = (devIdHex, sidHex, stamp, summary) => {
+        const dev = devIdHex.replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(8, '0').slice(0, 8);
+        const sid = sidHex.replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(6, '0').slice(0, 6);
+        const parts = String(summary || '').trim().split(/\s+/);
+        const osIdx = Math.max(0, PANZER_OS_LABELS.indexOf(parts[0]));
+        const touch = parts[1] === 'Touch' ? 1 : 0;
+        const coresNum = parseInt(parts[2], 10);
+        const cores = Number.isFinite(coresNum) ? Math.max(0, Math.min(255, coresNum)) : 0;
+
+        const p = new Uint8Array(PANZER_PAYLOAD_BYTES);
+        p[0] = ((osIdx & 0x0F) << 4) | (touch << 3) | (PANZER_FORMAT_VERSION & 0x07);
+        p[1] = cores;
+        for (let i = 0; i < 4; i++) p[2 + i] = parseInt(dev.substr(i * 2, 2), 16);
+        for (let i = 0; i < 3; i++) p[6 + i] = parseInt(sid.substr(i * 2, 2), 16);
+        p.set(encodeTimestampBytes3(stamp), 9);
+        const crc = crc32Bytes(p.subarray(0, 12));
+        p[12] = (crc >>> 24) & 0xFF;
+        p[13] = (crc >>> 16) & 0xFF;
+        p[14] = (crc >>> 8) & 0xFF;
+        p[15] = crc & 0xFF;
+        return p;
     };
 
     /**
@@ -433,15 +466,8 @@
     };
 
     /**
-     * 🧩 Costruisce la matrice 64x64 ripetitiva con payload (DEV-ID + SID + CRC8) e smussatura morbida
-     * interna alle sotto-celle per evitare l'effetto "quadretti / sporco" a occhio nudo.
-     * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
-     * @param {string} sidHex - Identificativo sessione a 6 hex.
-     * @returns {Promise<Float32Array>} Buffer 64x64 con valori smussati in [-1, 1].
-     */
-    /**
-     * 🧩 Costruisce la matrice 64x64 ripetitiva codificando l'intera stringa forense
-     * `COMINEUNE | ${stamp} | ${profile.summary} | DEV-ID:${profile.devId} | SID:${sidHex}` + byte CRC8 (SHA-256).
+     * 🧩 Costruisce la matrice 64x64 ripetitiva che codifica il carico compatto da 16 byte.
+     * La cella `c` trasporta il bit `indices[c] % 128`: ogni bit compare quindi su esattamente 2 celle.
      * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
      * @param {string} sidHex - Identificativo sessione a 6 hex.
      * @param {string} dateTimeStr - Data e ora (`YYYY-MM-DD HH:mm`).
@@ -449,26 +475,15 @@
      * @returns {Promise<Float32Array>} Buffer 64x64 con valori smussati in [-1, 1].
      */
     const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex, dateTimeStr, hwSummaryStr = 'OS Desktop na-c') => {
-        const cleanDev = (devIdHex || '00000000').replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(8, '0').slice(0, 8);
-        const cleanSid = (sidHex || '000000').replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(6, '0').slice(0, 6);
         const stamp = (typeof dateTimeStr === 'string' && dateTimeStr.trim()) ? dateTimeStr.trim() : formatLocalTimestamp(new Date());
         const summary = (typeof hwSummaryStr === 'string' && hwSummaryStr.trim()) ? hwSummaryStr.trim() : 'OS Desktop na-c';
+        const payload = buildPayload16(devIdHex || '', sidHex || '', stamp, summary);
 
-        // 🧾 Carico completo in stringa formattata + byte di controllo CRC8 (SHA-256[0])
-        const fullForensicString = `COMINEUNE | ${stamp} | ${summary} | DEV-ID:${cleanDev} | SID:${cleanSid}`;
-        const strBytes = new TextEncoder().encode(fullForensicString);
-        const crcByte = await computePayloadCheckByte(strBytes);
-        const payloadBytes = new Uint8Array(strBytes.length + 1);
-        payloadBytes.set(strBytes, 0);
-        payloadBytes[strBytes.length] = crcByte;
-
-        const totalBits = payloadBytes.length * 8;
-        const bits = new Float32Array(totalBits);
+        const bits = new Float32Array(PANZER_PAYLOAD_BITS);
         let bIdx = 0;
-        for (let i = 0; i < payloadBytes.length; i++) {
-            const val = payloadBytes[i];
+        for (let i = 0; i < payload.length; i++) {
             for (let shift = 7; shift >= 0; shift--) {
-                bits[bIdx++] = ((val >> shift) & 1) === 1 ? 1.0 : -1.0;
+                bits[bIdx++] = ((payload[i] >> shift) & 1) === 1 ? 1.0 : -1.0;
             }
         }
 
@@ -485,11 +500,10 @@
 
         const subGrid = new Float32Array(totalSub);
         for (let cellIdx = 0; cellIdx < totalSub; cellIdx++) {
-            subGrid[cellIdx] = bits[indices[cellIdx] % totalBits];
+            subGrid[cellIdx] = bits[indices[cellIdx] % PANZER_PAYLOAD_BITS];
         }
 
-        // 🌊 Peso a campana morbido all'interno di ciascuna sotto-cella 4x4 così i bordi sfumano
-        // dolcemente senza spigoli netti tipo scacchiera e riducono l'effetto "sporco" a occhio nudo.
+        // 🌊 Peso a campana morbido all'interno di ciascuna sotto-cella 4x4 (identico nell'estrattore).
         const bell1D = [0.35, 0.90, 0.90, 0.35];
         const block64 = new Float32Array(PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE);
         for (let y = 0; y < PANZER_BLOCK_SIZE; y++) {
@@ -1319,7 +1333,7 @@
                 let mountedCount = 0;
 
                 if (mime.startsWith('image/') && data.buffer instanceof ArrayBuffer) {
-                    // 💧 Decodifica immagine su canvas off-screen, applica watermark allo 0.05 e monta il PNG risultante.
+                    // 💧 Decodifica immagine su canvas off-screen, applica il watermark forense e monta il PNG risultante.
                     bakeImageBufferWithWatermark(data.buffer, mime).then((watermarkedBlob) => {
                         if (channelSealed || !root) return;
                         const objUrl = URL.createObjectURL(watermarkedBlob);
