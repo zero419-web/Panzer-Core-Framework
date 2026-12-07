@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.1.0.0
+ * v1.2.0.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 al 3% (0.03) e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 a bassa percezione visiva (~2.15%) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -407,10 +407,11 @@
     };
 
     /**
-     * 🧩 Costruisce la matrice 64x64 ripetitiva con payload (DEV-ID + SID + CRC8) e bit in {-1, +1}.
+     * 🧩 Costruisce la matrice 64x64 ripetitiva con payload (DEV-ID + SID + CRC8) e smussatura morbida
+     * interna alle sotto-celle per evitare l'effetto "quadretti / sporco" a occhio nudo.
      * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
      * @param {string} sidHex - Identificativo sessione a 6 hex.
-     * @returns {Promise<Float32Array>} Buffer 64x64 con valori in [-1, 1].
+     * @returns {Promise<Float32Array>} Buffer 64x64 con valori smussati in [-1, 1].
      */
     const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex) => {
         const cleanHex = `${devIdHex || '00000000'}${sidHex || '000000'}`.replace(/[^0-9a-fA-F]/g, '').padEnd(14, '0').slice(0, 14);
@@ -448,20 +449,25 @@
             subGrid[cellIdx] = bits[indices[cellIdx] % 64];
         }
 
+        // 🌊 Peso a campana morbido all'interno di ciascuna sotto-cella 4x4 così il centro resta leggibile
+        // dal decoder mentre i bordi sfumano dolcemente senza spigoli netti tipo scacchiera.
+        const bell1D = [0.65, 1.0, 1.0, 0.65];
         const block64 = new Float32Array(PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE);
         for (let y = 0; y < PANZER_BLOCK_SIZE; y++) {
             const sr = Math.floor(y / PANZER_SUB_SIZE);
+            const fy = bell1D[y % PANZER_SUB_SIZE];
             for (let x = 0; x < PANZER_BLOCK_SIZE; x++) {
                 const sc = Math.floor(x / PANZER_SUB_SIZE);
-                block64[y * PANZER_BLOCK_SIZE + x] = subGrid[sr * nSub + sc];
+                const fx = bell1D[x % PANZER_SUB_SIZE];
+                block64[y * PANZER_BLOCK_SIZE + x] = subGrid[sr * nSub + sc] * fy * fx;
             }
         }
         return block64;
     };
 
     /**
-     * 💧 Imprime una struttura a blocchi ripetitivi 64x64 al 3% (0.03) adattando il delta di luminanza
-     * sulle zone prossime a 255 (bianco) o 0 (nero) per evitare clipping e disturbo visivo.
+     * 💧 Imprime la struttura a blocchi ripetitivi 64x64 a bassa percezione visiva (~2.1% massimo,
+     * ridotto ulteriormente su zone piatte/chiare ~255 o scure ~0) preservando una traccia recuperabile.
      * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
      * @returns {Promise<void>}
      */
@@ -479,41 +485,49 @@
         const imgData = ctx.getImageData(0, 0, w, h);
         const px = imgData.data;
 
-        // 🎛️ Ampiezza target 3% (0.03 -> ~7.65 livelli su 255), calibrata sulle estremità 0 e 255.
-        const baseAmplitude = 255.0 * 0.03;
+        // 🎛️ Ampiezza calibrata (~2.15% -> ~5.5 livelli su 255) per non "sporcare" il documento/immagine
+        // e restare comunque recuperabile anche con leggera attenuazione/compressione.
+        const baseAmplitude = 255.0 * 0.0215;
 
         for (let by = 0; by < h; by += PANZER_BLOCK_SIZE) {
             const bh = Math.min(PANZER_BLOCK_SIZE, h - by);
             for (let bx = 0; bx < w; bx += PANZER_BLOCK_SIZE) {
                 const bw = Math.min(PANZER_BLOCK_SIZE, w - bx);
 
-                // 🔍 Analisi luminanza media del blocco corrente per adattare il comportamento su 255 o 0.
+                // 🔍 Analisi luminanza media e varianza locale del blocco per attenuare ulteriormente sulle zone piatte.
                 let lumSum = 0;
+                let lumSqSum = 0;
                 let sampleCount = 0;
                 for (let dy = 0; dy < bh; dy += 2) {
                     const rowOffset = (by + dy) * w;
                     for (let dx = 0; dx < bw; dx += 2) {
                         const idx = (rowOffset + bx + dx) * 4;
-                        lumSum += 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+                        const lum = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+                        lumSum += lum;
+                        lumSqSum += lum * lum;
                         sampleCount++;
                     }
                 }
                 const meanLum = sampleCount > 0 ? (lumSum / sampleCount) : 128;
+                const variance = sampleCount > 0 ? Math.max(0, (lumSqSum / sampleCount) - (meanLum * meanLum)) : 0;
+                const stdDev = Math.sqrt(variance);
 
-                // 🌗 Se la zona è vicina a 255 (bianco/luce alta), riduce leggermente il delta e scurisce in modo morbido;
-                // se è vicina a 0 (nero/ombra profonda), schiarisce in modo morbido senza saturare.
+                // 🌗 Adatta ampiezza e polarità su estremi (255 / 0) e aree piatte dove l'occhio nota più facilmente i pattern.
                 let blockAmp = baseAmplitude;
                 let polarityBias = 0;
                 if (meanLum >= 245) {
-                    blockAmp = baseAmplitude * 0.68;
-                    polarityBias = -0.15;
-                } else if (meanLum <= 10) {
-                    blockAmp = baseAmplitude * 0.68;
-                    polarityBias = 0.15;
+                    blockAmp = baseAmplitude * 0.72;
+                    polarityBias = -0.18;
+                } else if (meanLum <= 12) {
+                    blockAmp = baseAmplitude * 0.72;
+                    polarityBias = 0.18;
+                } else if (stdDev < 6 && meanLum > 180) {
+                    // 📄 Fondo uniforme chiaro (es. foglio o scudo bianco): attenuazione extra per pulizia visiva.
+                    blockAmp = baseAmplitude * 0.78;
+                    polarityBias = -0.10;
                 }
 
                 for (let dy = 0; dy < bh; dy++) {
-                    const patVal = block64[dy * PANZER_BLOCK_SIZE];
                     const rowOffset = (by + dy) * w;
                     for (let dx = 0; dx < bw; dx++) {
                         const cellVal = block64[dy * PANZER_BLOCK_SIZE + dx];
@@ -521,14 +535,13 @@
                         const delta = modSignal * blockAmp;
                         const pIdx = (rowOffset + bx + dx) * 4;
 
-                        // 🎨 Applica il delta leggero sui canali RGB mantenendo alpha invariato.
+                        // 🎨 Applica il delta morbido sui canali RGB mantenendo alpha invariato.
                         const r = px[pIdx] + delta;
                         const g = px[pIdx + 1] + delta;
                         const b = px[pIdx + 2] + delta;
                         px[pIdx] = r < 0 ? 0 : (r > 255 ? 255 : r);
                         px[pIdx + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
                         px[pIdx + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
-                        void patVal;
                     }
                 }
             }
@@ -540,7 +553,7 @@
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense a blocchi 64x64 al 3% (0.03)
+     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense a blocchi 64x64 a bassa percezione visiva (~2.15%)
      * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
      * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
      * @param {string} mimeType - MIME type dell'immagine.
@@ -972,7 +985,7 @@
     });
 
     /**
-     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense a blocchi 64x64 al 3% (0.03) e restituisce i buffer PNG.
+     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense a blocchi 64x64 a bassa percezione visiva (~2.15%) e restituisce i buffer PNG.
      * @param {Object} data - Payload del comando `PANZER_RENDER_PDF`.
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
@@ -1026,7 +1039,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense a blocchi 64x64 al 3% (0.03) subito dopo il render e prima dell'esportazione in Blob.
+                    // 💧 Applicazione watermark forense a blocchi 64x64 a bassa percezione visiva (~2.15%) subito dopo il render e prima dell'esportazione in Blob.
                     await bakeForensicWatermark(canvas);
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
