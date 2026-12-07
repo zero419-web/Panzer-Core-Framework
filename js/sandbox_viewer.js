@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.0.0
+ * v1.6.1.1
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,23 +18,51 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 (carico compatto 16 byte + CRC32) adattivo al dettaglio locale (~1.1%–2.0%) e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 (carico compatto 32 byte + CRC32) adattivo al dettaglio locale (~1.1%–2.0%) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
     'use strict';
 
-    // 🏛️ Nome PA predefinito incluso nel carico forense protetto da CRC32 (congelato con Object.freeze).
-    const PANZER_PA_NAME = Object.freeze('Comune Generico (SR)');
+    // 🧬 Formato del carico forense (DEVE restare identico nell'estrattore HTML).
+    // Un blocco 64x64 contiene 16x16 = 256 sotto-celle => 256 bit = 32 byte di capacità.
+    //   byte 0       : [OS(4 bit) | Touch(1 bit) | versione(3 bit) = 2]
+    //   byte 1       : core logici (0 = n/d)
+    //   byte 2..5    : DEV-ID (4 byte)
+    //   byte 6..8    : SID (3 byte)
+    //   byte 9..12   : data/ora (secondi dal 2020-01-01, 4 byte)
+    //   byte 13      : lunghezza in byte del codice identificativo ente (0..PANZER_PA_MAX_BYTES)
+    //   byte 14..27  : codice identificativo ente codificato UTF-8 (fino a PANZER_PA_MAX_BYTES byte)
+    //   byte 28..31  : CRC32 (big-endian) dei byte 0..27
+    const PANZER_BLOCK_SIZE = 64;
+    const PANZER_SUB_SIZE = 4;
+    const PANZER_SYNC_SEED = 20261207;
+    const PANZER_PAYLOAD_BYTES = 32;
+    const PANZER_PAYLOAD_BITS = PANZER_PAYLOAD_BYTES * 8; // 256
+    const PANZER_FORMAT_VERSION = 2;
+    const PANZER_TS_OFFSET = 9;
+    const PANZER_TS_BYTES = 4;
+    const PANZER_PA_LEN_OFFSET = PANZER_TS_OFFSET + PANZER_TS_BYTES; // 13
+    const PANZER_PA_OFFSET = PANZER_PA_LEN_OFFSET + 1; // 14
+    const PANZER_CRC_BYTES = 4;
+    const PANZER_PA_MAX_BYTES = Math.max(0, PANZER_PAYLOAD_BYTES - PANZER_PA_OFFSET - PANZER_CRC_BYTES); // 14
+    const PANZER_OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
 
     /**
-     * 🏛️ Risolve in modo sicuro il nome PA configurato nel visore.
-     * @returns {string} Nome dell'ente/Comune da includere nel carico CRC32.
+     * 🏛️ Codice identificativo dell'ente incluso nel carico forense protetto da CRC32.
+     * Lunghezza massima consentita: fino a 14 caratteri ASCII/singolo-byte (massimo 14 byte in codifica UTF-8).
+     * Valori più lunghi vengono troncati automaticamente al limite di PANZER_PA_MAX_BYTES byte.
      */
-    const resolvePaName = () => {
-        if (typeof PANZER_PA_NAME === 'string') return PANZER_PA_NAME;
-        if (PANZER_PA_NAME && typeof PANZER_PA_NAME === 'object' && typeof PANZER_PA_NAME.name === 'string') {
-            return PANZER_PA_NAME.name;
+    const PANZER_PA_ID = Object.freeze('PA (SR)');
+
+    /**
+     * 🏛️ Risolve in modo sicuro il codice identificativo dell'ente configurato nel visore.
+     * @returns {string} Codice identificativo dell'ente da includere nel carico CRC32.
+     */
+    const resolvePaId = () => {
+        if (typeof PANZER_PA_ID === 'string') return PANZER_PA_ID;
+        if (PANZER_PA_ID && typeof PANZER_PA_ID === 'object' && typeof PANZER_PA_ID.id === 'string') {
+            return PANZER_PA_ID.id;
         }
         return '';
     };
@@ -360,64 +388,59 @@
     };
 
     /**
-     * ⌚ Formatta data e ora locale corrente come `YYYY-MM-DD HH:mm`.
+     * ⌚ Formatta data e ora locale reale come `dd/mm/yyyy HH:mm:ss` (con secondi reali).
      * @param {Date} [nowDate=new Date()] - Istanza Date da formattare.
-     * @returns {string} Timestamp leggibile.
+     * @returns {string} Timestamp reale formattato.
      */
     const formatLocalTimestamp = (nowDate = new Date()) => {
         const pad2 = (n) => String(n).padStart(2, '0');
-        const yyyy = nowDate.getFullYear();
-        const mm = pad2(nowDate.getMonth() + 1);
         const dd = pad2(nowDate.getDate());
+        const mm = pad2(nowDate.getMonth() + 1);
+        const yyyy = nowDate.getFullYear();
         const hh = pad2(nowDate.getHours());
         const min = pad2(nowDate.getMinutes());
-        return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+        const ss = pad2(nowDate.getSeconds());
+        return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
     };
 
     /**
-     * ⌚ Codifica data e ora locale (YYYY-MM-DD HH:mm) in 3 byte (minuti dal 2020-01-01 00:00 UTC).
+     * ⌚ Codifica data e ora locale reale (`dd/mm/yyyy HH:mm:ss` o `YYYY-MM-DD HH:mm:ss`) in 4 byte (secondi dal 2020-01-01 00:00).
      * @param {string} [dtStr] - Stringa data/ora da codificare.
-     * @returns {Uint8Array} Buffer a 3 byte con il timestamp codificato.
+     * @returns {Uint8Array} Buffer a 4 byte con il timestamp in secondi.
      */
-    const encodeTimestampBytes3 = (dtStr) => {
+    const encodeTimestampBytes4 = (dtStr) => {
         const raw = (typeof dtStr === 'string' && dtStr.trim()) ? dtStr.trim() : formatLocalTimestamp(new Date());
-        const m = raw.match(/(\d{4})[-:](\d{2})[-:](\d{2})[T\s](\d{2}):(\d{2})/);
-        let mins = 0;
-        if (m) {
-            const y = Number(m[1]);
-            const mo = Number(m[2]) - 1;
-            const da = Number(m[3]);
-            const ho = Number(m[4]);
-            const mi = Number(m[5]);
+        const dmy = raw.match(/(\d{2})\/(\d{2})\/(\d{4})[T\s](\d{2}):(\d{2})(?::(\d{2}))?/);
+        const ymd = raw.match(/(\d{4})[-:](\d{2})[-:](\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?/);
+        let secs = 0;
+        if (dmy) {
+            const da = Number(dmy[1]);
+            const mo = Number(dmy[2]) - 1;
+            const y = Number(dmy[3]);
+            const ho = Number(dmy[4]);
+            const mi = Number(dmy[5]);
+            const se = Number(dmy[6] || 0);
             const epoch2020 = Date.UTC(2020, 0, 1, 0, 0, 0);
-            const target = Date.UTC(y, mo, da, ho, mi, 0);
-            mins = Math.max(0, Math.min(0xFFFFFF, Math.floor((target - epoch2020) / 60000)));
+            const target = Date.UTC(y, mo, da, ho, mi, se);
+            secs = Math.max(0, Math.min(0xFFFFFFFF, Math.floor((target - epoch2020) / 1000)));
+        } else if (ymd) {
+            const y = Number(ymd[1]);
+            const mo = Number(ymd[2]) - 1;
+            const da = Number(ymd[3]);
+            const ho = Number(ymd[4]);
+            const mi = Number(ymd[5]);
+            const se = Number(ymd[6] || 0);
+            const epoch2020 = Date.UTC(2020, 0, 1, 0, 0, 0);
+            const target = Date.UTC(y, mo, da, ho, mi, se);
+            secs = Math.max(0, Math.min(0xFFFFFFFF, Math.floor((target - epoch2020) / 1000)));
         }
         return new Uint8Array([
-            (mins >>> 16) & 0xFF,
-            (mins >>> 8) & 0xFF,
-            mins & 0xFF
+            (secs >>> 24) & 0xFF,
+            (secs >>> 16) & 0xFF,
+            (secs >>> 8) & 0xFF,
+            secs & 0xFF
         ]);
     };
-
-    // 🧬 Formato del carico forense (DEVE restare identico nell'estrattore HTML).
-    // Un blocco 64x64 contiene 16x16 = 256 sotto-celle => 256 bit = 32 byte di capacità.
-    //   byte 0       : [OS(4 bit) | Touch(1 bit) | versione(3 bit) = 2]
-    //   byte 1       : core logici (0 = n/d)
-    //   byte 2..5    : DEV-ID (4 byte)
-    //   byte 6..8    : SID (3 byte)
-    //   byte 9..11   : data/ora (minuti dal 2020-01-01, 3 byte)
-    //   byte 12      : lunghezza in byte del nome PA (0..15)
-    //   byte 13..27  : nome PA codificato UTF-8 (fino a 15 byte)
-    //   byte 28..31  : CRC32 (big-endian) dei byte 0..27
-    const PANZER_BLOCK_SIZE = 64;
-    const PANZER_SUB_SIZE = 4;
-    const PANZER_SYNC_SEED = 20261207;
-    const PANZER_PAYLOAD_BYTES = 32;
-    const PANZER_PAYLOAD_BITS = PANZER_PAYLOAD_BYTES * 8; // 256
-    const PANZER_FORMAT_VERSION = 2;
-    const PANZER_PA_MAX_BYTES = 15;
-    const PANZER_OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
 
     /**
      * 🧮 CRC32 (IEEE 802.3) sincrono.
@@ -436,15 +459,15 @@
     };
 
     /**
-     * 📦 Costruisce il carico forense da 32 byte con nome PA e CRC32 finale.
+     * 📦 Costruisce il carico forense da 32 byte con timestamp in secondi, codice identificativo ente e CRC32 finale.
      * @param {string} devIdHex - DEV-ID a 8 hex.
      * @param {string} sidHex - SID a 6 hex.
-     * @param {string} stamp - Data/ora `YYYY-MM-DD HH:mm`.
+     * @param {string} stamp - Data/ora reale (`dd/mm/yyyy HH:mm:ss`).
      * @param {string} summary - Sintesi `<OS> <Touch|Desktop> <N>c`.
-     * @param {string} paName - Nome ente/Comune da includere nel carico.
+     * @param {string} paId - Codice identificativo ente da includere nel carico.
      * @returns {Uint8Array} Carico di 32 byte.
      */
-    const buildPayload32 = (devIdHex, sidHex, stamp, summary, paName) => {
+    const buildPayload32 = (devIdHex, sidHex, stamp, summary, paId) => {
         const dev = devIdHex.replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(8, '0').slice(0, 8);
         const sid = sidHex.replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(6, '0').slice(0, 6);
         const parts = String(summary || '').trim().split(/\s+/);
@@ -453,7 +476,7 @@
         const coresNum = parseInt(parts[2], 10);
         const cores = Number.isFinite(coresNum) ? Math.max(0, Math.min(255, coresNum)) : 0;
 
-        const rawPaBytes = new TextEncoder().encode(String(paName || '').trim());
+        const rawPaBytes = new TextEncoder().encode(String(paId || '').trim());
         const paBytes = rawPaBytes.subarray(0, Math.min(PANZER_PA_MAX_BYTES, rawPaBytes.length));
 
         const p = new Uint8Array(PANZER_PAYLOAD_BYTES);
@@ -461,15 +484,16 @@
         p[1] = cores;
         for (let i = 0; i < 4; i++) p[2 + i] = parseInt(dev.substr(i * 2, 2), 16);
         for (let i = 0; i < 3; i++) p[6 + i] = parseInt(sid.substr(i * 2, 2), 16);
-        p.set(encodeTimestampBytes3(stamp), 9);
-        p[12] = paBytes.length;
-        p.set(paBytes, 13);
+        p.set(encodeTimestampBytes4(stamp), PANZER_TS_OFFSET);
+        p[PANZER_PA_LEN_OFFSET] = paBytes.length;
+        p.set(paBytes, PANZER_PA_OFFSET);
 
-        const crc = crc32Bytes(p.subarray(0, 28));
-        p[28] = (crc >>> 24) & 0xFF;
-        p[29] = (crc >>> 16) & 0xFF;
-        p[30] = (crc >>> 8) & 0xFF;
-        p[31] = crc & 0xFF;
+        const crcOffset = PANZER_PAYLOAD_BYTES - PANZER_CRC_BYTES;
+        const crc = crc32Bytes(p.subarray(0, crcOffset));
+        p[crcOffset] = (crc >>> 24) & 0xFF;
+        p[crcOffset + 1] = (crc >>> 16) & 0xFF;
+        p[crcOffset + 2] = (crc >>> 8) & 0xFF;
+        p[crcOffset + 3] = crc & 0xFF;
         return p;
     };
 
@@ -493,16 +517,16 @@
      * 🧩 Costruisce la matrice 64x64 ripetitiva che codifica il carico da 32 byte (256 bit).
      * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
      * @param {string} sidHex - Identificativo sessione a 6 hex.
-     * @param {string} dateTimeStr - Data e ora (`YYYY-MM-DD HH:mm`).
+     * @param {string} dateTimeStr - Data e ora reale (`dd/mm/yyyy HH:mm:ss`).
      * @param {string} [hwSummaryStr='OS Desktop na-c'] - Sintesi dispositivo/OS/core.
-     * @param {string} [paNameStr=''] - Nome ente/Comune da codificare.
+     * @param {string} [paIdStr=''] - Codice identificativo ente da codificare.
      * @returns {Promise<Float32Array>} Buffer 64x64 con valori smussati in [-1, 1].
      */
-    const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex, dateTimeStr, hwSummaryStr = 'OS Desktop na-c', paNameStr = '') => {
+    const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex, dateTimeStr, hwSummaryStr = 'OS Desktop na-c', paIdStr = '') => {
         const stamp = (typeof dateTimeStr === 'string' && dateTimeStr.trim()) ? dateTimeStr.trim() : formatLocalTimestamp(new Date());
         const summary = (typeof hwSummaryStr === 'string' && hwSummaryStr.trim()) ? hwSummaryStr.trim() : 'OS Desktop na-c';
-        const paName = typeof paNameStr === 'string' ? paNameStr : resolvePaName();
-        const payload = buildPayload32(devIdHex || '', sidHex || '', stamp, summary, paName);
+        const paId = typeof paIdStr === 'string' ? paIdStr : resolvePaId();
+        const payload = buildPayload32(devIdHex || '', sidHex || '', stamp, summary, paId);
 
         const bits = new Float32Array(PANZER_PAYLOAD_BITS);
         let bIdx = 0;
@@ -557,8 +581,8 @@
         const profile = await computeDeviceProfileFingerprint();
         const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
         const stamp = formatLocalTimestamp(new Date());
-        const paName = resolvePaName();
-        const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex, stamp, profile.summary, paName);
+        const paId = resolvePaId();
+        const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex, stamp, profile.summary, paId);
 
         const w = canvas.width;
         const h = canvas.height;
