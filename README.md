@@ -26,7 +26,7 @@
 <br>
 
 > [!NOTE]
-> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** (`PANZER_ANALISI_FORENSE_DEMO.html`) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
+> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/PANZER_ANALISI_FORENSE_DEMO.html)) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
 >
 
 > [!TIP]
@@ -50,9 +50,26 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 ```
    * ( *oppure un PIN misto di 16–32 caratteri con simile varietà* ).
 
-> [!NOTE]
-> 🔍🧪 **Analisi Forense Offline & Audit Break-Glass (`PANZER_ANALISI_FORENSE_DEMO.html`) — Tool Autonomo Fuori dalla PWA:** <br>
-> Esiste inoltre questo strumento HTML standalone funzionante anche offline (a parte rispetto alla PWA) per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli (inclusi `gradual_all`, `phone_camera` con contrasto locale e inclinazioni, `screenshot`, `parts8_zoom`, `fast` e `adaptive_total`), con bonifica RAM e **Audit Forense Break-Glass** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto. Anche per questo tool offline è presente una sezione principale compressa dedicata in **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
+> [!TIP]
+> **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
+
+
+<details>
+<summary><strong>🔍🧪 TOOL 🔬🧬 ANALISI FORENSE OFFLINE &amp; VERIFICA DEV-ID PIN (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+
+<br>
+
+**ℹ️ In parole semplici :** È una pagina web ( `utilizzabile anche offline` ) che legge da un'immagine o da una foto di schermo la marcatura forense impressa dal Visore PANZER 🔒👁️, controlla che i dati siano integri (**tramite CRC32**) e permette di verificare se il codice dispositivo (`DEV-ID`) corrisponde a un PIN Break-Glass e a una specifica postazione.
+
+- 🔍🧪 **Lettura e verifica marcatura forense (`PANZER_ANALISI_FORENSE_DEMO.html`):**<br>
+  Analizza un'immagine caricata, trascinata o incollata ( `anche senza connessione` ) provando diversi profili di scansione ( *dal controllo rapido a quello graduale completo, parti, zoom, scala, contrasto e piccole inclinazioni* ) per estrarre i dati impressi a blocchi `64×64` e validarli tramite **✅ CRC32**: **🏛️ ENTE**, **⌚ DATA TIME**, **💻 DISPOSITIVO**, **🫆 DEV-ID** e **🆔 SID**, con azzeramento dei buffer in memoria tramite **Bonifica RAM 🧹**.
+- 🔨🔐 **Verifica Break-Glass PIN ( `🧮 Calcola e Verifica DEV-ID `):**<br>
+  Consente di rilevare i dati della postazione ( `💻 Rileva PC` ) o selezionarli manualmente Se non esequito sul dispositivo che ha creato il tag 🏷️, inserire il PIN Break-Glass ( `16–32 caratteri` ), ⚙️ calcolare il `DEV-ID` corrispondente a PIN e postazione e confrontarlo con il `DEV-ID` letto dall'immagine.
+
+  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/PANZER_ANALISI_FORENSE_DEMO.html)
+
+</details>
+<br>
 
 <details>
 <summary><b>📖 Approfondimento: perché il PIN è così rigoroso, difesa anti-brute-force offline</b></summary>
@@ -123,7 +140,7 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 
 | 🛡️💡 **Strategia Consigliata per RTD e CISO: Il "Modello Ibrido" a Costo Zero (`OS Nativo + Panzer`)** |
 | :--- |
-| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file, **watermark forense 64×64** ancorato al `DEV-ID` derivato dal PIN/hardware e autodistruzione locale (*Tabula Rasa*).<br><br>• **🆘 Continuità Operativa & Break-Glass (`Lato Ente`) :** Per evitare blocchi in caso di guasto al sensore biometrico o indisponibilità dell'account sul campo, il PIN casuale da **32 caratteri** (o il relativo QR code) viene custodito in una **busta sigillata nominativa** presso la Centrale Operativa / Comando (*da aprire solo in emergenza e con rotazione immediata del PIN*), consentendo anche la verifica forense offline (`PANZER_ANALISI_FORENSE_DEMO.html`) tramite calcolo e riscontro del `DEV-ID`.<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete + Emergenza + Tracciabilità Forense) a budget zero, come supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32, documentabile in sede di valutazione d'impatto (DPIA / GDPR).* |
+| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file, **watermark forense 64×64** ancorato al `DEV-ID` derivato dal PIN/hardware e autodistruzione locale (*Tabula Rasa*).<br><br>• **🆘 Continuità Operativa & Break-Glass (`Lato Ente`) :** Per evitare blocchi in caso di guasto al sensore biometrico o indisponibilità dell'account sul campo, il PIN casuale da **32 caratteri** (o il relativo QR code) viene custodito in una **busta sigillata nominativa** presso la Centrale Operativa / Comando (*da aprire solo in emergenza e con rotazione immediata del PIN*), consentendo anche la verifica forense offline (`PANZER_ANALISI_FORENSE_DEMO.html`) tramite calcolo e riscontro del `DEV-ID`.<br><br>👉 **Risultato per l'Ente :** *Copertura completa (* `Hardware + Dati + Rete + Emergenza + Tracciabilità Forense` *) a budget zero, come supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (* `recepimento NIS2` *) e dal GDPR Art. 32, documentabile in sede di valutazione d'impatto ( DPIA / GDPR ).* |
 
 | 🎯 Ambito Operativo | ⚙️ Cosa Configurare ( 👨‍💻 `Istruttore Informatico / Reparto IT` ) | ✅ Controllo / Verifica Rapida |
 | :--- | :--- | :--- |
