@@ -50,6 +50,10 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 ```
    * ( *oppure un PIN misto di 16–32 caratteri con simile varietà* ).
 
+> [!NOTE]
+> 🔍🧪 **Analisi Forense Offline & Audit Break-Glass (`PANZER_ANALISI_FORENSE_DEMO.html`) — Tool Autonomo Fuori dalla PWA:** <br>
+> Esiste inoltre questo strumento HTML standalone funzionante anche offline (a parte rispetto alla PWA) per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli (inclusi `gradual_all`, `phone_camera` con contrasto locale e inclinazioni, `screenshot`, `parts8_zoom`, `fast` e `adaptive_total`), con bonifica RAM e **Audit Forense Break-Glass** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto. Anche per questo tool offline è presente una sezione principale compressa dedicata in **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
+
 <details>
 <summary><b>📖 Approfondimento: perché il PIN è così rigoroso, difesa anti-brute-force offline</b></summary>
 

@@ -401,10 +401,6 @@
 
 - 🔌🛡️ **Canale `MessageChannel` Autenticato, PDF Ibrido & Kill-Switch DOM (`js/sandbox_viewer.js` `v1.6.2.3` & `app.js` `v2.4.6.2`):** <br> Introdotta la porta dedicata `MessageChannel` autenticata con `nonce` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`), la modalità PDF ibrida con buffer completi in RAM e finestra attiva anti-salto sullo scroll, la segnalazione attività con throttle (`PANZER_ACTIVITY`) e il kill-switch anti-tampering sul DOM (`MutationObserver` su `#panzer-viewer-root` con segnalazione `PANZER_VIEWER_ERR: DOM_TAMPER_DETECTED` e bonifica immediata `sealAndWipeViewer`).
 
-<br>
-
-- 🔍🧪 **Analisi Forense Offline & Audit Break-Glass (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli (inclusi `gradual_all`, `phone_camera` con contrasto locale e inclinazioni, `screenshot`, `parts8_zoom`, `fast` e `adaptive_total`), con bonifica RAM e **Audit Forense Break-Glass** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
-
 </details>
 
 <br>
@@ -753,5 +749,16 @@
 - 🔧 Fix generali su `SDK.js`, `ServiceWorker.js`, Sandbox Visore, Sync Stiva Bunker e aggiornamento GUI Dashboard (`app.js`).
 
 </details>
+
+</details>
+
+<br>
+
+<details>
+<summary><strong>🔍🧪 Espandi Changelog <br> TOOL FORENSE OFFLINE & AUDIT BREAK-GLASS ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> )</strong></summary>
+
+<br>
+
+- 🔍🧪 **Analisi Forense Offline & Audit Break-Glass (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli (inclusi `gradual_all`, `phone_camera` con contrasto locale e inclinazioni, `screenshot`, `parts8_zoom`, `fast` e `adaptive_total`), con bonifica RAM e **Audit Forense Break-Glass** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
 
 </details>
