@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.2.2
+ * v1.6.2.3
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -104,8 +104,7 @@
     let isTrustedMutation = false;
     let domTamperObserver = null;
 
-    // 🫆 Cache in RAM dell'impronta dispositivo/profilo calcolata al primo avvio.
-    let cachedDeviceProfile = null;
+    // 🫆 tag.
     let devIdNotified = false;
 
     // 📚 Stato per il rendering PDF ibrido (buffer completi in RAM + finestra attiva anti-salto).
@@ -200,68 +199,6 @@
     };
 
     /**
-     * 🖼️ Genera una micro-impronta deterministica su Canvas 2D (120x30 px) e azzera subito il canvas.
-     * @returns {string} Firma testuale/hash sintetica del rendering Canvas 2D.
-     */
-    const collectCanvasMicroFingerprint = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 120;
-        canvas.height = 30;
-        try {
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return 'no-2d';
-            ctx.textBaseline = 'top';
-            ctx.font = '13px sans-serif';
-            ctx.fillStyle = '#1a365d';
-            ctx.fillText('PA-FP-2026', 4, 3);
-            ctx.beginPath();
-            ctx.moveTo(2, 24);
-            ctx.bezierCurveTo(36, 6, 80, 28, 116, 10);
-            ctx.strokeStyle = '#c53030';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-            return canvas.toDataURL('image/png').slice(-32);
-        } catch (_) {
-            return 'canvas-err';
-        } finally {
-            // 🧹 Azzeramento immediato del canvas per non trattenere buffer grafici.
-            canvas.width = 0;
-            canvas.height = 0;
-        }
-    };
-
-    /**
-     * 🎮 Legge il renderer GPU non mascherato via WebGL con fallback sicuro.
-     * @returns {string} Nome del renderer GPU o stringa di fallback.
-     */
-    const collectWebGlRenderer = () => {
-        try {
-            const probeCanvas = document.createElement('canvas');
-            const gl = probeCanvas.getContext('webgl') || probeCanvas.getContext('experimental-webgl');
-            let renderer = 'webgl-na';
-            if (gl) {
-                const dbgExt = gl.getExtension('WEBGL_debug_renderer_info');
-                if (dbgExt) {
-                    const val = gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL);
-                    if (typeof val === 'string' && val.trim()) {
-                        renderer = val.trim();
-                    }
-                } else {
-                    const fallbackVal = gl.getParameter(gl.RENDERER);
-                    if (typeof fallbackVal === 'string' && fallbackVal.trim()) {
-                        renderer = fallbackVal.trim();
-                    }
-                }
-            }
-            probeCanvas.width = 0;
-            probeCanvas.height = 0;
-            return renderer;
-        } catch (_) {
-            return 'webgl-blocked';
-        }
-    };
-
-    /**
      * 🧠 Costruisce una sintesi leggibile di OS/form-factor e core hardware.
      * @param {string} ua - User agent del browser.
      * @param {string} platform - Piattaforma riportata dal navigator.
@@ -293,85 +230,6 @@
         const formFactor = isTouch ? 'Touch' : 'Desktop';
 
         return `${osLabel} ${formFactor} ${coreLabel}`;
-    };
-
-    /**
-     * 🫆🔒 Calcola l'impronta digitale deterministica del dispositivo e del profilo browser.
-     * Combina i segnali hardware/grafici locali con il sale univoco del profilo ricevuto dal contesto padre,
-     * generando un digest SHA-256 troncato a 8 caratteri esadecimali (4 byte) per il payload forense.
-     *
-     * @param {string} [deviceSalt=''] - Sale crittografico del profilo browser inviato dalla pagina padre.
-     * @returns {Promise<{salt: string, devId: string, summary: string, digestHex: string}>} Profilo identificativo calcolato.
-     */
-    const computeDeviceProfileFingerprint = async (deviceSalt = '') => {
-        const normalizedSalt = typeof deviceSalt === 'string' ? deviceSalt.trim() : '';
-        if (cachedDeviceProfile && cachedDeviceProfile.salt === normalizedSalt) {
-            return cachedDeviceProfile;
-        }
-
-        // 📊 Raccolta segnali hardware stabili.
-        const hwConcurrency = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 'na';
-        const deviceMemory = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 'na';
-        const maxTouchPoints = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
-        const screenRes = (typeof screen !== 'undefined' && screen)
-            ? `${screen.width}x${screen.height}`
-            : '0x0';
-        const colorDepth = (typeof screen !== 'undefined' && screen && typeof screen.colorDepth === 'number')
-            ? screen.colorDepth
-            : 'na';
-        const pixelRatio = typeof window.devicePixelRatio === 'number' ? window.devicePixelRatio : 1;
-
-        // 🎮 Segnali grafici WebGL e micro-impronta Canvas 2D.
-        const gpuRenderer = collectWebGlRenderer();
-        const canvasFp = collectCanvasMicroFingerprint();
-
-        // 🌐 Segnali di profilo e localizzazione.
-        const userAgent = navigator.userAgent || '';
-        const platform = navigator.platform || '';
-        const languages = Array.isArray(navigator.languages) ? navigator.languages.join(',') : (navigator.language || '');
-        let timeZone = 'UTC';
-        try {
-            timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        } catch (_) {}
-
-        // 🔗 Unione dei segnali hardware/browser con l'ancora univoca del profilo ricevuta dal padre
-        const rawPayload = [
-            normalizedSalt,
-            hwConcurrency,
-            deviceMemory,
-            maxTouchPoints,
-            screenRes,
-            colorDepth,
-            pixelRatio,
-            userAgent,
-            platform,
-            languages,
-            timeZone,
-            gpuRenderer,
-            canvasFp
-        ].join('|');
-
-        // 🔐 Digest SHA-256 deterministico via WebCrypto.
-        const encoded = new TextEncoder().encode(rawPayload);
-        const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
-        const hashBytes = new Uint8Array(hashBuffer);
-        let digestHex = '';
-        for (let i = 0; i < hashBytes.length; i++) {
-            digestHex += hashBytes[i].toString(16).padStart(2, '0');
-        }
-        const upperHex = digestHex.toUpperCase();
-        // 📏 8 caratteri hex = 4 byte esatti per il payload forense.
-        const devId = upperHex.slice(0, 8);
-        const summary = buildHardwareSummary(userAgent, platform, maxTouchPoints, hwConcurrency);
-
-        cachedDeviceProfile = {
-            salt: normalizedSalt,
-            devId,
-            summary,
-            digestHex: upperHex
-        };
-
-        return cachedDeviceProfile;
     };
 
     /**
@@ -628,28 +486,41 @@
     /**
      * 💧 Imprime la struttura strategica a blocchi ripetitivi 64x64 con impatto RAM minimo (`O(1)` di buffer extra)
      * e campionamento veloce per blocco, mitigando l'impatto su zone piane o estreme (0 / 255).
+     * Utilizza direttamente il DEV-ID forense deterministico (4 byte / 8 caratteri hex) calcolato al setup
+     * dalla pagina padre, combinandolo con la sintesi hardware leggera (OS, form-factor, core), SID, timestamp ed Ente.
      *
-     * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
-     * @param {boolean} [_isImageAsset=false] - Indica se l'asset sorgente è un'immagine statica.
-     * @param {string} [deviceSalt=''] - Sale crittografico univoco del profilo browser inviato dalla pagina padre.
+     * @param {HTMLCanvasElement} canvas - 🖼️ Canvas di destinazione su cui imprimere il watermark.
+     * @param {boolean} [_isImageAsset=false] - 📄 Indica se l'asset sorgente è un'immagine statica.
+     * @param {string} [deviceSalt=''] - 🆔 DEV-ID forense deterministico (8 caratteri hex / 4 byte) inviato dalla pagina padre.
      * @returns {Promise<void>}
      */
     const bakeForensicWatermark = async (canvas, _isImageAsset = false, deviceSalt = '') => {
         if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
-        
-        // 👤🫆 Restituisce il profilo univoco (hardware + sale profilo) e lo invia alla Dashboard.
-        const profile = await computeDeviceProfileFingerprint(deviceSalt);
-        if (!devIdNotified && profile && profile.devId) {
+
+        // 🆔 Normalizza il DEV-ID forense deterministico (4 byte / 8 char hex) ricevuto da app.js
+        const cleanDevId = (typeof deviceSalt === 'string' ? deviceSalt : '')
+            .replace(/[^0-9a-fA-F]/g, '')
+            .toUpperCase()
+            .padEnd(8, '0')
+            .slice(0, 8);
+
+        // 📡 Notifica una sola volta il DEV-ID attivo alla telemetria della Dashboard
+        if (!devIdNotified && cleanDevId && cleanDevId !== '00000000') {
             devIdNotified = true;
-            postUpstream({ type: 'PANZER_DEV_ID', devId: profile.devId });
+            postUpstream({ type: 'PANZER_DEV_ID', devId: cleanDevId });
         }
+
+        // 🧠 Rilevamento sintetico leggero di OS, modalità Touch/Desktop e core logici per il carico forense
+        const hwConcurrency = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 'na';
+        const maxTouchPoints = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
+        const summary = buildHardwareSummary(navigator.userAgent || '', navigator.platform || '', maxTouchPoints, hwConcurrency);
 
         const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
         const stamp = formatLocalTimestamp(new Date());
         const paId = resolvePaId();
-        const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex, stamp, profile.summary, paId);
+        const block64 = await buildRepetitiveBlockPattern64(cleanDevId, sidHex, stamp, summary, paId);
 
         const w = canvas.width;
         const h = canvas.height;
@@ -722,6 +593,7 @@
                 ctx.putImageData(imgData, 0, 0);
             });
         } finally {
+            // 🧹 Bonifica immediata del pattern 64x64 dalla RAM
             block64.fill(0);
         }
     };
@@ -1215,7 +1087,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense strategico 64x64 subito dopo il render e prima dell'esportazione in Blob.
+                    
                     // 🛡️🧬 Applicazione watermark forense su ogni pagina PDF con il sale del profilo browser
                     await bakeForensicWatermark(canvas, false, data.deviceSalt || '');
 

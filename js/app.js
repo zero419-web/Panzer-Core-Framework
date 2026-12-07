@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.6.1
+ * v2.4.6.2
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -329,67 +329,129 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) {}
     };
     
-    /**
-     * 🧬🔐 Recupera o genera un sale crittografico persistente e univoco per il profilo browser corrente. 👤🫆
-     * Utilizza una doppia persistenza ridondante (OPFS + localStorage) con auto-ripristino incrociato
-     * per distinguere dispositivi identici e profili diversi dello stesso terminale in modalità offline-first.
+        /**
+     * 🧬🔐 Deriva (dal PIN di setup + hardware invariante) o recupera il DEV-ID forense a 4 byte (32 bit). 👤🫆
+     * - Con `pin` valorizzato (setup iniziale): calcola HMAC-SHA256 del PIN con separazione di dominio,
+     *   lo combina con i parametri fisici invarianti del dispositivo (core, RAM, touch, schermo, OS, fuso),
+     *   produce uno SHA-256 troncato ai primi 4 byte (8 char hex), bonifica i buffer in RAM e persiste su OPFS + LS.
+     * - Senza `pin` (lettura operativa): recupera il DEV-ID salvato con auto-ripristino incrociato OPFS <-> LS.
      *
-     * @returns {Promise<string>} Stringa esadecimale a 32 caratteri (128 bit) univoca per il profilo browser.
+     * @param {string} [pin] - 🔑 PIN in chiaro (passato esclusivamente in fase di creazione caveau).
+     * @returns {Promise<string>} 🆔 Stringa esadecimale maiuscola a 8 caratteri (4 byte) oppure '' se non inizializzata.
      */
-    const getOrCreateBrowserProfileSalt = async () => {
+    const getOrCreateBrowserProfileSalt = async (pin) => {
         const LS_KEY = 'panzer_browser_profile_salt_v1';
         const OPFS_FILE = '.panzer_profile_anchor.bin';
-        const isValidSalt = (val) => typeof val === 'string' && /^[0-9a-f]{32}$/i.test(val.trim());
+        const isValid = (v) => typeof v === 'string' && /^[0-9a-f]{8}$/i.test(v.trim());
+        const toHex = (buf) => Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 
+        let derived = '';
+
+        // 🔑 1. Derivazione deterministica (HMAC-SHA256 PIN + Hardware invariante) + bonifica Zero-Trust RAM
+        if (typeof pin === 'string' && pin.length > 0) {
+            const enc = new TextEncoder();
+            const pinBytes = enc.encode(pin);
+            const domainBytes = enc.encode('PANZER_PA_FORENSIC_WATERMARK_HMAC_V1');
+            let sigRaw = null;
+            let pinAnchorBytes = null;
+            let hwPayloadBytes = null;
+            let finalHashRaw = null;
+            let devIdBytes = null;
+
+            try {
+                // Passaggio A: Estrazione ancora dal PIN via HMAC-SHA256
+                const hmacKey = await crypto.subtle.importKey('raw', domainBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+                sigRaw = await crypto.subtle.sign('HMAC', hmacKey, pinBytes);
+                pinAnchorBytes = new Uint8Array(sigRaw, 0, 8);
+                const pinAnchorHex = toHex(pinAnchorBytes);
+
+                // Passaggio B: Raccolta parametri hardware fisici invarianti (no driver GPU / no versione browser)
+                const hwCores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 'na';
+                const hwRam = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 'na';
+                const hwTouch = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
+                const hwScreen = (typeof screen !== 'undefined' && screen) ? `${screen.width}x${screen.height}` : '0x0';
+                const hwDepth = (typeof screen !== 'undefined' && screen && typeof screen.colorDepth === 'number') ? screen.colorDepth : 'na';
+                const hwPlatform = (navigator.platform || '').trim() || 'na';
+                let hwTz = 'UTC';
+                try { hwTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
+
+                const combinedPayload = [
+                    pinAnchorHex,
+                    hwCores,
+                    hwRam,
+                    hwTouch,
+                    hwScreen,
+                    hwDepth,
+                    hwPlatform,
+                    hwTz
+                ].join('|');
+
+                hwPayloadBytes = enc.encode(combinedPayload);
+                finalHashRaw = await crypto.subtle.digest('SHA-256', hwPayloadBytes);
+                devIdBytes = new Uint8Array(finalHashRaw, 0, 4);
+                derived = toHex(devIdBytes);
+            } catch (_) {
+                // 🛡️ Errore WebCrypto intercettato: la bonifica avviene comunque nel finally
+            } finally {
+                pinBytes.fill(0);
+                domainBytes.fill(0);
+                if (pinAnchorBytes) pinAnchorBytes.fill(0);
+                if (hwPayloadBytes) hwPayloadBytes.fill(0);
+                if (devIdBytes) devIdBytes.fill(0);
+                if (sigRaw) { try { new Uint8Array(sigRaw).fill(0); } catch (_) {} }
+                if (finalHashRaw) { try { new Uint8Array(finalHashRaw).fill(0); } catch (_) {} }
+            }
+        }
+
+        // 🗄️ 2. Lettura fault-tolerant da localStorage e OPFS
         let lsSalt = '';
         let opfsSalt = '';
+        let opfsRoot = null;
 
-        // 1️⃣ Lettura primaria da localStorage
         try {
             const rawLs = localStorage.getItem(LS_KEY);
-            if (isValidSalt(rawLs)) lsSalt = rawLs.trim().toLowerCase();
+            if (isValid(rawLs)) lsSalt = rawLs.trim().toUpperCase();
         } catch (_) {}
 
-        // 2️⃣ Lettura ridondante dal filesystem privato OPFS (isolato per profilo e non visibile in Local Storage)
         try {
             if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
-                const root = await navigator.storage.getDirectory();
-                const handle = await root.getFileHandle(OPFS_FILE, { create: false });
-                const file = await handle.getFile();
+                opfsRoot = await navigator.storage.getDirectory();
+                const fh = await opfsRoot.getFileHandle(OPFS_FILE, { create: false });
+                const file = await fh.getFile();
                 const rawOpfs = await file.text();
-                if (isValidSalt(rawOpfs)) opfsSalt = rawOpfs.trim().toLowerCase();
+                if (isValid(rawOpfs)) opfsSalt = rawOpfs.trim().toUpperCase();
             }
         } catch (_) {}
 
-        // 3️⃣ Risoluzione con auto-ripristino incrociato se uno dei due storage è stato cancellato
-        let resolvedSalt = opfsSalt || lsSalt;
+        // 🔄 3. Risoluzione deterministica e riallineamento incrociato degli storage
+        const resolved = isValid(derived) ? derived : (opfsSalt || lsSalt);
+        if (!resolved) return '';
 
-        if (!resolvedSalt) {
-            const rnd = new Uint8Array(16);
-            crypto.getRandomValues(rnd);
-            resolvedSalt = Array.from(rnd, (b) => b.toString(16).padStart(2, '0')).join('');
-            rnd.fill(0);
+        if (lsSalt !== resolved) {
+            try { localStorage.setItem(LS_KEY, resolved); } catch (_) {}
         }
 
-        // 🔄 Riallineamento dei due storage in caso di mancata sincronizzazione
-        if (lsSalt !== resolvedSalt) {
-            try { localStorage.setItem(LS_KEY, resolvedSalt); } catch (_) {}
-        }
-        if (opfsSalt !== resolvedSalt) {
+        if (opfsSalt !== resolved) {
+            let writer = null;
             try {
-                if (navigator.storage && typeof navigator.storage.getDirectory === 'function') {
-                    const root = await navigator.storage.getDirectory();
-                    const handle = await root.getFileHandle(OPFS_FILE, { create: true });
-                    const writable = await handle.createWritable();
-                    await writable.write(resolvedSalt);
-                    await writable.close();
+                if (!opfsRoot && navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+                    opfsRoot = await navigator.storage.getDirectory();
                 }
-            } catch (_) {}
+                if (opfsRoot) {
+                    const fh = await opfsRoot.getFileHandle(OPFS_FILE, { create: true });
+                    writer = await fh.createWritable();
+                    await writer.write(resolved);
+                    await writer.close();
+                    writer = null;
+                }
+            } catch (_) {
+                if (writer) { try { await writer.abort(); } catch (_) {} }
+            }
         }
 
-        return resolvedSalt;
+        return resolved;
     };
-    
+
     // 🛡️ Blocker Universale per i messaggi all'utente (slot singolo, priorità, responsive mobile/desktop)
     const UNIVERSAL_NOTICE_BLOCKER_ID = 'PA-universal-notice-blocker';
     const VAULT_LOCKED_NOTICE_ID = 'PA-vault-locked-blocker-notice';
@@ -1304,7 +1366,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const closeModalCleanly = () => {
             scrubGeneratedPinBox();
-            setupPinTemp = '';
+            if (setupPinTemp) {
+                setupPinTemp = '0'.repeat(setupPinTemp.length);
+                setupPinTemp = '';
+            }
             ['pa-pin-old', 'pa-pin-1', 'pa-pin-2'].forEach((id) => {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
@@ -1314,6 +1379,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             pinModal.style.display = 'none';
         };
+
 
         // =========================================================================
         // 🛡️ 3. VALIDAZIONE ROBUSTEZZA PIN E COSTRUTTORI ELEMENTI UI
@@ -1846,7 +1912,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         btn.textContent = origSetupText;
 
                         if (res && res.success) {
+                            // 🧬 Deriva, persiste e stampa subito il DEV-ID forense della postazione per il registro IT
+                            const stationDevId = await getOrCreateBrowserProfileSalt(setupPinTemp);
+
                             logToTerminal('success', '🔓✅ Caveau creato e sbloccato correttamente.');
+                            if (stationDevId) {
+                            logToTerminal('vault', `🆔🫆 [ DEV-ID ] Postazione del Operatore PA ( 👨‍💻 annotare nel registro IT per Audit Forense dei 📄📸): ${stationDevId}`);
+                            }
                             // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
                             flushPendingManifestLoad();
 
@@ -2305,7 +2377,7 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
         activeSandboxPort.start();
     }
     
-    // 🧬 Acquisizione del sale univoco del profilo browser per ancorare il DEV-ID a 4 byte del watermark
+    // 🧬 Recupero del DEV-ID forense deterministico (4 byte / 8 char hex) calcolato al setup
     const deviceSalt = await getOrCreateBrowserProfileSalt();
 
     // 📦 Preparazione del payload binario (copia e trasferimento ArrayBuffer) in base al tipo MIME validato.
@@ -2403,7 +2475,7 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
             if (d.type === 'PANZER_PDF_PROGRESS') {
                 // ⏳ Riavvia il timeout durante il rendering progressivo PDF
                 armTimeout();
-            } else if (d.type === 'PANZER_DEV_ID') {
+            } else if (d.type === 'PANZER_DEV_ID' && 1 === 0) { // Disable.
                 // 👤🫆 Sanitizza e registra il DEV-ID del dispositivo in telemetria
                 const safeDevId = String(d.devId || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase().slice(0, 8);
                 if (safeDevId) {
