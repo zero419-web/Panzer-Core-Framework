@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.2.1
+ * v1.6.2.2
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -106,6 +106,7 @@
 
     // 🫆 Cache in RAM dell'impronta dispositivo/profilo calcolata al primo avvio.
     let cachedDeviceProfile = null;
+    let devIdNotified = false;
 
     // 📚 Stato per il rendering PDF ibrido (buffer completi in RAM + finestra attiva anti-salto).
     const INITIAL_PDF_PAGES = 5;
@@ -625,8 +626,14 @@
         if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
-
+        
+        // 👤🫆 Restituisce il profilo univoco e lo invia alla Dashboard.
         const profile = await computeDeviceProfileFingerprint();
+        if (!devIdNotified && profile && profile.devId) {
+            devIdNotified = true;
+            postUpstream({ type: 'PANZER_DEV_ID', devId: profile.devId });
+        }
+
         const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
         const stamp = formatLocalTimestamp(new Date());
         const paId = resolvePaId();
@@ -1247,6 +1254,7 @@
             });
         }
         currentZoomVal = 1.0;
+        devIdNotified = false;
         document.body.style.touchAction = '';
         document.body.style.cursor = 'default';
         if (activePort) {

@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.6.0
+ * v2.4.6.1
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -2322,17 +2322,35 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
             }, isPdfJob ? 60000 : 1800);
         };
 
+        /**
+         * 📡📩 Gestisce i messaggi diagnostici e telemetrici provenienti dal visore isolato sulla MessageChannel.
+         *
+         * @param {MessageEvent} event - Evento messaggio autenticato tramite nonce.
+         * @returns {void}
+         */
         const onDiagMsg = (event) => {
             const d = event.data;
+            // 🛡️ Verifica validità payload e nonce di sessione
             if (!d || typeof d !== 'object' || d.nonce !== currentNonce) return;
+
             if (d.type === 'PANZER_PDF_PROGRESS') {
+                // ⏳ Riavvia il timeout durante il rendering progressivo PDF
                 armTimeout();
+            } else if (d.type === 'PANZER_DEV_ID') {
+                // 👤🫆 Sanitizza e registra il DEV-ID del dispositivo in telemetria
+                const safeDevId = String(d.devId || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase().slice(0, 8);
+                if (safeDevId) {
+                    logToTerminal('vault', `👤🫆 ${safeDevId}`);
+                }
             } else if (d.type === 'PANZER_RENDER_ACK') {
+                // 📩 Conferma montaggio elementi nel DOM sandboxato
                 logToTerminal('vault', `📩 Sandbox ACK: montati ${d.count ?? 0} elementi.`);
                 finish(resolve, true);
             } else if (d.type === 'PANZER_PDF_INFO') {
+                // ✅🔎 Telemetria pagine totali e motore di elaborazione PDF
                 logToTerminal('vault', `✅🔎 PDF - Pagine totali: ${Number(d.pages) || 0} (motore: ${d.engine === 'worker' ? 'worker isolato' : 'thread del frame'})`);
             } else if (d.type === 'PANZER_VIEWER_ERR') {
+                // ❌ Segnalazione errore dal contesto isolato
                 const message = `Sandbox: ${String(d.msg || 'errore interno').slice(0, 300)}`;
                 if (isPdfJob) {
                     finish(reject, new Error(message));
