@@ -2340,7 +2340,7 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
                 // 👤🫆 Sanitizza e registra il DEV-ID del dispositivo in telemetria
                 const safeDevId = String(d.devId || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase().slice(0, 8);
                 if (safeDevId) {
-                    logToTerminal('vault', `👤🫆 ${safeDevId}`);
+                    logToTerminal('vault', `👤🫆 ID_Profilo_Browser : ${safeDevId}`);
                 }
             } else if (d.type === 'PANZER_RENDER_ACK') {
                 // 📩 Conferma montaggio elementi nel DOM sandboxato
