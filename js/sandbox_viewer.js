@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.1.1
+ * v1.6.2.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -388,7 +388,7 @@
     };
 
     /**
-     * ⌚ Formatta data e ora locale reale come `dd/mm/yyyy HH:mm:ss` (con secondi reali).
+     * ⌚ Formatta data e ora locale reale come `dd/mm/yyyy HH:mm:ss` (con data e ora reale).
      * @param {Date} [nowDate=new Date()] - Istanza Date da formattare.
      * @returns {string} Timestamp reale formattato.
      */
@@ -396,7 +396,7 @@
         const pad2 = (n) => String(n).padStart(2, '0');
         const dd = pad2(nowDate.getDate());
         const mm = pad2(nowDate.getMonth() + 1);
-        const yyyy = nowDate.getFullYear();
+        const yyyy = String(nowDate.getFullYear()).padStart(4, '0');
         const hh = pad2(nowDate.getHours());
         const min = pad2(nowDate.getMinutes());
         const ss = pad2(nowDate.getSeconds());
@@ -434,8 +434,9 @@
             const target = Date.UTC(y, mo, da, ho, mi, se);
             secs = Math.max(0, Math.min(0xFFFFFFFF, Math.floor((target - epoch2020) / 1000)));
         }
+        // 🔢 Usa una codifica unsigned pulita anche sul byte più significativo per evitare qualsiasi segno negativo.
         return new Uint8Array([
-            (secs >>> 24) & 0xFF,
+            Math.floor(secs / 16777216) & 0xFF,
             (secs >>> 16) & 0xFF,
             (secs >>> 8) & 0xFF,
             secs & 0xFF
@@ -490,7 +491,8 @@
 
         const crcOffset = PANZER_PAYLOAD_BYTES - PANZER_CRC_BYTES;
         const crc = crc32Bytes(p.subarray(0, crcOffset));
-        p[crcOffset] = (crc >>> 24) & 0xFF;
+        // 🔢 Usa una codifica unsigned pulita anche sul byte più significativo per evitare qualsiasi segno negativo.
+        p[crcOffset] = Math.floor(crc / 16777216) & 0xFF;
         p[crcOffset + 1] = (crc >>> 16) & 0xFF;
         p[crcOffset + 2] = (crc >>> 8) & 0xFF;
         p[crcOffset + 3] = crc & 0xFF;
