@@ -360,6 +360,32 @@
     };
 
     /**
+     * ⌚ Codifica data e ora locale (YYYY-MM-DD HH:mm) in 3 byte (minuti dal 2020-01-01 00:00 UTC).
+     * @param {string} [dtStr] - Stringa data/ora da codificare.
+     * @returns {Uint8Array} Buffer a 3 byte con il timestamp codificato.
+     */
+    const encodeTimestampBytes3 = (dtStr) => {
+        const raw = (typeof dtStr === 'string' && dtStr.trim()) ? dtStr.trim() : formatLocalTimestamp(new Date());
+        const m = raw.match(/(\d{4})[-:](\d{2})[-:](\d{2})[T\s](\d{2}):(\d{2})/);
+        let mins = 0;
+        if (m) {
+            const y = Number(m[1]);
+            const mo = Number(m[2]) - 1;
+            const da = Number(m[3]);
+            const ho = Number(m[4]);
+            const mi = Number(m[5]);
+            const epoch2020 = Date.UTC(2020, 0, 1, 0, 0, 0);
+            const target = Date.UTC(y, mo, da, ho, mi, 0);
+            mins = Math.max(0, Math.min(0xFFFFFF, Math.floor((target - epoch2020) / 60000)));
+        }
+        return new Uint8Array([
+            (mins >>> 16) & 0xFF,
+            (mins >>> 8) & 0xFF,
+            mins & 0xFF
+        ]);
+    };
+
+    /**
      * 🏛️ Compone la stringa completa del watermark forense per il documento corrente.
      * @returns {Promise<string>} Stringa formattata con PA, timestamp, sintesi OS/HW, DEV-ID e SID.
      */
@@ -413,21 +439,34 @@
      * @param {string} sidHex - Identificativo sessione a 6 hex.
      * @returns {Promise<Float32Array>} Buffer 64x64 con valori smussati in [-1, 1].
      */
-    const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex) => {
-        const cleanHex = `${devIdHex || '00000000'}${sidHex || '000000'}`.replace(/[^0-9a-fA-F]/g, '').padEnd(14, '0').slice(0, 14);
-        const data7 = new Uint8Array(7);
-        for (let i = 0; i < 7; i++) {
-            data7[i] = parseInt(cleanHex.slice(i * 2, i * 2 + 2), 16) || 0;
-        }
-        const crcByte = await computePayloadCheckByte(data7);
-        const payload8 = new Uint8Array(8);
-        payload8.set(data7, 0);
-        payload8[7] = crcByte;
+    /**
+     * 🧩 Costruisce la matrice 64x64 ripetitiva codificando l'intera stringa forense
+     * `COMINEUNE | ${stamp} | ${profile.summary} | DEV-ID:${profile.devId} | SID:${sidHex}` + byte CRC8 (SHA-256).
+     * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
+     * @param {string} sidHex - Identificativo sessione a 6 hex.
+     * @param {string} dateTimeStr - Data e ora (`YYYY-MM-DD HH:mm`).
+     * @param {string} [hwSummaryStr='OS Desktop na-c'] - Sintesi dispositivo/OS/core.
+     * @returns {Promise<Float32Array>} Buffer 64x64 con valori smussati in [-1, 1].
+     */
+    const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex, dateTimeStr, hwSummaryStr = 'OS Desktop na-c') => {
+        const cleanDev = (devIdHex || '00000000').replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(8, '0').slice(0, 8);
+        const cleanSid = (sidHex || '000000').replace(/[^0-9a-fA-F]/g, '').toUpperCase().padEnd(6, '0').slice(0, 6);
+        const stamp = (typeof dateTimeStr === 'string' && dateTimeStr.trim()) ? dateTimeStr.trim() : formatLocalTimestamp(new Date());
+        const summary = (typeof hwSummaryStr === 'string' && hwSummaryStr.trim()) ? hwSummaryStr.trim() : 'OS Desktop na-c';
 
-        const bits = new Float32Array(64);
+        // 🧾 Carico completo in stringa formattata + byte di controllo CRC8 (SHA-256[0])
+        const fullForensicString = `COMINEUNE | ${stamp} | ${summary} | DEV-ID:${cleanDev} | SID:${cleanSid}`;
+        const strBytes = new TextEncoder().encode(fullForensicString);
+        const crcByte = await computePayloadCheckByte(strBytes);
+        const payloadBytes = new Uint8Array(strBytes.length + 1);
+        payloadBytes.set(strBytes, 0);
+        payloadBytes[strBytes.length] = crcByte;
+
+        const totalBits = payloadBytes.length * 8;
+        const bits = new Float32Array(totalBits);
         let bIdx = 0;
-        for (let i = 0; i < payload8.length; i++) {
-            const val = payload8[i];
+        for (let i = 0; i < payloadBytes.length; i++) {
+            const val = payloadBytes[i];
             for (let shift = 7; shift >= 0; shift--) {
                 bits[bIdx++] = ((val >> shift) & 1) === 1 ? 1.0 : -1.0;
             }
@@ -446,7 +485,7 @@
 
         const subGrid = new Float32Array(totalSub);
         for (let cellIdx = 0; cellIdx < totalSub; cellIdx++) {
-            subGrid[cellIdx] = bits[indices[cellIdx] % 64];
+            subGrid[cellIdx] = bits[indices[cellIdx] % totalBits];
         }
 
         // 🌊 Peso a campana morbido all'interno di ciascuna sotto-cella 4x4 così i bordi sfumano
@@ -478,7 +517,8 @@
 
         const profile = await computeDeviceProfileFingerprint();
         const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
-        const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex);
+        const stamp = formatLocalTimestamp(new Date());
+        const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex, stamp, profile.summary);
 
         const w = canvas.width;
         const h = canvas.height;
