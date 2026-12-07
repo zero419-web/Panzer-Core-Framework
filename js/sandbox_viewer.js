@@ -68,6 +68,67 @@
         return '';
     };
 
+    /**
+     * ⚖️ Normalizza la fascia RAM in Bassa / Media / Alta / na per allineare i profili.
+     * @param {*} rawVal - Valore grezzo di RAM (GB o etichetta).
+     * @returns {string} Fascia normalizzata (`Bassa`, `Media`, `Alta` o `na`).
+     */
+    const normalizeRamTier = (rawVal) => {
+        const v = String(rawVal ?? '').trim().toLowerCase();
+        if (v === 'bassa' || v === 'low') return 'Bassa';
+        if (v === 'media' || v === 'medium' || v === 'med') return 'Media';
+        if (v === 'alta' || v === 'high') return 'Alta';
+        if (v === 'na' || v === '') return 'na';
+        const num = Number(v);
+        if (Number.isFinite(num)) {
+            if (num <= 4) return 'Bassa';
+            if (num <= 12) return 'Media';
+            return 'Alta';
+        }
+        return String(rawVal).trim();
+    };
+
+    /**
+     * 🧮 Deriva un DEV-ID a 8 hex da un PIN Break-Glass e dai parametri del profilo postazione.
+     * @param {string} pinStr - PIN Break-Glass.
+     * @param {Object} [profile={}] - Parametri postazione allineati con l'Audit Forense.
+     * @returns {Promise<string>} DEV-ID esadecimale maiuscolo (8 caratteri).
+     */
+    const deriveProfileDevIdFromPin = async (pinStr, profile = {}) => {
+        const enc = new TextEncoder();
+        const pinBytes = enc.encode(String(pinStr || ''));
+        const domainBytes = enc.encode('PANZER_PA_FORENSIC_WATERMARK_HMAC_V1');
+        let sigRaw = null, anchorBytes = null, hwBytes = null, hashRaw = null, devBytes = null;
+        try {
+            const key = await crypto.subtle.importKey('raw', domainBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+            sigRaw = await crypto.subtle.sign('HMAC', key, pinBytes);
+            anchorBytes = new Uint8Array(sigRaw, 0, 8);
+            const anchorHex = Array.from(anchorBytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+            const payload = [
+                anchorHex,
+                String(profile.cores ?? 'na'),
+                normalizeRamTier(profile.ram ?? 'na'),
+                String(profile.touch ?? 0),
+                String(profile.screen ?? '0x0'),
+                String(profile.depth ?? 'na'),
+                String(profile.platform ?? 'OS'),
+                String(profile.tz ?? 'UTC')
+            ].join('|');
+            hwBytes = enc.encode(payload);
+            hashRaw = await crypto.subtle.digest('SHA-256', hwBytes);
+            devBytes = new Uint8Array(hashRaw, 0, 4);
+            return Array.from(devBytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        } finally {
+            pinBytes.fill(0);
+            domainBytes.fill(0);
+            if (anchorBytes) anchorBytes.fill(0);
+            if (hwBytes) hwBytes.fill(0);
+            if (devBytes) devBytes.fill(0);
+            if (sigRaw) try { new Uint8Array(sigRaw).fill(0); } catch (_) {}
+            if (hashRaw) try { new Uint8Array(hashRaw).fill(0); } catch (_) {}
+        }
+    };
+
     // 🚫 Blocco menu contestuale, trascinamento e selezione (gli attributi inline sul body sono bloccati dalla CSP).
     document.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('dragstart', (e) => e.preventDefault());
@@ -491,7 +552,7 @@
      *
      * @param {HTMLCanvasElement} canvas - 🖼️ Canvas di destinazione su cui imprimere il watermark.
      * @param {boolean} [_isImageAsset=false] - 📄 Indica se l'asset sorgente è un'immagine statica.
-     * @param {string} [deviceSalt=''] - 🆔 DEV-ID forense deterministico (8 caratteri hex / 4 byte) inviato dalla pagina padre.
+     * @param {string|Object} [deviceSalt=''] - 🆔 DEV-ID forense deterministico (8 caratteri hex / 4 byte) o `{ pin, profile }`.
      * @returns {Promise<void>}
      */
     const bakeForensicWatermark = async (canvas, _isImageAsset = false, deviceSalt = '') => {
@@ -499,8 +560,14 @@
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
 
-        // 🆔 Normalizza il DEV-ID forense deterministico (4 byte / 8 char hex) ricevuto da app.js
-        const cleanDevId = (typeof deviceSalt === 'string' ? deviceSalt : '')
+        // 🆔 Normalizza il DEV-ID forense deterministico (4 byte / 8 char hex) o lo deriva da { pin, profile }
+        let rawDevId = '';
+        if (deviceSalt && typeof deviceSalt === 'object' && typeof deviceSalt.pin === 'string') {
+            rawDevId = await deriveProfileDevIdFromPin(deviceSalt.pin, deviceSalt.profile || {});
+        } else if (typeof deviceSalt === 'string') {
+            rawDevId = deviceSalt;
+        }
+        const cleanDevId = rawDevId
             .replace(/[^0-9a-fA-F]/g, '')
             .toUpperCase()
             .padEnd(8, '0')
@@ -603,7 +670,7 @@
      *
      * @param {ArrayBuffer} arrayBuffer - Buffer binario dell'immagine.
      * @param {string} mimeType - Tipo MIME dell'immagine.
-     * @param {string} [deviceSalt=''] - Sale univoco del profilo browser.
+     * @param {string|Object} [deviceSalt=''] - Sale univoco del profilo browser o `{ pin, profile }`.
      * @returns {Promise<Blob>} Blob immagine marchiato.
      */
     const bakeImageBufferWithWatermark = async (arrayBuffer, mimeType, deviceSalt = '') => {
