@@ -660,12 +660,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         // 🏁 Anti-corsa: se il blocco per inattività sta per scattare (≤ 30 s), si salta "Caveau Chiuso"
         // e l'utente vede solo la richiesta PIN, senza due messaggi ravvicinati e contraddittori.
         if (vm && vm.inactivityTimer && vm.getRemainingTimes().idleMs <= 30 * 1000) {
-            logToTerminal('vault', '🏁 Avviso "Caveau Chiuso" omesso: il blocco per inattività è imminente.');
+            logToTerminal('vault', `🏁🔒 [ CAVEAU ] Avviso Caveau Chiuso omesso\n` +
+            `   └─ Blocco per inattività imminente`)
             return;
         }
 
         if (isVaultClosedSuppressed()) {
-            logToTerminal('vault', '🔕 Avviso "Caveau Chiuso" silenziato da preferenza attiva (scheda/PWA o 7 giorni).');
+            logToTerminal('vault', `🔕🔒 [ CAVEAU ] Avviso Caveau Chiuso silenziato\n` +
+            `   └─ Preferenza attiva per scheda/PWA o 7 giorni`)
             return;
         }
 
@@ -716,7 +718,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     border: '1px solid #475569',
                     closeOnClick: true,
                     action: () => {
-                        logToTerminal('vault', '📖 Utente ha scelto di continuare a leggere con il caveau chiuso.');
+                        logToTerminal('vault', `📖🔒 [ CAVEAU ] Prosecuzione lettura con caveau chiuso\n` +
+            `   └─ Scelta confermata dall'operatore`)
                     }
                 }
             ]
@@ -798,7 +801,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                             armViewerTimer(true);
                         }
                         armSessionActivityTimer();
-                        logToTerminal('vault', '▶✅ Interazione registrata: timer di attività/sessione e inattività riallineati.');
+                        logToTerminal('vault', `▶✅ [ SESSIONE ] Interazione registrata\n` +
+            `   └─ Timer di attività, sessione e inattività riallineati`)
                     }
                 }
             ]
@@ -963,10 +967,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                     sdkInst.vaultManager.resetInactivityTimer();
                 }
                 armSessionActivityTimer();
-                logToTerminal('vault', '⏳✅ Timer visore e inattività riarmati su conferma operatore.');
+                logToTerminal('vault', `⏳✅ [ VISORE ] Timer visore e inattività riarmati\n` +
+            `   └─ Conferma ricevuta dall'operatore`)
             }
         });
-        logToTerminal('warn', `⏳ Avviso inattività: chiusura visore/sessione tra ~${secsLeft}s.`);
+        logToTerminal('warn', `⏳⚠️ [ INATTIVITÀ ] Preavviso chiusura visore e sessione\n` +
+            `   └─ Chiusura stimata tra ~${secsLeft}s per inattività`)
     };
 
     // 🧹 Riavvia il timer di pulizia del visore e il preavviso (solo se il visore è aperto).
@@ -1023,7 +1029,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         viewerIdleTimer = setTimeout(() => {
             dismissViewerExpiryWarning();
             viewerSessionDeadline = 0;
-            logToTerminal('vault', '⏱️🧹 Tempo di inattività scaduto: chiusura visore e bonifica RAM.');
+            logToTerminal('vault', `⏱️🧹 [ INATTIVITÀ ] Tempo di inattività scaduto\n` +
+            `   └─ Chiusura visore e bonifica RAM avviate`)
             const sdkInst = getSdkInstance();
             if (sdkInst && sdkInst.vaultManager) {
                 sdkInst.vaultManager.lockAll('inactivity', '🔒 Sessione scaduta per inattività. Inserisci il PIN o usa Passkey:');
@@ -1073,10 +1080,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             placement: 'bottom',
             onAction: () => {
                 viewerMaxWarnAcked = true;
-                logToTerminal('vault', '⏳✅ Preavviso del limite massimo del visore preso in carico dall\'operatore.');
+                logToTerminal('vault', `⏳✅ [ LIMITE VISORE ] Preavviso limite massimo confermato\n` +
+            `   └─ Preso in carico dall'operatore`)
             }
         });
-        logToTerminal('warn', `⏳🛑 Limite massimo del visore: chiusura tra ~${formatRemainingHuman(remaining)} (non rinnovabile).`);
+        logToTerminal('warn', `⏳🛑 [ LIMITE VISORE ] Preavviso tetto massimo di consultazione\n` +
+            `   └─ Chiusura tra ~${formatRemainingHuman(remaining)} (limite non rinnovabile)`)
     };
 
     // 🛑🧹 Scadenza del tetto: chiude il visore, bonifica la RAM e impone un nuovo sblocco (senza preavviso se già scaduto).
@@ -1090,7 +1099,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!viewerMaxDeadline) return;
         const mins = Math.round(VIEWER_MAX_SESSION_MS / 60000);
         clearViewerMaxSession();
-        logToTerminal('vault', `⏱️🛑🧹 Limite massimo del visore (${mins} min) raggiunto [${source}]: chiusura visore e bonifica RAM.`);
+        logToTerminal('vault', `⏱️🛑🧹 [ LIMITE VISORE ] Tetto massimo di consultazione raggiunto\n` +
+            `   ├─ Limite: ${mins} min\n` +
+            `   └─ Origine: ${source} (chiusura visore e bonifica RAM)`)
         closeSandbox();
         const sdkInst = getSdkInstance();
         if (sdkInst && sdkInst.vaultManager) {
@@ -1845,20 +1856,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const unlocked = await sdk.vaultManager.unlockVaultWithFallback(() => {});
                     if (unlocked) {
                         closeModalCleanly();
-                        logToTerminal('success', '🔓🧬 Caveau sbloccato tramite WebAuthn PRF.');
+                        logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
+            `   └─ Autenticazione biometrica/passkey completata`)
                         resumePendingOpen();
                     } else {
                         prfBtn.disabled = false;
                         prfBtn.textContent = origText;
                         setModalFeedback(themeMessages.prfUnlockFallback, themeColors.warning);
-                        logToTerminal('info', '🔐 Fallback al PIN: sblocco PRF non completato.');
+                        logToTerminal('info', `🔐🔑 [ FALLBACK PIN ] Sblocco Passkey PRF non completato\n` +
+            `   └─ Fallback all'inserimento del PIN`)
                         if (pin1Input) pin1Input.focus();
                     }
                 } catch (_) {
                     prfBtn.disabled = false;
                     prfBtn.textContent = origText;
                     setModalFeedback(themeMessages.prfUnlockError, themeColors.warning);
-                    logToTerminal('warn', '⚠️ Fallback al PIN durante sblocco PRF.');
+                    logToTerminal('warn', `⚠️🧬 [ PASSKEY ] Errore durante lo sblocco PRF\n` +
+            `   └─ Fallback all'inserimento del PIN`)
                     if (pin1Input) pin1Input.focus();
                 }
             });
@@ -1915,9 +1929,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                             // 🧬 Deriva, persiste e stampa subito il DEV-ID forense della postazione per il registro IT
                             const stationDevId = await getOrCreateBrowserProfileSalt(setupPinTemp);
 
-                            logToTerminal('success', '🔓✅ Caveau creato e sbloccato correttamente.');
+                            logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau creato e sbloccato correttamente\n` +
+            `   └─ Chiave cifrata inizializzata in sessione`)
                             if (stationDevId) {
-                            logToTerminal('vault', `🆔🫆 [ DEV-ID ] Postazione del Operatore PA ( 👨‍💻 annotare nel registro IT per Audit Forense dei 📄📸): ${stationDevId}`);
+                logToTerminal('vault', `🆔🫆 [ DEV-ID ] Postazione dell'Operatore PA: ${stationDevId}\n` +
+            `   └─ 👨‍💻 Annotare nel registro IT per Audit Forense dei 📄📸`)
                             }
                             // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
                             flushPendingManifestLoad();
@@ -1986,7 +2002,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                                             setupPinTemp = '';
                                         }
                                         if (regRes && regRes.success) {
-                                            logToTerminal('success', '🔐🧬 Passkey PRF associata al caveau.');
+                                            logToTerminal('success', `🔐🧬 [ PASSKEY ] Credenziale PRF associata al caveau\n` +
+            `   └─ Accesso rapido abilitato sul dispositivo`)
                                             closeModalCleanly();
                                         } else {
                                             regBtn.disabled = false;
@@ -1996,7 +2013,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                                                 setupMsg.textContent = themeWarnings.passkeyRetryOrSkip;
                                                 setupMsg.style.color = themeColors.warning;
                                             }
-                                            logToTerminal('warn', `⚠️ Associazione PRF non completata -> fallback al solo PIN: ${regRes?.error || 'annullata'}`);
+                                            logToTerminal('warn', `⚠️🧬 [ PASSKEY ] Associazione PRF non completata\n` +
+            `   ├─ Motivo: ${regRes?.error || 'annullata'}\n` +
+            `   └─ Fallback al solo PIN`)
                                         }
                                     });
                                 }
@@ -2043,10 +2062,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                         if (res && res.success) {
                             scrubGeneratedPinBox();
                             closeModalCleanly();
-                            logToTerminal('success', '🔑✅ PIN modificato con successo.');
+                            logToTerminal('success', `🔑✅ [ PIN ] PIN modificato con successo\n` +
+            `   └─ Credenziali del caveau aggiornate`)
                         } else {
                             const errMsg = res?.error || themeMessages.changePinErrorFallback;
-                            logToTerminal('error', `❌🔑 Errore cambio PIN: ${errMsg}`);
+                            logToTerminal('error', `❌🔑 [ PIN ] Errore durante il cambio PIN\n` +
+            `   └─ Dettaglio: ${errMsg}`)
                             setModalFeedback(`❌🔑 ${errMsg}`, themeColors.error);
                             if (oldEl) oldEl.focus();
                         }
@@ -2073,10 +2094,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                     btn.textContent = origBtnText;
                     if (res && res.success) {
                         closeModalCleanly();
-                        logToTerminal('success', '🔐🧬 Passkey PRF associata correttamente al caveau.');
+                        logToTerminal('success', `🔐🧬 [ PASSKEY ] Passkey PRF associata correttamente al caveau\n` +
+            `   └─ Sblocco biometrico/passkey disponibile`)
                     } else {
                         const errMsg = res?.error || themeMessages.registerPrfErrorFallback;
-                        logToTerminal('warn', `⚠️ Associazione Passkey PRF fallita -> fallback al PIN: ${errMsg}`);
+                        logToTerminal('warn', `⚠️🧬 [ PASSKEY ] Associazione Passkey PRF non riuscita\n` +
+            `   ├─ Dettaglio: ${errMsg}\n` +
+            `   └─ Fallback all'autenticazione tramite PIN`)
                         setModalFeedback(themeWarnings.passkeyRetryOrPin, themeColors.warning);
 
                         const cardEl = pinModal.querySelector('div');
@@ -2125,7 +2149,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (res && res.success) {
                         wipeClipboardBestEffort();
                         closeModalCleanly();
-                        logToTerminal('success', '🔓✅ Caveau sbloccato correttamente.');
+                        logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato correttamente\n` +
+            `   └─ Sessione operativa attiva`)
                         // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
                         flushPendingManifestLoad();
                         resumePendingOpen();
@@ -2282,7 +2307,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 const renderAndMountSandbox = async () => {
     const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
     if (!sandboxFrame || !targetWin) {
-        logToTerminal('warn', '⚠️ Contesto sandbox non disponibile per il montaggio del visore.');
+        logToTerminal('warn', `⚠️📦 [ SANDBOX ] Contesto sandbox non disponibile\n` +
+            `   └─ Impossibile montare il visore isolato`)
         return;
     }
 
@@ -2429,7 +2455,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
     }
 
     if (!payload || !targetWin) {
-        logToTerminal('warn', '⚠️ Invio payload al visore sandbox non riuscito.');
+        logToTerminal('warn', `⚠️📦 [ SANDBOX ] Invio payload al visore non riuscito\n` +
+            `   └─ Canale o finestra di destinazione non pronti`)
         closeSandboxPort();
         return;
     }
@@ -2455,7 +2482,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
                 if (isPdfJob) {
                     finish(reject, new Error('Il visore isolato non risponde.'));
                 } else {
-                    logToTerminal('warn', '⚠️ Nessun ACK dal visore sandbox entro il timeout.');
+                    logToTerminal('warn', `⚠️📦 [ SANDBOX ] Nessun ACK dal visore entro il timeout\n` +
+            `   └─ Riscontro di montaggio non ricevuto nei tempi previsti`)
                     finish(resolve, true);
                 }
             }, isPdfJob ? 60000 : 1800);
@@ -2479,22 +2507,27 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
                 // 👤🫆 Sanitizza e registra il DEV-ID del dispositivo in telemetria
                 const safeDevId = String(d.devId || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase().slice(0, 8);
                 if (safeDevId) {
-                    logToTerminal('vault', `👤🫆 ID_Profilo_Browser : ${safeDevId}`);
+                    logToTerminal('vault', `👤🫆 [ PROFILO ] ID profilo del browser: ${safeDevId}\n` +
+            `   └─ Identificativo telemetrico sanitizzato`)
                 }
             } else if (d.type === 'PANZER_RENDER_ACK') {
                 // 📩 Conferma montaggio elementi nel DOM sandboxato
-                logToTerminal('vault', `📩 Sandbox ACK: montati ${d.count ?? 0} elementi.`);
+                logToTerminal('vault', `📩📦 [ SANDBOX ] Riscontro ACK ricevuto dal visore\n` +
+            `   └─ Elementi montati nel DOM isolato: ${d.count ?? 0}`)
                 finish(resolve, true);
             } else if (d.type === 'PANZER_PDF_INFO') {
                 // ✅🔎 Telemetria pagine totali e motore di elaborazione PDF
-                logToTerminal('vault', `✅🔎 PDF - Pagine totali: ${Number(d.pages) || 0} (motore: ${d.engine === 'worker' ? 'worker isolato' : 'thread del frame'})`);
+                logToTerminal('vault', `✅🔎 [ PDF ] Informazioni documento PDF elaborate\n` +
+            `   ├─ Pagine totali: ${Number(d.pages) || 0}\n` +
+            `   └─ Motore: ${d.engine === 'worker' ? 'worker isolato' : 'thread del frame'}`)
             } else if (d.type === 'PANZER_VIEWER_ERR') {
                 // ❌ Segnalazione errore dal contesto isolato
                 const message = `Sandbox: ${String(d.msg || 'errore interno').slice(0, 300)}`;
                 if (isPdfJob) {
                     finish(reject, new Error(message));
                 } else {
-                    logToTerminal('error', `❌ ${message}`);
+                    logToTerminal('error', `❌📦 [ SANDBOX ] Errore segnalato dal visore isolato\n` +
+            `   └─ Dettaglio: ${message}`)
                     finish(resolve, true);
                 }
             }
@@ -2528,7 +2561,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
             nonce: currentNonce
         }, transferList);
     } catch (postErr) {
-        logToTerminal('error', `❌ Errore postMessage sandbox: ${postErr.message}`);
+        logToTerminal('error', `❌📦 [ SANDBOX ] Errore invio postMessage al visore\n` +
+            `   └─ Dettaglio: ${postErr.message}`)
         closeSandboxPort();
         return;
     }
@@ -2556,7 +2590,9 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
         try {
             // 🔭 Ripristino fattore di zoom iniziale (100%) e registrazione dell'evento nella telemetria PA.
             currentZoom = 1.0;
-            logToTerminal('vault', `🫙🔒 Apertura visore protetto per: ${fileName || url} ( Zoom: ${Math.round(currentZoom * 100)}% )`);
+            logToTerminal('vault', `🫙🔒 [ VISORE ] Apertura visore protetto\n` +
+            `   ├─ Risorsa: ${fileName || url}\n` +
+            `   └─ Zoom iniziale: ${Math.round(currentZoom * 100)}%`)
 
             if (sandboxTitle) {
                 sandboxTitle.textContent = `🔎🔒 ${fileName || url}`;
@@ -2619,7 +2655,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             if (response && response.status === 403) {
                 pendingOpen = { url, fileName };
                 if (sandboxModal) sandboxModal.classList.remove('active');
-                logToTerminal('warn', '🔒 Sessione scaduta: sblocco richiesto per aprire il documento.');
+                logToTerminal('warn', `🔒⏳ [ SESSIONE ] Sessione scaduta (HTTP 403)\n` +
+            `   └─ Nuovo sblocco richiesto per aprire il documento`)
                 showPinModal('unlock', '🔒 Sessione scaduta. Inserisci il PIN o usa Passkey per aprire il documento:');
                 return;
             }
@@ -2673,11 +2710,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 btnZoomOut.style.cursor = 'pointer';
             }
 
-            logToTerminal('success', `🛡📦️ Documento Aperto nel visore protetto.`);
+            logToTerminal('success', `🛡️📦 [ VISORE ] Documento aperto nel visore protetto\n` +
+            `   └─ Consultazione attiva in sola lettura`)
         } catch (err) {
             if (abortedByLock()) return;
             closeSandbox();
-            logToTerminal('error', `❌ 👁️‍🗨️Errore apertura visore: ${err.message}`);
+            logToTerminal('error', `❌👁️‍🗨️ [ VISORE ] Errore durante l'apertura del visore\n` +
+            `   └─ Dettaglio: ${err.message}`)
         }
     };
 
@@ -2726,12 +2765,15 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 if (!activeRawBuffer.detached && activeRawBuffer.byteLength > 0) {
                     const secureView = new Uint8Array(activeRawBuffer);
                     secureView.fill(0);
-                    logToTerminal('vault', '🧹📄 Buffer Eliminato dalla RAM.');
+                    logToTerminal('vault', `🧹📄 [ RAM ] Buffer binario bonificato dalla RAM\n` +
+            `   └─ Sovrascrittura a zero completata`)
                 } else {
-                    logToTerminal('vault', '🧹📄 Buffer RAM già rilasciato dal pdf_worker_min.js');
+                    logToTerminal('vault', `🧹📄 [ RAM ] Buffer RAM già rilasciato\n` +
+            `   └─ Rilascio effettuato da pdf_worker_min.js`)
                 }
             } catch (err) {
-                logToTerminal('error', `❌ 🧹 Errore pulizia RAM: ${err.message}`);
+                logToTerminal('error', `❌🧹 [ RAM ] Errore durante la bonifica della RAM\n` +
+            `   └─ Dettaglio: ${err.message}`)
             }
             activeRawBuffer = null;
         }
@@ -2739,7 +2781,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         activeMimeType = null;
         currentZoom = 1.0;
 
-        logToTerminal('info', '🔎🔒 Visore protetto chiuso. ✅');
+        logToTerminal('info', `🔎🔒 [ VISORE ] Visore protetto chiuso\n` +
+            `   └─ Risorse e canali di sessione rilasciati`)
     };
 
     btnCloseSandbox.addEventListener('click', closeSandbox);
@@ -2850,13 +2893,15 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         
         onOnline: () => {
             setStatusBadge('🌐 Rete Online - Sincronizzazione...', 'badge-sync');
-            logToTerminal('sync', '🛡️ SDK: 🌐 Connessione on-line ripristinata. ✅🔄 Avvio automatico sincronizzazione stiva...');
+            logToTerminal('sync', `🌐🔄 [ RETE ] Connessione online ripristinata\n` +
+            `   └─ Avvio automatico della sincronizzazione stiva`)
             btnSync.click();
         },
 
         onOffline: () => {
             setStatusBadge('📴 Off-line - Modalità Cache 🗄️', 'badge-warn');
-            logToTerminal('warn', '🛡️ SDK: 📴 Dispositivo offline. Operatività garantita in modalità 🗄️ Cache protetta.');
+            logToTerminal('warn', `📴🗄️ [ RETE ] Dispositivo offline\n` +
+            `   └─ Operatività mantenuta in modalità cache protetta`)
         },
 
         onSyncStart: () => {
@@ -3078,7 +3123,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         try {
             sdk.vaultManager.checkStatus((status) => {
                 vaultCheckRunning = false;
-                logToTerminal('vault', `🛡️ Stato Caveau all'avvio -> Configurato: ${status.configured}, Sbloccato: ${status.unlocked}`);
+                logToTerminal('vault', `🛡️🔒 [ CAVEAU ] Stato del caveau all'avvio\n` +
+            `   ├─ Configurato: ${status.configured}\n` +
+            `   └─ Sbloccato: ${status.unlocked}`)
 
                 let everSynced = false;
                 try {
@@ -3089,7 +3136,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
                 // 🔒 SE IL CAVEAU È CONFIGURATO MA NON SBLOCCATO
                 if (status.configured && !status.unlocked) {
-                    logToTerminal('warn', '🔒 Caveau bloccato. Richiesta sblocco PIN.');
+                    logToTerminal('warn', `🔒🔑 [ CAVEAU ] Caveau bloccato all'avvio\n` +
+            `   └─ Richiesto sblocco tramite PIN o Passkey`)
                     showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
                 }
                 // 🆕 SE NON È CONFIGURATO
@@ -3102,10 +3150,12 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 }
                 // ⚠️ SE È GIÀ SBLOCCATO MA NON HA MAI FATTO IL SYNC
                 else if (status.unlocked && !everSynced) {
-                    logToTerminal('warn', '⚠️ Caveau sbloccato, ma stiva non sincronizzata.');
+                    logToTerminal('warn', `⚠️🗄️ [ STIVA ] Stiva non sincronizzata\n` +
+            `   └─ Caveau sbloccato ma sincronizzazione iniziale mancante`)
                 }
                 else {
-                    logToTerminal('success', '🟢 Caveau sbloccato e stiva pronta.');
+                    logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
+            `   └─ Stiva pronta per la consultazione`)
                 }
             });
         } catch (_) {
@@ -3268,7 +3318,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
 
         storageTbody.appendChild(fragment);
-        logToTerminal('vault', `🔎🗄️ Ispezione stiva aggiornata: ${filteredAssets.length} risorse visualizzate via DocumentFragment.`);
+        logToTerminal('vault', `🔎🗄️ [ STIVA ] Ispezione della stiva aggiornata\n` +
+            `   └─ Risorse visualizzate tramite DocumentFragment: ${filteredAssets.length}`)
     };
 
     // 📦 Carica il manifesto protetto solo quando il caveau non è bloccato in fase di riapertura
@@ -3276,7 +3327,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         // 🔄 Esegue una funzione asincrona interna per mantenere intatto l'await sul fetch del manifesto
         (async () => {
             try {
-                logToTerminal('info', `📥📜🛒 Recupero file [ ${getDefined_Manifest_Assets} ] ...`);
+                logToTerminal('info', `📥📜🛒 [ MANIFESTO ] Recupero del file manifesto\n` +
+            `   └─ Percorso: ${getDefined_Manifest_Assets}`)
                 const res = await fetch(getDefined_Manifest_Assets);
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
@@ -3289,7 +3341,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 };
                 manifestCache = freezeManifest(await res.json());
 
-                logToTerminal('success', `✅📜🛒 Manifesto caricato: ${manifestCache.ente} (v${manifestCache.version})`);
+                logToTerminal('success', `✅📜🛒 [ MANIFESTO ] Manifesto caricato correttamente\n` +
+            `   ├─ Ente: ${manifestCache.ente}\n` +
+            `   └─ Versione: v${manifestCache.version}`)
 
                 totalCombinedCount = new Set([...getDefinedCoreAssets(), ...manifestCache.assets.map(a => a.url)]).size;
                 const includeCore = toggleCoreAssets ? toggleCoreAssets.checked : true;
@@ -3299,7 +3353,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 renderStorageTable();
 
             } catch (err) {
-                logToTerminal('error', `❌ Errore caricamento, 📜🛒 ${getDefined_Manifest_Assets} : ${err.message}`);
+                logToTerminal('error', `❌📜🛒 [ MANIFESTO ] Errore durante il caricamento del manifesto\n` +
+            `   ├─ File: ${getDefined_Manifest_Assets}\n` +
+            `   └─ Dettaglio: ${err.message}`)
                 setStatusBadge('🚨📜🛒 Errore Manifesto', 'badge-error');
             }
         })();
@@ -3314,11 +3370,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         syncDebounceTimer = setTimeout(() => {
             syncDebounceTimer = null;
             if (!manifestCache) {
-                logToTerminal('error', '❌📜🛒 Manifesto assets non disponibile !');
+                logToTerminal('error', `❌📜🛒 [ MANIFESTO ] Manifesto risorse non disponibile\n` +
+            `   └─ Impossibile avviare la sincronizzazione`)
                 return;
             }
 
-            logToTerminal('sync', '🚀 Avvio sincronizzazione ( ⚙️📄 Core-File + Manifesto Assets 📜🛒 ) ...');
+            logToTerminal('sync', `🚀📡 [ SYNC ] Avvio sincronizzazione stiva\n` +
+            `   └─ Perimetro: Core-File e risorse del manifesto`)
             sdk.initDB(manifestCache?.version, manifestCache, getDefinedCoreAssets());
         }, 666);
     });
@@ -3335,7 +3393,8 @@ if (btnPurge) {
             clearPanzerSessionFlags();
             await sdk.purgeVault();
         } catch (err) {
-            logToTerminal('error', `❌ Errore durante la purga: ${err.message}`);
+            logToTerminal('error', `❌🗑️ [ PURGA ] Errore durante la purga della stiva\n` +
+            `   └─ Dettaglio: ${err.message}`)
             btnPurge.disabled = false;
         }
     });
@@ -3344,7 +3403,8 @@ if (btnPurge) {
     btnClearLog.addEventListener('click', () => {
         terminalOutput.replaceChildren();
 
-        logToTerminal('info', '🧹 Console pulita.');
+        logToTerminal('info', `🧹🖥️ [ CONSOLE ] Console diagnostica pulita\n` +
+            `   └─ Registro a schermo azzerato`)
     });
 
     btnRefreshStorage.addEventListener('click', () => {
