@@ -8,8 +8,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.3.9.3-1f4e79" alt="SDK Badge">
-  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.6.0-2563eb" alt="App Badge">
-  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.0.3.0-6d28d9" alt="Sandbox Viewer Badge">
+  <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.6.2-2563eb" alt="App Badge">
+  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.6.2.3-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.57+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/RefArch-📱_PWA_x_PA-af0000" alt="RefArch Badge">
   <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
@@ -26,7 +26,7 @@
 <br>
 
 > [!NOTE]
-> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau** e **inattività del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato interamente nell'`iframe` sandboxato) e il Download 📥 simultaneo delle risorse dal Manifesto.
+> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** (`PANZER_ANALISI_FORENSE_DEMO.html`) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
 >
 
 > [!TIP]
@@ -108,10 +108,10 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 | :--- | :--- | :--- | :--- |
 | **Protezione Dati Offline** | ❌ Nessuna (dati in chiaro in Cache/IndexedDB) | ✅ **AES-GCM 256-bit** (`PWA_Vault`) con Key Wrapping | ✅ Cifratura container a livello applicativo/OS |
 | **Autenticazione & Sblocco** | ⚠️ Token di sessione standard | ✅ **PIN (PBKDF2)** + **Passkey/Biometria (WebAuthn PRF)** | ✅ SSO / Biometria / Certificati MDM |
-| **Difesa da Manomissione Locale** | ❌ Nessuna ( fiducia cieca nel disco 💾 ) | ✅ **Firma contestuale (`X-PWA-Hash`)**, Canary & *Thermal Shield* | ✅ Controlli di integrità / Jailbreak-Root detection |
-| **Apertura Documenti Sensibili** | ⚠️ Viewer nativo del browser (rischio exploit) | ✅ **SW Forensics** + **Sandbox `iframe` opaco** con **PDF.js isolato nel visore** | ✅ Viewer isolato proprietario / CDR |
-| **Reazione a Inattività / Accessi Forzati** | ❌ Sessione persistente | ✅ **Auto-lock (60s)**, avvisi Caveau/Visore, zero-out RAM e **Wipe locale atomico ( *Tabula Rasa* ☢️💣 )** | ✅ Remote Wipe / Blocco selettivo app |
-| **Tracciamento & Wipe Dispositivo** | ❌ Nessuno | 🟡 **Modello Ibrido** (via funzioni native gratuite Android/Windows) | ✅ Controllo hardware centralizzato |
+| **Difesa da Manomissione Locale** | ❌ Nessuna ( fiducia cieca nel disco 💾 ) | ✅ **Firma contestuale (`X-PWA-Hash`)**, Canary, **DEV-ID HMAC** & *Thermal Shield* | ✅ Controlli di integrità / Jailbreak-Root detection |
+| **Apertura Documenti Sensibili** | ⚠️ Viewer nativo del browser (rischio exploit) | ✅ **SW Forensics** + **Sandbox `iframe` opaco** con **PDF.js isolato nel visore**, **Watermark 64×64** & **Kill-Switch DOM** | ✅ Viewer isolato proprietario / CDR |
+| **Reazione a Inattività / Accessi Forzati** | ❌ Sessione persistente | ✅ **Auto-lock (60s)**, avvisi Caveau/Visore, tetto sessione visore, zero-out RAM e **Wipe locale atomico ( *Tabula Rasa* ☢️💣 )** | ✅ Remote Wipe / Blocco selettivo app |
+| **Tracciamento & Wipe Dispositivo** | ❌ Nessuno | 🟡 **Modello Ibrido** (via funzioni native gratuite Android/Windows) + **Audit Forense `DEV-ID` offline** | ✅ Controllo hardware centralizzato |
 | **Indipendenza & Supply Chain** | ⚠️ Spesso legata a framework e pacchetti esterni | ✅ **Core Engine e SDK 100% Zero-Dependency (Vanilla JS nativo)**; **PDF.js 6.2.108** isolato nell'iframe del Visore Sandbox | ❌ Codice proprietario chiuso (*Vendor Lock-in*) |
 | **Costo Licenze & Riuso PA** | 🟢 Variabile | 🟢 **Gratuito — Licenza aperta EUPL v1.2 e metadati `publiccode.yml` secondo Linee Guida AgID sull'acquisizione e il riuso di software per le PA (Art. 68 e 69 del CAD)** | 🔴 Canoni annuali per singolo dispositivo/utente |
 
@@ -119,15 +119,15 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 
 | 🛡️💡 **Strategia Consigliata per RTD e CISO: Il "Modello Ibrido" a Costo Zero (`OS Nativo + Panzer`)** |
 | :--- |
-| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file e autodistruzione locale (*Tabula Rasa*).<br><br>• **🆘 Continuità Operativa & Break-Glass (`Lato Ente`) :** Per evitare blocchi in caso di guasto al sensore biometrico o indisponibilità dell'account sul campo, il PIN casuale da **32 caratteri** (o il relativo QR code) viene custodito in una **busta sigillata nominativa** presso la Centrale Operativa / Comando (*da aprire solo in emergenza e con rotazione immediata del PIN*).<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete + Emergenza) a budget zero, come supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32, documentabile in sede di valutazione d'impatto (DPIA / GDPR).* |
+| Per chiudere anche il perimetro hardware senza acquistare licenze MDM commerciali, l'Ente può abbinare **Panzer-Core-Framework** agli strumenti di sicurezza già inclusi gratuitamente nei sistemi operativi (**Android** e **Windows**):<br><br>• **📍 Tracciamento GPS e Remote Wipe (`Lato OS`) :** Tramite i servizi nativi gratuiti (*Trova il mio dispositivo* di Google o *Trova il mio dispositivo* di Microsoft) l'amministratore può localizzare, bloccare o formattare da remoto l'intero terminale in caso di furto o smarrimento.<br><br>• **🔒 Modalità Chiosco / App Pinning (`Lato OS`) :** Attivando il blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows), si impedisce l'uso improprio del tablet sul campo.<br><br>• **🔐 Caveau Cifrato e Difesa Attiva (`Lato Panzer`) :** Mentre l'OS protegge l'hardware, *Panzer-Core* blinda i singoli atti con cifratura **AES-GCM 256-bit**, controllo forense dei file, **watermark forense 64×64** ancorato al `DEV-ID` derivato dal PIN/hardware e autodistruzione locale (*Tabula Rasa*).<br><br>• **🆘 Continuità Operativa & Break-Glass (`Lato Ente`) :** Per evitare blocchi in caso di guasto al sensore biometrico o indisponibilità dell'account sul campo, il PIN casuale da **32 caratteri** (o il relativo QR code) viene custodito in una **busta sigillata nominativa** presso la Centrale Operativa / Comando (*da aprire solo in emergenza e con rotazione immediata del PIN*), consentendo anche la verifica forense offline (`PANZER_ANALISI_FORENSE_DEMO.html`) tramite calcolo e riscontro del `DEV-ID`.<br><br>👉 **Risultato per l'Ente :** *Copertura completa (Hardware + Dati + Rete + Emergenza + Tracciabilità Forense) a budget zero, come supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32, documentabile in sede di valutazione d'impatto (DPIA / GDPR).* |
 
 | 🎯 Ambito Operativo | ⚙️ Cosa Configurare ( 👨‍💻 `Istruttore Informatico / Reparto IT` ) | ✅ Controllo / Verifica Rapida |
 | :--- | :--- | :--- |
 | **📱 Blocco Dispositivo / App** | Attivare la modalità chiosco / blocco su singola app (*Fissa schermo* su Android o *Accesso assegnato* su Windows) sui terminali di servizio. | L'operatore non può uscire dalla PWA o modificare le impostazioni di sistema senza credenziali del dispositivo. |
 | **📍 Recupero e Wipe Hardware** | Associare l'account istituzionale del dispositivo ai servizi nativi di localizzazione e blocco remoto del sistema operativo (*Trova il mio dispositivo*). | La funzione di individuazione o blocco/ripristino del terminale risulta attiva e verificata prima della consegna. |
 | **🔐 Accesso al Caveau (`Panzer`)** | Impostare l'accesso tramite **PIN** e/o **Passkey / WebAuthn PRF** e verificare che la PWA giri in **HTTPS** (o `localhost` in test) fuori dalla navigazione in incognito. | All'avvio viene richiesto PIN o Passkey e il caveau non resta sbloccato in incognito o su origine non sicura. |
-| **⏱️ Inattività e Background** | Verificare il blocco automatico in background dopo **60 secondi** (anche su Chrome mobile), l'avviso di chiusura Caveau e l'avviso di inattività del visore. | Dopo oltre 60s in background o inattività (sessione o visore), vengono mostrati gli avvisi dedicati, chiusa la sessione/visore e richiesto il ri-sblocco. |
-| **📄 Consultazione Atti e Cache** | Far aprire i documenti sensibili tramite il **Visore Sandbox** (`PDF.js` eseguito esclusivamente dentro l'iframe isolato) e verificare il manifesto (`Res-PA-manifest.json`), i controlli di integrità e la purga/wipe in caso di anomalie. | I file vengono parsati e renderizzati nell'iframe isolato senza esporre il contesto principale e, in caso di manomissione o purga, i dati locali vengono azzerati. |
+| **⏱️ Inattività, Limite Visore e Background** | Verificare il blocco automatico in background dopo **60 secondi** (anche su Chrome mobile), l'avviso di chiusura Caveau, l'avviso di inattività e il tetto massimo di consultazione del visore. | Dopo oltre 60s in background o inattività/limite sessione, vengono mostrati gli avvisi dedicati, chiusa la sessione/visore con bonifica RAM e richiesto il ri-sblocco. |
+| **📄 Consultazione Atti, Watermark & Audit** | Far aprire i documenti sensibili tramite il **Visore Sandbox** (`PDF.js` eseguito dentro l'iframe isolato, watermark forense 64×64 e kill-switch DOM) e annotare/verificare il `DEV-ID` tramite `PANZER_ANALISI_FORENSE_DEMO.html`. | I file vengono renderizzati con watermark 64×64 (payload 32 byte + CRC32) senza esporre il contesto principale e il `DEV-ID` calcolato dal PIN Break-Glass coincide con quello estratto dall'immagine/foto. |
 | **🛡️ Hardening e Audit** | Eseguire i test in ambiente di collaudo e applicare le misure di blindatura/telemetria previste per l'esercizio in produzione. | Nessun dato sensibile o log superfluo esposto e comportamento coerente offline e in rete degradata (*Lie-Fi*). |
 
 </details>
@@ -139,8 +139,8 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 
 ```mermaid
 flowchart TD
-    User([👮‍♂️ Operatore PA]) -->|PIN / Passkey PRF| UI[🖥️ Dashboard App & SDK<br/>app.js / SDK.js]
-    UI -->|PostMessage IPC<br/>Origin & Path Guard| SW{⚙️ Core Engine<br/>ServiceWorker.js}
+    User([👮‍♂️ Operatore PA]) -->|PIN / Passkey PRF| UI[🖥️ Dashboard App & SDK<br/>app.js v2.4.6.2 / SDK.js v2.3.9.3]
+    UI -->|PostMessage IPC<br/>Origin & Path Guard| SW{⚙️ Core Engine<br/>ServiceWorker.js v7.9.57+}
     
     SW -->|Fetch Interception| Net{🌐 Rete / Lie-Fi}
     Net -->|Online| Server[(🏛️ Server / Repository Ente)]
@@ -154,8 +154,8 @@ flowchart TD
     SW <-->|Decrittazione & Validazione| Bunker
     SW <-->|Check Integrità| Cache
     
-    UI -->|ArrayBuffer + Nonce| Sandbox[🔒 Visore Sandbox<br/>iframe allow-scripts + PDF.js isolato]
-    Sandbox -->|Parsing & Rendering Isolato| User
+    UI -->|MessageChannel + Nonce + DEV-ID| Sandbox[🔒 Visore Sandbox v1.6.2.3<br/>iframe allow-scripts + PDF.js + Watermark 64x64]
+    Sandbox -->|Parsing, Watermark & Kill-Switch DOM| User
 ```
 
 </details>
@@ -296,7 +296,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🔌 Espandi Quick Start SDK & Visore Sandbox ( Guida Concettuale all'Integrazione )</strong></summary>
 <br>
 
-   - 🧩 Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js`, con `VaultManager v1.2.3`)** e **Visore Sandbox (`js/sandbox_viewer.js` `v1.0.3.0`)**. Per i dettagli su chiamate e payload, consulta `js/app.js` (`v2.4.6.0`) nella demo.
+   - 🧩 Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js`, con `VaultManager v1.2.3`)**, **App Controller (`js/app.js` `v2.4.6.2`)**, **Visore Sandbox (`js/sandbox_viewer.js` `v1.6.2.3`)** e modulo di analisi forense offline (`PANZER_ANALISI_FORENSE_DEMO.html`). Per i dettagli su chiamate e payload, consulta `js/app.js` (`v2.4.6.2`) nella demo.
 
 ---
 
@@ -306,7 +306,7 @@ location ~* \.(webmanifest|js)$ {
 
    * **`js/SDK.js`** (`v2.3.9.3` / `VaultManager v1.2.3`): bridge client (ES6) per la registrazione del Service Worker, i timer/lock lato client (`INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`) e la gestione delle sessioni.
 
-   * **`js/sandbox_viewer.js`** (`v1.0.3.0`), **`js/pdf_min.js`**, **`js/pdf_worker_min.js`** e **`js/pdfjs/`**: per il parsing e la rasterizzazione dei PDF **direttamente dentro l'`iframe` isolato del visore sandbox** via **PDF.js 6.2.108** senza esporre il contesto principale di `app.js`.
+   * **`js/sandbox_viewer.js`** (`v1.6.2.3`), **`js/pdf_min.js`**, **`js/pdf_worker_min.js`** e **`js/pdfjs/`**: per il parsing e la rasterizzazione dei PDF **direttamente dentro l'`iframe` isolato del visore sandbox** via **PDF.js 6.2.108** senza esporre il contesto principale di `app.js`, con canale `MessageChannel` autenticato, **watermark forense 64×64** (payload 32 byte + CRC32) e kill-switch anti-tampering DOM.
 
 ---
 
@@ -315,7 +315,7 @@ location ~* \.(webmanifest|js)$ {
 
       * **Hook UI PIN (`onPromptPin`)**: per avvio, sblocco o timeout inattività, coordinato con `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`.
 
-      * **Avvisi Caveau & Visore**: notifiche dedicate alla chiusura del Caveau e all'inattività del visore (`VIEWER_IDLE_MS`).
+      * **Avvisi Caveau & Visore**: notifiche dedicate alla chiusura del Caveau, all'inattività del visore (`VIEWER_IDLE_MS`) e al limite massimo di consultazione del visore (`VIEWER_MAX_SESSION_MS`).
 
       * **Telemetria e Rete**: callback come `onSyncStart`, `onProgress`, `onComplete`, `onError`, `onOnline`, `onOffline`.
 
@@ -329,7 +329,7 @@ location ~* \.(webmanifest|js)$ {
 
    * **Verifica Stato (`checkStatus`)**: verifica la presenza della Master Key in RAM o il ripristino tramite `sessionKeyStore` entro `SESSION_TTL_MS` (`10` minuti) sul Service Worker (`CHECK_VAULT_STATUS` / `VAULT_LOCKED`).
    
-   * **Setup, Sblocco e Cambio PIN (`submitPin`, `changePin`)**: derivazione chiave via PBKDF2 (3 tentativi errati attivano la *Tabula Rasa* di IndexedDB e Cache Storage), supporto al generatore PIN a 32 caratteri in setup e bonifica RAM in `finally` con slicing esatto (`byteOffset` / `byteLength`).
+   * **Setup, Sblocco e Cambio PIN (`submitPin`, `changePin`)**: derivazione chiave via PBKDF2 (3 tentativi errati attivano la *Tabula Rasa* di IndexedDB e Cache Storage), supporto al generatore PIN a 32 caratteri in setup, derivazione del `DEV-ID` forense (`getOrCreateBrowserProfileSalt` tramite HMAC-SHA256 del PIN e parametri hardware invarianti, persistito su `localStorage` e `OPFS`) e bonifica RAM in `finally` con slicing esatto (`byteOffset` / `byteLength`).
 
    * **Passkey / Biometria (`canUsePrf`, `registerPrfCredential`, `unlockVaultWithFallback`)**: autenticazione WebAuthn con estensione PRF (`PRF_UNLOCK_RESULT` con `success`, `fallbackToPin`, `error`), sincronizzazione con `sessionKeyStore` e fallback su PIN.
 
@@ -345,15 +345,17 @@ location ~* \.(webmanifest|js)$ {
 
 ---
 
-- 🖼️ 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js` `v1.0.3.0`)
+- 🖼️ 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js` `v1.6.2.3`) & Verifica Forense Offline
 
-   - 1. **Generazione Nonce**: creazione del token e montaggio dell'iframe con `sandbox="allow-scripts"`.
+   - 1. **Generazione Nonce & `MessageChannel`**: creazione del token, montaggio dell'iframe con `sandbox="allow-scripts"` e aggancio della porta dedicata `MessageChannel` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`) con controllo rigoroso su `event.source === window.parent` e `nonce`.
 
-   - 2. **Handshake**: restituzione del `nonce` tramite evento `PANZER_VIEWER_READY` e controllo rigoroso su `event.source === window.parent`, `event.origin` e `nonce` (`PANZER_VIEWER_ERR` in caso di payload non valido).
+   - 2. **Derivazione `DEV-ID` & Watermark Forense 64×64**: al setup del caveau, `app.js` calcola il `DEV-ID` a 4 byte (`8` caratteri hex) tramite **HMAC-SHA256** del PIN (con separazione di dominio) combinato con i parametri fisici invarianti della postazione (senza esporre né rendere reversibile il PIN) e lo invia al visore (`deviceSalt`), che imprime il watermark forense strategico a blocchi 64×64 (payload compatto da 32 byte con `OS`, `Touch`, `core`, `DEV-ID`, `SID`, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 14 byte e `CRC32` finale).
    
-   - 3. **Decrittazione SW, Trasferimento Binario & Parsing Isolato PDF.js**: il `ServiceWorker.js` decifra la risorsa cifrata dal Bunker e la consegna ad `app.js`, che invia i buffer binari (`PANZER_RENDER_VIEWER`) via *transferable objects* e slicing esatto al visore `sandbox_viewer.js`; quest'ultimo carica ed esegue **PDF.js 6.2.108** direttamente nel proprio perimetro sandboxato per il parsing e il rendering pagina-per-pagina (senza eseguire il motore PDF nel thread principale dell'app).
+   - 3. **Decrittazione SW, Trasferimento Binario & PDF Ibrido**: il `ServiceWorker.js` decifra la risorsa cifrata dal Bunker e la consegna ad `app.js`, che invia i buffer binari al visore; per i PDF, **PDF.js 6.2.108** rasterizza le pagine nell'iframe isolato, applica il watermark forense 64×64 e le gestisce in modalità ibrida con buffer completi in RAM e finestra attiva anti-salto durante lo scroll.
 
-   - 4. **Inattività, Zoom e Bonifica RAM**: gestione dell'avviso di inattività del visore (`VIEWER_IDLE_MS`), controllo zoom via `postMessage` e pulizia DOM (`replaceChildren()`) e dei buffer con `fill(0)` alla chiusura (`PANZER_CLEAR_VIEWER`).
+   - 4. **Anti-Tampering DOM, Inattività, Limite Sessione & Bonifica RAM**: kill-switch `MutationObserver` sul DOM del visore (`DOM_TAMPER_DETECTED`), avviso di inattività (`VIEWER_IDLE_MS`), preavviso e chiusura al tetto massimo di consultazione (`VIEWER_MAX_SESSION_MS`), controllo zoom via `postMessage` e pulizia DOM (`replaceChildren()`) con zeroization dei buffer (`.fill(0)`) alla chiusura (`PANZER_CLEAR_VIEWER`).
+
+   - 5. **Analisi Forense Offline & Audit Break-Glass (`PANZER_ANALISI_FORENSE_DEMO.html`)**: pagina HTML autonoma funzionante anche offline per estrarre il payload protetto da CRC32 da foto, screenshot o immagini (con profili multipli, contrasto locale e inclinazioni) e verificare matematicamente il `DEV-ID` dal PIN Break-Glass e dai parametri della postazione (`💻 Rileva PC` o selettori manuali).
 
 </details>
 
@@ -376,10 +378,10 @@ location ~* \.(webmanifest|js)$ {
   *( Dati in chiaro su `Cache/IndexedDB`, assenza di controllo d'integrità locale e persistenza in memoria ).*
 
 * ⚙️ **Panzer-Core (Operativo):** `███████░░░` **7/10 (`70%`) — Avanzato :**
-  *( Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey PRF, firma `X-PWA-Hash`, SW Forensics, bonifica RAM in `finally` / slicing viste e Visore Sandbox isolato con PDF.js confinato nell'iframe ).*
+  *( Cifratura AES-GCM 256-bit a riposo, Key Wrapping PIN/Passkey PRF, firma `X-PWA-Hash`, SW Forensics, bonifica RAM in `finally` / slicing viste e Visore Sandbox isolato con PDF.js confinato nell'iframe, watermark forense 64×64 e kill-switch DOM ).*
 
 * 🧩 **Panzer-Core + Moduli Estendibili (🧞 Cap. 7):** `████████▌░` **8.5/10 (`85%`) — Massimo Teorico Browser :**
-  *( Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense e P2P locale ).*
+  *( Aggiunge trans-cifratura effimera, geofencing AAD, watermarking forense avanzato e P2P locale ).*
 
 * 🔀🛡️ **Modello Ibrido (`Panzer-Core + OS Nativo Android / Windows`) :** `█████████▌` **9.5/10 (`95%`) — Prossimo a MAM/MDM**
   *( `Presidio Operativo & Documentale a Costo Zero` ) :*   
@@ -390,7 +392,7 @@ location ~* \.(webmanifest|js)$ {
 | **💾 Dati a Riposo (Offline)** | ❌ Dati in chiaro su Cache / IndexedDB | ✅ **AES-GCM 256-bit** (`PWA_Vault`) con Key Wrapping PIN/PRF, firma `X-PWA-Hash` su `userCache` + **Geofencing AAD** *(estensione Cap. 7)* | **Elevato** *(Inaccessibile a caveau chiuso o fuori perimetro)* |
 | **🧠 Memoria Volatile (RAM)** | ❌ Buffer esposti fino al Garbage Collector | ✅ **Auto-lock (60s)**, **`sessionKeyStore` (TTL 10m)** + **Zeroization esplicita** (`.fill(0)`) nel blocco `finally` / slicing viste + *Anti-Profiling* | **Medio-Alto** *(Riduzione finestra di esposizione in RAM)* |
 | **📡 Transito & Sync di Rete** | ⚠️ Token statici / vulnerabilità a reti *Lie-Fi* | ✅ **Profilazione dinamica RTT** + **Trans-cifratura effimera** e **P2P WebRTC** *(Cap. 7)* | **Elevato** *(Resilienza offline e protezione end-to-end)* |
-| **📸 Esfiltrazione Visiva** | ❌ Nessuna tracciabilità su foto o screenshot | ✅ **Visore Sandbox isolato** (`iframe` opaco con **PDF.js 6.2.108** confinato nel visore, zero `innerHTML`, zeroization buffer) + **Steganografia LSB** e *Overlay Self-Healing* *(Cap. 7)* | **Elevato** *(Isolamento totale del parser PDF nel visore e tracciabilità forense)* |
+| **📸 Esfiltrazione Visiva** | ❌ Nessuna tracciabilità su foto o screenshot | ✅ **Visore Sandbox isolato** (`iframe` opaco con **PDF.js 6.2.108** confinato nel visore, canale `MessageChannel`, **watermark 64×64 con `DEV-ID` HMAC & CRC32**, kill-switch DOM, zero `innerHTML`, zeroization buffer) + **Audit Forense offline** | **Elevato** *(Isolamento totale del parser PDF, kill-switch DOM e tracciabilità forense verificabile dal PIN)* |
 | **🏛 Applicativi Legacy PA** | ❌ Esposti a XSS e *Vendor Lock-In* | ✅ **Iniezione passiva SW** + CSP Nonce dinamico + *Honeypot Canary* *(Cap. 7)* | **Medio-Alto** *(Mitigazione perimetrale senza toccare il server)* |
 
 > **ℹ️ Nota Architetturale sui Limiti del Contesto Browser e sul Modello Ibrido:**  
@@ -403,11 +405,11 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🎯 Obiettivi del Progetto e Conformità Normativa</strong></summary>
 <br>
 
-- 🌀 **Blueprint & Reference Architecture Operativa:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.57+**, il client **PanzerSDK v2.3.9.3** (`VaultManager v1.2.3`), il visore isolato **Sandbox Viewer v1.0.3.0** (con **PDF.js 6.2.108** eseguito interamente all'interno dell'`iframe` isolato) e la Dashboard **App Controller v2.4.6.0** (con `deepFreeze` ricorsivo su `PIN_MODAL_THEME` e intestazioni JSDoc con emoji), progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
+- 🌀 **Blueprint & Reference Architecture Operativa:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.57+**, il client **PanzerSDK v2.3.9.3** (`VaultManager v1.2.3`), il visore isolato **Sandbox Viewer v1.6.2.3** (con **PDF.js 6.2.108** eseguito interamente all'interno dell'`iframe` isolato, canale `MessageChannel`, **watermark forense 64×64** e kill-switch DOM) e la Dashboard **App Controller v2.4.6.2** (con derivazione `DEV-ID` forense via HMAC-SHA256, `deepFreeze` ricorsivo su `PIN_MODAL_THEME` e intestazioni JSDoc con emoji), progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
 
 - 🏛️ **Allineamento Normativo e Riuso PA:** <br> Garantisce continuità operativa *offline-first* e consultazione protetta di atti e documenti per gli operatori della **Pubblica Amministrazione** sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli). Il software è rilasciato con licenza aperta **EUPL v1.2** e metadati `publiccode.yml` secondo le **Linee Guida AgID sull'acquisizione e il riuso di software per le PA (Art. 68 e 69 del CAD)**, rendendolo idoneo alla valutazione comparativa e all'adozione da parte delle amministrazioni.
 
-- ⚙️ **Crittografia Nativa e Tolleranza ai Guasti:** <br> Implementa crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`, iterazioni modificabili dal CONFIG `PBKDF2_PIN_Iterations` con fallback di 100.000) o Passkey/Biometria (`WebAuthn PRF` + `HKDF-SHA256`), bonifica RAM garantita in `finally` con slicing esatto delle viste (`byteOffset` / `byteLength`), ripristino chiave via `sessionKeyStore` entro il TTL e ispezione binaria preventiva dei file (*SW Forensics* + firma contestuale `X-PWA-Hash` con `PANZER_USERCACHE_SALT_V1`). Assicura l'operatività anche in assenza totale di rete (*Bunker Mode*) o su connettività degradata (*Lie-Fi*), includendo filtro online selettivo a caveau chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`), pagina di sblocco HTML con nonce CSP, avvisi dedicati alla chiusura del Caveau e all'inattività del visore (`VIEWER_IDLE_MS`), oltre a procedure automatiche di blocco e bonifica dei dati locali (*Tabula Rasa*) in caso di manomissione rilevata o tentativi ripetuti di accesso non autorizzato.
+- ⚙️ **Crittografia Nativa, Tracciabilità Forense e Tolleranza ai Guasti:** <br> Implementa crittografia simmetrica client-side (`AES-GCM 256-bit`) con Key Wrapping basato su PIN (`PBKDF2` + `SHA-256`, iterazioni modificabili dal CONFIG `PBKDF2_PIN_Iterations` con fallback di 100.000) o Passkey/Biometria (`WebAuthn PRF` + `HKDF-SHA256`), derivazione unidirezionale del `DEV-ID` forense (`HMAC-SHA256` del PIN + parametri hardware invarianti), watermark forense 64×64 (carico 32 byte + CRC32) con verifica offline dedicata (`PANZER_ANALISI_FORENSE_DEMO.html`), bonifica RAM garantita in `finally` con slicing esatto delle viste (`byteOffset` / `byteLength`), ripristino chiave via `sessionKeyStore` entro il TTL e ispezione binaria preventiva dei file (*SW Forensics* + firma contestuale `X-PWA-Hash` con `PANZER_USERCACHE_SALT_V1`). Assicura l'operatività anche in assenza totale di rete (*Bunker Mode*) o su connettività degradata (*Lie-Fi*), includendo filtro online selettivo a caveau chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`), pagina di sblocco HTML con nonce CSP, avvisi dedicati alla chiusura del Caveau, all'inattività del visore (`VIEWER_IDLE_MS`) e al limite massimo di consultazione del visore (`VIEWER_MAX_SESSION_MS`), oltre a procedure automatiche di blocco e bonifica dei dati locali (*Tabula Rasa*) in caso di manomissione rilevata o tentativi ripetuti di accesso non autorizzato.
 
 </details>
 <br>
@@ -422,14 +424,14 @@ location ~* \.(webmanifest|js)$ {
 | :--- | :--- | :--- | :--- |
 | **🔐🧬 Autenticazione Hardware & Phishing-Resistant** | **OWASP MASVS v2 (MASVS-AUTH / MASVS-CRYPTO)** <br> **NIST SP 800-175B** <br> **GDPR Art. 32** | Supporto nativo **WebAuthn PRF** (Passkey su *TPM / Secure Enclave* o token hardware USB/NFC FIDO2) con verifica utente obbligatoria (`userVerification: 'required'`) e binding crittografico all'origine (`rpId`): fornisce un binding crittografico hardware-backed resistente al phishing per il caveau locale, predisposto per architetture di autenticazione forte, senza dichiarare una conformità AAL3 che richiede verifica server-side. | ✅ **Allineato** <br> *(con Passkey/PRF)* |
 | **🔑🧮 Derivazione Chiavi Anti-Brute-Force** | **OWASP Password Storage** <br> **NIST SP 800-132** <br> **NIST SP 800-175B** <br> **Linee Guida ACN / AgID sulle funzioni crittografiche** | Key Wrapping della Master Key (`AES-GCM 256-bit`) tramite **PBKDF2-SHA256 a 900.000 iterazioni** (superiore alla soglia OWASP di 600.000) su PIN ad alta entropia (16–32 caratteri) o **HKDF-SHA256** su output PRF. | ✅ **Allineato** |
-| **⏱️🔒 Timeout Assoluto, Inattività e Cambio Contesto** | **OWASP MASVS v2 (MASVS-AUTH / MASWE-0024)** <br> **NIST SP 800-175B** <br> **GDPR Art. 32** | Lato client (`SDK.js` / `app.js`): blocco in background fisso a **60s** (`visibilitychange` / `pageshow` resistente al *freeze mobile*) abbinato a timer impostabili/dinamici (inattività sessione e visore `VIEWER_IDLE_MS`), con avvisi dedicati e pulizia RAM/DOM. Sul `ServiceWorker.js`: **Hard-Cap di 10 min (`SESSION_TTL_MS`)** su `sessionKeyStore`. | ✅ **Allineato** <br> *(blocco 60s e TTL 10m)* |
-| **🧱🧹 Isolamento dei Privilegi & Memoria Volatile** | **OWASP MASVS v2 (MASVS-STORAGE / MASVS-CRYPTO)** <br> **NIST SP 800-111** <br> **Linee Guida AgID Sicurezza** | Master Key non esportabile (`extractable: false`) confinata nel thread isolato del Service Worker, zeroization esplicita dei buffer (`Uint8Array.fill(0)`) nei blocchi `finally` con slicing esatto (`byteOffset` / `byteLength`) e parsing/rendering documenti con **PDF.js** isolato dentro `iframe` sandboxed (`allow-scripts`). | ✅ **Allineato** <br> *(nei limiti V8/Browser)* |
-| **🔬💣 Integrità Dati, Anti-Tampering & Wipe** | **OWASP MASVS v2 (MASVS-RESILIENCE / MASVS-STORAGE)** <br> **NIST SP 800-111** <br> **Supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32** | Validazione binaria preventiva (*SW Forensics* su Magic Bytes e stream PDF `/flatedecode`), verifica firma contestuale `X-PWA-Hash` (`PANZER_USERCACHE_SALT_V1`) a tempo costante e autodistruzione atomica (*Tabula Rasa*) dopo 3 tentativi errati o manomissione. | ✅ **Allineato** |
+| **⏱️🔒 Timeout Assoluto, Inattività e Cambio Contesto** | **OWASP MASVS v2 (MASVS-AUTH / MASWE-0024)** <br> **NIST SP 800-175B** <br> **GDPR Art. 32** | Lato client (`SDK.js` / `app.js`): blocco in background fisso a **60s** (`visibilitychange` / `pageshow` resistente al *freeze mobile*) abbinato a timer impostabili/dinamici (inattività sessione e visore `VIEWER_IDLE_MS`, oltre al tetto massimo non rinnovabile `VIEWER_MAX_SESSION_MS`), con avvisi dedicati e pulizia RAM/DOM. Sul `ServiceWorker.js`: **Hard-Cap di 10 min (`SESSION_TTL_MS`)** su `sessionKeyStore`. | ✅ **Allineato** <br> *(blocco 60s e TTL 10m)* |
+| **🧱🧹 Isolamento dei Privilegi & Memoria Volatile** | **OWASP MASVS v2 (MASVS-STORAGE / MASVS-CRYPTO)** <br> **NIST SP 800-111** <br> **Linee Guida AgID Sicurezza** | Master Key non esportabile (`extractable: false`) confinata nel thread isolato del Service Worker, zeroization esplicita dei buffer (`Uint8Array.fill(0)`) nei blocchi `finally` con slicing esatto (`byteOffset` / `byteLength`), kill-switch DOM (`MutationObserver`) e parsing/rendering documenti con **PDF.js** isolato dentro `iframe` sandboxed (`allow-scripts`). | ✅ **Allineato** <br> *(nei limiti V8/Browser)* |
+| **🔬💣 Integrità Dati, Anti-Tampering & Wipe** | **OWASP MASVS v2 (MASVS-RESILIENCE / MASVS-STORAGE)** <br> **NIST SP 800-111** <br> **Supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32** | Validazione binaria preventiva (*SW Forensics* su Magic Bytes e stream PDF `/flatedecode`), verifica firma contestuale `X-PWA-Hash` (`PANZER_USERCACHE_SALT_V1`) a tempo costante, kill-switch anti-tampering DOM nel visore e autodistruzione atomica (*Tabula Rasa*) dopo 3 tentativi errati o manomissione. | ✅ **Allineato** |
 | **📡📴 Continuità Operativa, Bunker Mode & Anti-Lie-Fi** | **Supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32** <br> **NIST SP 800-53 (CP-10 / SC-7)** | Operatività *Offline-First* totale (*Bunker Mode*), filtro online selettivo a caveau chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`), pagina di sblocco HTML con nonce CSP, disattivazione `navigationPreload`, profilazione dinamica della banda (`getNetworkProfile` su 5 profili), verifica connettività reale (`checkRealOnline`), abort atomico su reti *Lie-Fi* e instradamento polimorfo (`NetworkFirst` / `SWR`). | ✅ **Allineato** |
 | **🕳️⏱️ Anti-Profiling, Black Hole & Side-Channel Shield** | **OWASP ASVS V7 / V13** <br> *Error Handling & Timing Attack* | Sterilizzazione degli errori (`createCleanError` privo di stack trace), silenziamento diagnostico (*Black Hole* in produzione) e **Timing Shield** (`injectTimingNoise` con jitter stocastico) per neutralizzare analisi statistiche sui tempi di risposta. | ✅ **Allineato** |
 | **🌡️⚙️ Resilienza CPU / I/O & Protezione DoS** | **NIST SP 800-53 (SC-5)** <br> **Supporto tecnico alle misure di sicurezza e resilienza operativa previste dal D.Lgs. 138/2024 (recepimento NIS2) e dal GDPR Art. 32** | **Thermal / CPU Shield** (`waitTillIdle` adattivo sullo *Event Loop drift* e gara asincrona su IndexedDB) per distinguere saturazione hardware da manomissioni reali ed evitare falsi positivi di wipe su dispositivi lenti. | ✅ **Allineato** |
 | **❄️🛡️ Immutabilità Runtime & Hardening HTTP** | **OWASP ASVS V5 / V14** <br> **Linee Guida AgID Web Security** | Sigillatura ricorsiva degli oggetti critici (`deepFreeze` anti-*Prototype Pollution*), sanificazione IPC (`Origin Guard`, anti-*Path Traversal*) e iniezione automatica di header difensivi (`CSP Nonce`, `X-Frame-Options: DENY`, `nosniff`, `CORP`) con gestione di `204`/`304` e `response.bodyUsed`. | ✅ **Allineato** |
-| **📱🛡️ Attestazione Dispositivo & Controllo OS** | **OWASP MASVS v2 (MASVS-STORAGE / MASVS-CRYPTO / MASVS-RESILIENCE)** <br> **NIST SP 800-111** <br> **NIST SP 800-175B** <br> **GDPR Art. 32** | Coperto tramite **Modello Ibrido** (abbinamento con funzioni native OS: blocco chiosco/singola app e *Trova il mio dispositivo* per tracciamento e remote wipe hardware). | 🟡 **Ibrido (OS + PWA)** |
+| **📱🛡️ Attestazione Dispositivo & Controllo OS** | **OWASP MASVS v2 (MASVS-STORAGE / MASVS-CRYPTO / MASVS-RESILIENCE)** <br> **NIST SP 800-111** <br> **NIST SP 800-175B** <br> **GDPR Art. 32** | Coperto tramite **Modello Ibrido** (abbinamento con funzioni native OS: blocco chiosco/singola app e *Trova il mio dispositivo* per tracciamento e remote wipe hardware), integrato da **watermark forense 64×64 (`DEV-ID` HMAC + CRC32)** e **verifica forense offline**. | 🟡 **Ibrido (OS + PWA)** |
 
 * **ℹ️⚖️ Nota per Auditor, DPO e CISO:** L'inquadramento normativo fa riferimento a **OWASP MASVS v2 (MASVS-STORAGE, MASVS-CRYPTO, MASVS-RESILIENCE)**, **NIST SP 800-111** (Storage Encryption), **NIST SP 800-175B** e **GDPR Art. 32**, offrendo supporto tecnico alle misure di sicurezza e resilienza operativa previste dal **D.Lgs. 138/2024 (recepimento NIS2)**. **WebAuthn PRF** fornisce un binding crittografico hardware-backed resistente al phishing per il caveau locale, predisposto per architetture di autenticazione forte, senza dichiarare una conformità AAL3 che richiede verifica server-side. Per la piena conformità di sistema in scenari critici, l'ente deve abbinare il framework alle policy native del dispositivo (*Modello Ibrido* descritto nella sezione precedente) e a una regolare procedura di gestione delle credenziali (*Break-Glass*).
 
@@ -444,7 +446,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (Core Engine + Client SDK, App & Viewer)</strong></summary>
 <br>
 
-Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.57+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.3` / `VaultManager v1.2.3` / `app.js` `v2.4.6.0`)** che gestisce l'interfaccia, la memoria, i flussi PIN/Passkey PRF e i meccanismi di blocco/avviso, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.0.3.0`)** per il parsing (via **PDF.js 6.2.108** confinato nel visore) e la visualizzazione protetta in `iframe`.
+Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.57+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.3.9.3` / `VaultManager v1.2.3` / `app.js` `v2.4.6.2`)** che gestisce l'interfaccia, la memoria, la derivazione del `DEV-ID` forense, i flussi PIN/Passkey PRF e i meccanismi di blocco/avviso, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.6.2.3`)** per il parsing (via **PDF.js 6.2.108** confinato nel visore), il **watermark forense 64×64**, il kill-switch DOM e la visualizzazione protetta in `iframe`.
 
 <br>
 
@@ -460,13 +462,13 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 | Dimensione Operativa | 🌐 Uso Standard (Web / PWA Classica) | ⚙️🪖 Uso in Panzer-Core ( *Enclave Zero-Trust* ) |
 | :--- | :--- | :--- |
 | **🏗️ Ruolo Architetturale** | ⚠️ **Proxy di performance:** Ottimizza la banda e serve asset statici offline. | ✅ **Servizio Privilegiato di Sistema:** Agisce come un *daemon* isolato che media ogni accesso a rete, disco e crittografia. |
-| **✉️ Modello di Fiducia ( IPC )** | ❌ **Fiducia condivisa:** UI e Worker operano sullo stesso perimetro di sicurezza. | ✅ **Separazione dei privilegi:** La UI (`app.js`) non tocca mai le chiavi né il parser PDF; dialoga col SW e col visore sandbox via `postMessage` blindato (*Origin Guard*, *Path Sanitizer* e *Nonce*). |
+| **✉️ Modello di Fiducia ( IPC )** | ❌ **Fiducia condivisa:** UI e Worker operano sullo stesso perimetro di sicurezza. | ✅ **Separazione dei privilegi:** La UI (`app.js`) non tocca mai le chiavi né il parser PDF; dialoga col SW e col visore sandbox via `postMessage` / `MessageChannel` blindato (*Origin Guard*, *Path Sanitizer* e *Nonce*). |
 | **🗄️ Gestione dello Storage** | ❌ **Cache in chiaro:** Salva file HTML/JS/JSON/PDF non cifrati su disco 💾. | ✅ **Caveau Cifrato (`PWA_Vault`):** Cifra i dati a riposo in **AES-GCM 256-bit** e li decifra al volo solo in RAM a sessione sbloccata. |
-| **🔬🧬 Integrità dei File** | ❌ **Pass-through cieco:** Si fida dei file scaricati o presenti nella cache locale. | ✅ **SW Forensics ( `isValidBlob`):** Analizza i *Magic Bytes* (🤯 Testa, 👣 Coda, 🪵 Corpo ) anti-*polyglot* e verifica le firme contestuali (`X-PWA-Hash`). |
+| **🔬🧬 Integrità dei File** | ❌ **Pass-through cieco:** Si fida dei file scaricati o presenti nella cache locale. | ✅ **SW Forensics ( `isValidBlob`):** Analizza i *Magic Bytes* (🤯 Testa, 👣 Coda, 🪵 Corpo ) anti-*polyglot*, verifica le firme contestuali (`X-PWA-Hash`) e imprime **watermark forense 64×64** (`DEV-ID` HMAC + CRC32). |
 | **📡 Gestione Errori & Rete** | ⚠️ **Fallback passivo:** Mostra un avviso offline se cade la connessione. | ✅ **Difesa Attiva & *Tabula Rasa* ☢️:** Gestisce reti *Lie-Fi* 🤥🛜, inietta header difensivi (`CSP`, `DENY`) ed esegue il wipe atomico in caso di manomissione. |
 | **⏳🔑 Ciclo di Vita Worker** | ⚠️ **Effimero:** Terminato dal browser dopo ~30s di inattività. | ✅ **Persistenza Controllata:** Mantiene lo stato di sblocco tramite `sessionKeyStore` cifrato con TTL (10 min) e bonifica RAM (`.fill(0)`). |
 
-> **💡🛡️ Perché questo isolamento è critico ( `Difesa contro XSS` ):** Anche qualora uno script esterno riuscisse a compromettere il DOM dell'interfaccia grafica, **non avrebbe accesso diretto alla Master Key né ai file decifrati a riposo** (confinati nel Service Worker), e allo stesso modo il parsing PDF tramite **PDF.js** avviene esclusivamente dentro l'`iframe` isolato del visore senza esporre il contesto principale di `app.js`.
+> **💡🛡️ Perché questo isolamento è critico ( `Difesa contro XSS` ):** Anche qualora uno script esterno riuscisse a compromettere il DOM dell'interfaccia grafica, **non avrebbe accesso diretto alla Master Key né ai file decifrati a riposo** (confinati nel Service Worker), il parsing PDF tramite **PDF.js** avviene esclusivamente dentro l'`iframe` isolato del visore, le mutazioni DOM non autorizzate nel visore attivano il kill-switch (`MutationObserver`) e il `DEV-ID` deriva tramite HMAC-SHA256 senza esporre il PIN.
 
 </details>
 <br>
@@ -496,10 +498,10 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 </details>
 
 <details>
-<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.3 / `VaultManager v1.2.3`, `app.js` v2.4.6.0 & `js/sandbox_viewer.js` v1.0.3.0 )</strong></summary>
+<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.3.9.3 / `VaultManager v1.2.3`, `app.js` v2.4.6.2 & `js/sandbox_viewer.js` v1.6.2.3 )</strong></summary>
 <br>
 
-- **🔏🛡️ PanzerVaultManager, Auto-Lock Background (60s), Avvisi Caveau/Visore & Sblocco all'Avvio (`initVaultCheck`):** <br> Gestione del timer di inattività, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), **avviso dedicato alla chiusura del Caveau**, **avviso dedicato all'inattività del visore** (`VIEWER_IDLE_MS`), coordinamento di sblocco PIN/PRF (`onPromptPin`, `_promptUnlockIfLocked`, `handleForegroundVaultResume`), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
+- **🔏🛡️ PanzerVaultManager, DEV-ID Forense HMAC, Auto-Lock Background (60s), Avvisi Caveau/Visore & Sblocco all'Avvio (`initVaultCheck`):** <br> Derivazione del `DEV-ID` a 4 byte (`8` char hex) tramite **HMAC-SHA256** del PIN di setup (`PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) e parametri hardware invarianti con bonifica buffer in `finally` e persistenza su `localStorage` + `OPFS`, gestione del timer di inattività, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), **avviso dedicato alla chiusura del Caveau**, **avviso dedicato all'inattività del visore** (`VIEWER_IDLE_MS`), **tetto massimo assoluto di consultazione del visore** (`VIEWER_MAX_SESSION_MS`), coordinamento di sblocco PIN/PRF (`onPromptPin`, `_promptUnlockIfLocked`, `handleForegroundVaultResume`), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
 
 - **🔐🧬 WebAuthn PRF con Catena di Fallback Multilivello:** <br> `registerPrfCredential` esegue la registrazione con bonifica dei buffer sensibili in RAM e fallback progressivo (`platform` con PRF → authenticator esterno/roaming `USB/NFC/QR` con PRF → esterno senza PRF in fase di creazione), mentre `unlockVaultWithFallback` tenta lo sblocco con Passkey/Biometria (`PRF_UNLOCK_RESULT`) e ripiega in modo trasparente sul PIN senza bruciare i tentativi PIN.
 
@@ -507,7 +509,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🐺 Watchdog Anti-Incognito ❌🕵️:** <br> Rilevamento selettivo della navigazione in incognito o sandbox restrittive sui motori Chromium/Blink con timeout adattivo.
 
-- **🔒 Visore Sandbox Protetto (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox` & `js/sandbox_viewer.js`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, handshake su `nonce` di sessione (`PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`), controllo rigoroso su `event.source === window.parent`, `event.origin` e `nonce`, trasferimento tramite `ArrayBuffer` binario (senza eseguire il parser PDF in `app.js`), parsing e rendering rasterizzato delle pagine PDF tramite **PDF.js 6.2.108** direttamente dentro l'`iframe` isolato del visore, zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, avviso di inattività del visore, bonifica DOM tramite `replaceChildren()` / `DocumentFragment` e **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura.
+- **🔒 Visore Sandbox Protetto, Watermark Forense 64×64 & Kill-Switch DOM (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox`, `js/sandbox_viewer.js` & `PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, aggancio porta dedicata `MessageChannel` autenticata con `nonce` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`, `PANZER_VIEWER_READY`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`, `PANZER_ACTIVITY`), controllo rigoroso su `event.source === window.parent` e `nonce`, impressione del **watermark forense strategico a blocchi 64×64** (`bakeForensicWatermark` / `bakeImageBufferWithWatermark`) con carico 32 byte (`versione 2`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 14 byte e `CRC32` finale), parsing e rendering rasterizzato delle pagine PDF tramite **PDF.js 6.2.108** direttamente dentro l'`iframe` isolato in modalità ibrida con buffer completi in RAM e finestra attiva anti-salto, kill-switch anti-tampering sul DOM (`MutationObserver`), zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment`, **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura e verifica forense offline tramite `PANZER_ANALISI_FORENSE_DEMO.html` (con rilevamento postazione `💻 Rileva PC`, selettori dispositivo/parametri e calcolo/confronto del `DEV-ID` dal PIN).
 
 - **❄️ Immutabilità & Hardening Client:** <br> Sigillatura ricorsiva degli oggetti e configurazioni in memoria tramite `deepFreeze` (`PIN_MODAL_THEME`) e `Object.freeze`, sanitizzazione dei filtri di ricerca e rendering tabellare/modale/console tramite `DocumentFragment`, `replaceChildren()` e `textContent` senza `innerHTML`.
 

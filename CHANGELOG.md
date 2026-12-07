@@ -382,7 +382,30 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.0.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.0</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.2.3</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.2</code> )</strong></summary>
+
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ APP v2.4.6.2 & SANDBOX VIEWER v1.6.2.3 (<code>🫆🔐 DEV-ID Forense HMAC, Watermark 64×64, MessageChannel & Anti-Tampering</code>)</strong></summary>
+
+<br>
+
+- 🫆🔐 **Derivazione & Persistenza DEV-ID Forense Legato al PIN (`app.js` `v2.4.6.2`):** <br> Introdotta `getOrCreateBrowserProfileSalt(pin)` che, alla creazione del caveau, calcola il `DEV-ID` deterministico a 4 byte (`8` caratteri hex) tramite **HMAC-SHA256** del PIN (con dominio `PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) combinato con i parametri fisici invarianti della postazione (`core`, `RAM`, `touch`, `schermo`, `colorDepth`, `platform`, `timeZone`), bonifica i buffer sensibili in `finally`, persiste il valore su `localStorage` e `OPFS` con riallineamento incrociato, stampa il `DEV-ID` nel registro IT e lo invia al visore (`deviceSalt`), affiancando tetto massimo di consultazione del visore (`VIEWER_MAX_SESSION_MS`) e avvisi dedicati di sessione/caveau.
+
+<br>
+
+- 💧🫆 **Watermark Forense Strategico a Blocchi 64×64 & Carico 32 Byte (`js/sandbox_viewer.js` `v1.6.2.3`):** <br> Aggiunta l'impressione del watermark forense (`bakeForensicWatermark` / `bakeImageBufferWithWatermark`) su immagini e pagine PDF rasterizzate tramite matrice ripetitiva 64×64 (`256` sub-celle 4×4 con peso a campana e ordinamento `Mulberry32`) modulata per blocco (luminanza, varianza, gradiente e prossimità al centro), con payload compatto da **32 byte** protetto da **CRC32** (`versione 2`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 14 byte e `CRC32` big-endian) e zeroization del pattern in `finally`.
+
+<br>
+
+- 🔌🛡️ **Canale `MessageChannel` Autenticato, PDF Ibrido & Kill-Switch DOM (`js/sandbox_viewer.js` `v1.6.2.3` & `app.js` `v2.4.6.2`):** <br> Introdotta la porta dedicata `MessageChannel` autenticata con `nonce` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`), la modalità PDF ibrida con buffer completi in RAM e finestra attiva anti-salto sullo scroll, la segnalazione attività con throttle (`PANZER_ACTIVITY`) e il kill-switch anti-tampering sul DOM (`MutationObserver` su `#panzer-viewer-root` con segnalazione `PANZER_VIEWER_ERR: DOM_TAMPER_DETECTED` e bonifica immediata `sealAndWipeViewer`).
+
+<br>
+
+- 🔍🧪 **Analisi Forense Offline & Audit Break-Glass (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli (inclusi `gradual_all`, `phone_camera` con contrasto locale e inclinazioni, `screenshot`, `parts8_zoom`, `fast` e `adaptive_total`), con bonifica RAM e **Audit Forense Break-Glass** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
+
+</details>
 
 <br>
 
