@@ -329,12 +329,48 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) {}
     };
     
-        /**
+    /**
+     * 🧭 Normalizza il sistema operativo verso i valori standard:
+     * WINDOWS, ANDROID, ChromeOS, IOS, MAC, LINUX (oppure 'na' se non rilevabile).
+     *
+     * @returns {string} Etichetta OS standard.
+     */
+    const normalizeStandardOs = () => {
+        const plat = (typeof navigator !== 'undefined' && navigator.platform) ? String(navigator.platform) : '';
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+        const combined = `${plat} ${ua}`.toLowerCase();
+
+        if (combined.includes('cros') || combined.includes('chromeos')) return 'ChromeOS';
+        if (combined.includes('android')) return 'ANDROID';
+        if (/iphone|ipad|ipod/.test(combined)) return 'IOS';
+        if (/mac|darwin/.test(combined)) return 'MAC';
+        if (/win32|win64|windows|wince/.test(combined) && !combined.includes('darwin')) return 'WINDOWS';
+        if (combined.includes('linux')) return 'LINUX';
+        return 'na';
+    };
+
+    /**
+     * 💾 Normalizza o mappa la RAM verso i profili standard: Bassa, Media, Alta (oppure 'na').
+     *
+     * @param {string|number} [rawRam] - Valore grezzo o profilo selezionato.
+     * @returns {string} Profilo RAM standard.
+     */
+    const normalizeRamProfile = (rawRam) => {
+        if (rawRam === undefined || rawRam === null) return 'na';
+        const s = String(rawRam).trim();
+        if (!s || s.toLowerCase() === 'na') return 'na';
+        if (s === 'Bassa' || s === 'Media' || s === 'Alta') return s;
+        const gb = Number(s);
+        if (Number.isFinite(gb) && gb > 0) {
+            if (gb <= 2) return 'Bassa';
+            if (gb <= 8) return 'Media';
+            return 'Alta';
+        }
+        return 'na';
+    };
+
+    /**
      * 🧬🔐 Deriva (dal PIN di setup + hardware invariante) o recupera il DEV-ID forense a 4 byte (32 bit). 👤🫆
-     * - Con `pin` valorizzato (setup iniziale): calcola HMAC-SHA256 del PIN con separazione di dominio,
-     *   lo combina con i parametri fisici invarianti del dispositivo (core, RAM, touch, schermo, OS, fuso),
-     *   produce uno SHA-256 troncato ai primi 4 byte (8 char hex), bonifica i buffer in RAM e persiste su OPFS + LS.
-     * - Senza `pin` (lettura operativa): recupera il DEV-ID salvato con auto-ripristino incrociato OPFS <-> LS.
      *
      * @param {string} [pin] - 🔑 PIN in chiaro (passato esclusivamente in fase di creazione caveau).
      * @returns {Promise<string>} 🆔 Stringa esadecimale maiuscola a 8 caratteri (4 byte) oppure '' se non inizializzata.
@@ -359,19 +395,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             let devIdBytes = null;
 
             try {
-                // Passaggio A: Estrazione ancora dal PIN via HMAC-SHA256
                 const hmacKey = await crypto.subtle.importKey('raw', domainBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
                 sigRaw = await crypto.subtle.sign('HMAC', hmacKey, pinBytes);
                 pinAnchorBytes = new Uint8Array(sigRaw, 0, 8);
                 const pinAnchorHex = toHex(pinAnchorBytes);
 
-                // Passaggio B: Raccolta parametri hardware fisici invarianti (no driver GPU / no versione browser)
                 const hwCores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 'na';
-                const hwRam = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 'na';
+                const hwRam = normalizeRamProfile(
+                    typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 'na'
+                );
                 const hwTouch = typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
                 const hwScreen = (typeof screen !== 'undefined' && screen) ? `${screen.width}x${screen.height}` : '0x0';
                 const hwDepth = (typeof screen !== 'undefined' && screen && typeof screen.colorDepth === 'number') ? screen.colorDepth : 'na';
-                const hwPlatform = (navigator.platform || '').trim() || 'na';
+                const hwOs = normalizeStandardOs();
                 let hwTz = 'UTC';
                 try { hwTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
 
@@ -382,7 +418,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     hwTouch,
                     hwScreen,
                     hwDepth,
-                    hwPlatform,
+                    hwOs,
                     hwTz
                 ].join('|');
 
