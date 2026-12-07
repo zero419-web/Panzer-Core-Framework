@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.0.5.4
+ * v1.1.0.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense al 3% (0.03) e
+ * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 al 3% (0.03) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -376,71 +376,171 @@
      * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
      * @returns {Promise<void>}
      */
-    const bakeForensicWatermark = async (canvas, isImageAsset = false) => {
-        if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
+    const PANZER_BLOCK_SIZE = 64;
+    const PANZER_SUB_SIZE = 4;
+    const PANZER_SYNC_SEED = 20261207;
 
-        const watermarkText = await composeForensicWatermarkText();
-        const w = canvas.width;
-        const h = canvas.height;
-        const diagonal = Math.hypot(w, h);
-        const angleRad = (-28 * Math.PI) / 180;
-
-        // 🧩 Layer off-screen dedicato per fondere il watermark al 3% (0.03) con toni attenuati (#1A1A1A / #E6E6E6).
-        const wmCanvas = document.createElement('canvas');
-        wmCanvas.width = w;
-        wmCanvas.height = h;
-        const wmCtx = wmCanvas.getContext('2d');
-        if (!wmCtx) return;
-
-        try {
-            const minSide = Math.min(w, h);
-            const fontPx = Math.max(12, Math.min(20, Math.round(minSide * (isImageAsset ? 0.015 : 0.014))));
-            const rowStep = Math.max(76, Math.round(fontPx * 5.2));
-
-            wmCtx.font = `500 ${fontPx}px monospace`;
-            wmCtx.textAlign = 'left';
-            wmCtx.textBaseline = 'middle';
-
-            const measuredWidth = wmCtx.measureText
-                ? wmCtx.measureText(watermarkText).width
-                : (watermarkText.length * fontPx * 0.6);
-            const colStep = Math.max(400, Math.round(measuredWidth + fontPx * 12));
-
-            // 🔄 Ruota il sistema di coordinate del layer attorno al centro per coprire l'intera diagonale.
-            wmCtx.translate(w / 2, h / 2);
-            wmCtx.rotate(angleRad);
-
-            const halfDiag = Math.ceil(diagonal / 2) + colStep;
-            let rowIndex = 0;
-
-            for (let y = -halfDiag; y <= halfDiag; y += rowStep) {
-                // 🌗 Alterna un tono scuro attenuato (#1A1A1A) e uno chiaro attenuato (#E6E6E6) per ridurre l'impatto visivo.
-                const isDarkRow = rowIndex % 2 === 0;
-                wmCtx.fillStyle = isDarkRow ? '#1A1A1A' : '#E6E6E6';
-
-                const xOffset = isDarkRow ? 0 : Math.floor(colStep / 2);
-                for (let x = -halfDiag - xOffset; x <= halfDiag + colStep; x += colStep) {
-                    wmCtx.fillText(watermarkText, x, y);
-                }
-                rowIndex++;
-            }
-
-            // 💧 Fusione sul canvas principale con opacità al 3% (0.03).
-            ctx.save();
-            ctx.globalAlpha = 0.03;
-            ctx.drawImage(wmCanvas, 0, 0);
-            ctx.restore();
-        } finally {
-            // 🧹 Azzeramento immediato del canvas temporaneo del watermark.
-            wmCanvas.width = 0;
-            wmCanvas.height = 0;
-        }
+    /**
+     * 🧮 Calcola un byte di controllo CRC8 derivato dai primi 256 bit dello SHA-256 del payload.
+     * @param {Uint8Array} dataBytes - Byte del payload (DEV-ID + SID).
+     * @returns {Promise<number>} Byte di controllo (0..255).
+     */
+    const computePayloadCheckByte = async (dataBytes) => {
+        const digestBuf = await crypto.subtle.digest('SHA-256', dataBytes);
+        return new Uint8Array(digestBuf)[0];
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense al 3% (0.03)
+     * 🎲 Generatore pseudo-casuale deterministico (Mulberry32) per ordinare le celle interne ai blocchi 64x64.
+     * @param {number} seed - Seed intero deterministico.
+     * @returns {Function} Funzione che restituisce un float in [0, 1).
+     */
+    const createDeterministicRng = (seed) => {
+        let a = seed >>> 0;
+        return () => {
+            a |= 0;
+            a = (a + 0x6D2B79F5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    };
+
+    /**
+     * 🧩 Costruisce la matrice 64x64 ripetitiva con payload (DEV-ID + SID + CRC8) e bit in {-1, +1}.
+     * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
+     * @param {string} sidHex - Identificativo sessione a 6 hex.
+     * @returns {Promise<Float32Array>} Buffer 64x64 con valori in [-1, 1].
+     */
+    const buildRepetitiveBlockPattern64 = async (devIdHex, sidHex) => {
+        const cleanHex = `${devIdHex || '00000000'}${sidHex || '000000'}`.replace(/[^0-9a-fA-F]/g, '').padEnd(14, '0').slice(0, 14);
+        const data7 = new Uint8Array(7);
+        for (let i = 0; i < 7; i++) {
+            data7[i] = parseInt(cleanHex.slice(i * 2, i * 2 + 2), 16) || 0;
+        }
+        const crcByte = await computePayloadCheckByte(data7);
+        const payload8 = new Uint8Array(8);
+        payload8.set(data7, 0);
+        payload8[7] = crcByte;
+
+        const bits = new Float32Array(64);
+        let bIdx = 0;
+        for (let i = 0; i < payload8.length; i++) {
+            const val = payload8[i];
+            for (let shift = 7; shift >= 0; shift--) {
+                bits[bIdx++] = ((val >> shift) & 1) === 1 ? 1.0 : -1.0;
+            }
+        }
+
+        const nSub = PANZER_BLOCK_SIZE / PANZER_SUB_SIZE; // 16x16 = 256 sub-celle
+        const totalSub = nSub * nSub;
+        const indices = Array.from({ length: totalSub }, (_, k) => k);
+        const rng = createDeterministicRng(PANZER_SYNC_SEED);
+        for (let i = totalSub - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            const tmp = indices[i];
+            indices[i] = indices[j];
+            indices[j] = tmp;
+        }
+
+        const subGrid = new Float32Array(totalSub);
+        for (let cellIdx = 0; cellIdx < totalSub; cellIdx++) {
+            subGrid[cellIdx] = bits[indices[cellIdx] % 64];
+        }
+
+        const block64 = new Float32Array(PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE);
+        for (let y = 0; y < PANZER_BLOCK_SIZE; y++) {
+            const sr = Math.floor(y / PANZER_SUB_SIZE);
+            for (let x = 0; x < PANZER_BLOCK_SIZE; x++) {
+                const sc = Math.floor(x / PANZER_SUB_SIZE);
+                block64[y * PANZER_BLOCK_SIZE + x] = subGrid[sr * nSub + sc];
+            }
+        }
+        return block64;
+    };
+
+    /**
+     * 💧 Imprime una struttura a blocchi ripetitivi 64x64 al 3% (0.03) adattando il delta di luminanza
+     * sulle zone prossime a 255 (bianco) o 0 (nero) per evitare clipping e disturbo visivo.
+     * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
+     * @returns {Promise<void>}
+     */
+    const bakeForensicWatermark = async (canvas, _isImageAsset = false) => {
+        if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return;
+
+        const profile = await computeDeviceProfileFingerprint();
+        const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
+        const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex);
+
+        const w = canvas.width;
+        const h = canvas.height;
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const px = imgData.data;
+
+        // 🎛️ Ampiezza target 3% (0.03 -> ~7.65 livelli su 255), calibrata sulle estremità 0 e 255.
+        const baseAmplitude = 255.0 * 0.03;
+
+        for (let by = 0; by < h; by += PANZER_BLOCK_SIZE) {
+            const bh = Math.min(PANZER_BLOCK_SIZE, h - by);
+            for (let bx = 0; bx < w; bx += PANZER_BLOCK_SIZE) {
+                const bw = Math.min(PANZER_BLOCK_SIZE, w - bx);
+
+                // 🔍 Analisi luminanza media del blocco corrente per adattare il comportamento su 255 o 0.
+                let lumSum = 0;
+                let sampleCount = 0;
+                for (let dy = 0; dy < bh; dy += 2) {
+                    const rowOffset = (by + dy) * w;
+                    for (let dx = 0; dx < bw; dx += 2) {
+                        const idx = (rowOffset + bx + dx) * 4;
+                        lumSum += 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+                        sampleCount++;
+                    }
+                }
+                const meanLum = sampleCount > 0 ? (lumSum / sampleCount) : 128;
+
+                // 🌗 Se la zona è vicina a 255 (bianco/luce alta), riduce leggermente il delta e scurisce in modo morbido;
+                // se è vicina a 0 (nero/ombra profonda), schiarisce in modo morbido senza saturare.
+                let blockAmp = baseAmplitude;
+                let polarityBias = 0;
+                if (meanLum >= 245) {
+                    blockAmp = baseAmplitude * 0.68;
+                    polarityBias = -0.15;
+                } else if (meanLum <= 10) {
+                    blockAmp = baseAmplitude * 0.68;
+                    polarityBias = 0.15;
+                }
+
+                for (let dy = 0; dy < bh; dy++) {
+                    const patVal = block64[dy * PANZER_BLOCK_SIZE];
+                    const rowOffset = (by + dy) * w;
+                    for (let dx = 0; dx < bw; dx++) {
+                        const cellVal = block64[dy * PANZER_BLOCK_SIZE + dx];
+                        const modSignal = Math.max(-1, Math.min(1, cellVal + polarityBias));
+                        const delta = modSignal * blockAmp;
+                        const pIdx = (rowOffset + bx + dx) * 4;
+
+                        // 🎨 Applica il delta leggero sui canali RGB mantenendo alpha invariato.
+                        const r = px[pIdx] + delta;
+                        const g = px[pIdx + 1] + delta;
+                        const b = px[pIdx + 2] + delta;
+                        px[pIdx] = r < 0 ? 0 : (r > 255 ? 255 : r);
+                        px[pIdx + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+                        px[pIdx + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
+                        void patVal;
+                    }
+                }
+            }
+        }
+
+        runTrustedDomMutation(() => {
+            ctx.putImageData(imgData, 0, 0);
+        });
+    };
+
+    /**
+     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense a blocchi 64x64 al 3% (0.03)
      * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
      * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
      * @param {string} mimeType - MIME type dell'immagine.
@@ -872,7 +972,7 @@
     });
 
     /**
-     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense al 3% (0.03) e restituisce i buffer PNG.
+     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense a blocchi 64x64 al 3% (0.03) e restituisce i buffer PNG.
      * @param {Object} data - Payload del comando `PANZER_RENDER_PDF`.
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
@@ -926,7 +1026,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense al 3% (0.03) subito dopo il render e prima dell'esportazione in Blob.
+                    // 💧 Applicazione watermark forense a blocchi 64x64 al 3% (0.03) subito dopo il render e prima dell'esportazione in Blob.
                     await bakeForensicWatermark(canvas);
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
