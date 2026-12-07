@@ -389,9 +389,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         return resolvedSalt;
     };
-    
-            return resolvedSalt;
-    };
 
     /**
      * 🧹🧬 Rimuove l'ancora del profilo browser sia da localStorage che da OPFS.
@@ -2069,7 +2066,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const origUnlockText = btn.textContent;
                 btn.textContent = themeBusy.verifyingPin;
 
-                sdk.vaultManager.submitPin(pinVal, 'unlock', (res) => {
+                sdk.vaultManager.submitPin(pinVal, 'unlock', async (res) => {
                     btn.disabled = false;
                     btn.textContent = origUnlockText;
                     if (res && res.success) {
@@ -2768,8 +2765,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             title: "Stiva Locale Compromessa o Svuotata",
             message: "Il 🐺 watchdog di sicurezza <strong>🪖 PANZER SDK</strong> ha rilevato la rimozione imprevista della ⚠️❌🗄️ cache protetta.<br><br>È necessario ricaricare e risincronizzare la stiva della Pubblica Amministrazione.",
             buttonText: "🔄🗄️ Risincronizza e Ripristina Stiva",
-            buttonAction: () => {
-                localStorage.removeItem('panzer_vault_synced');
+            buttonAction: async () => {
+                clearPanzerSessionFlags();
                 await purgeBrowserProfileSalt();
                 window.location.reload();
             },
@@ -3275,13 +3272,24 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }, 666);
     });
 
-    btnPurge.addEventListener('click', () => {
-        if (confirm('🚨🗑🗄 Confermi la purga totale della stiva e della cache locale?️')) {
+if (btnPurge) {
+    btnPurge.addEventListener('click', async () => {
+        if (!confirm('🚨🗑🗄 Confermi la purga totale della stiva e della cache locale?️')) {
+            return;
+        }
+
+        btnPurge.disabled = true;
+        try {
             closeSandbox();
+            clearPanzerSessionFlags();
             await purgeBrowserProfileSalt();
-            sdk.purgeVault();
+            await sdk.purgeVault();
+        } catch (err) {
+            logToTerminal('error', `❌ Errore durante la purga: ${err.message}`);
+            btnPurge.disabled = false;
         }
     });
+}
 
     btnClearLog.addEventListener('click', () => {
         terminalOutput.replaceChildren();
