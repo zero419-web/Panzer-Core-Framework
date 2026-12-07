@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.2.2
+ * v1.6.2.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -18,7 +18,7 @@
  * - 🧹 Gestione locale di Object URL temporanei con revoca esplicita su smontaggio, errore o bonifica.
  * - 📡 Notifica di prontezza (PANZER_VIEWER_READY), riscontro di montaggio
  *   (PANZER_RENDER_ACK) e segnalazione anomalie (PANZER_VIEWER_ERR).
- * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense a blocchi 64x64 (carico compatto 32 byte + CRC32) adattivo al dettaglio locale (~1.1%–2.0%) e
+ * - 🧫 Impronta deterministica dispositivo/profilo in RAM, watermark forense multi-banda con ancoraggio pilota e mascheramento HVS (carico compatto 32 byte + CRC32) resiliente a JPEG, WhatsApp e foto a schermo e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
  */
 (function () {
@@ -36,6 +36,9 @@
     //   byte 28..31  : CRC32 (big-endian) dei byte 0..27
     const PANZER_BLOCK_SIZE = 64;
     const PANZER_SUB_SIZE = 4;
+    const PANZER_MACRO_BLOCK_SIZE = 128;
+    const PANZER_MACRO_SUB_SIZE = 8;
+    const PANZER_PILOT_SEED = 20261208;
     const PANZER_SYNC_SEED = 20261207;
     const PANZER_PAYLOAD_BYTES = 32;
     const PANZER_PAYLOAD_BITS = PANZER_PAYLOAD_BYTES * 8; // 256
@@ -516,7 +519,25 @@
     };
 
     /**
-     * 🧩 Costruisce la matrice 64x64 ripetitiva che codifica il carico da 32 byte (256 bit).
+     * 🌊 Genera un kernel 1D a campana liscio (coseno rialzato smussato) per evitare spigoli netti
+     * e ridurre gli artefatti su compressione JPEG, WhatsApp e sfocatura ottica.
+     * @param {number} size - Dimensione in pixel della cella.
+     * @returns {Float32Array} Pesatura 1D simmetrica e smussata.
+     */
+    const buildSmoothBell1D = (size) => {
+        const len = Math.max(2, size | 0);
+        const out = new Float32Array(len);
+        for (let i = 0; i < len; i++) {
+            const pos = (i + 0.5) / len;
+            const centered = Math.abs(pos * 2 - 1);
+            const raised = 0.5 * (1 + Math.cos(Math.PI * Math.min(1, centered * 0.92)));
+            out[i] = 0.25 + 0.75 * raised;
+        }
+        return out;
+    };
+
+    /**
+     * 🧩 Costruisce la matrice 64x64 ripetitiva (banda micro a passo 4 px) che codifica il carico da 32 byte (256 bit).
      * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
      * @param {string} sidHex - Identificativo sessione a 6 hex.
      * @param {string} dateTimeStr - Data e ora reale (`dd/mm/yyyy HH:mm:ss`).
@@ -556,8 +577,8 @@
         }
         bits.fill(0);
 
-        // 🌊 Peso a campana morbido all'interno di ciascuna sotto-cella 4x4 (identico nell'estrattore).
-        const bell1D = [0.35, 0.90, 0.90, 0.35];
+        // 🌊 Peso a campana morbido all'interno di ciascuna sotto-cella 4x4.
+        const bell1D = buildSmoothBell1D(PANZER_SUB_SIZE);
         const block64 = new Float32Array(PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE);
         for (let y = 0; y < PANZER_BLOCK_SIZE; y++) {
             const sr = Math.floor(y / PANZER_SUB_SIZE);
@@ -569,12 +590,145 @@
             }
         }
         subGrid.fill(0);
+        bell1D.fill(0);
         return block64;
     };
 
     /**
-     * 💧 Imprime la struttura a blocchi ripetitivi 64x64 mitigando al massimo l'effetto visivo sulle zone
-     * piane/chiare (~255) o scure (~0) e modulando l'intensità in base al dettaglio locale del blocco.
+     * 🧭 Costruisce la matrice macro 128x128 (16x16 celle da 8x8 px) con celle pilota fisse per l'aggancio
+     * geometrico (scala/fase/orientamento/prospettiva) e celle dati codificate con interleaving e doppia ridondanza.
+     * @param {string} devIdHex - Identificativo dispositivo a 8 hex.
+     * @param {string} sidHex - Identificativo sessione a 6 hex.
+     * @param {string} dateTimeStr - Data e ora reale (`dd/mm/yyyy HH:mm:ss`).
+     * @param {string} [hwSummaryStr='OS Desktop na-c'] - Sintesi dispositivo/OS/core.
+     * @param {string} [paIdStr=''] - Codice identificativo ente da codificare.
+     * @returns {Promise<Float32Array>} Buffer 128x128 con valori smussati in [-1, 1].
+     */
+    const buildMacroPilotPattern128 = async (devIdHex, sidHex, dateTimeStr, hwSummaryStr = 'OS Desktop na-c', paIdStr = '') => {
+        const stamp = (typeof dateTimeStr === 'string' && dateTimeStr.trim()) ? dateTimeStr.trim() : formatLocalTimestamp(new Date());
+        const summary = (typeof hwSummaryStr === 'string' && hwSummaryStr.trim()) ? hwSummaryStr.trim() : 'OS Desktop na-c';
+        const paId = typeof paIdStr === 'string' ? paIdStr : resolvePaId();
+        const payload = buildPayload32(devIdHex || '', sidHex || '', stamp, summary, paId);
+
+        const bits = new Float32Array(PANZER_PAYLOAD_BITS);
+        let bIdx = 0;
+        for (let i = 0; i < payload.length; i++) {
+            for (let shift = 7; shift >= 0; shift--) {
+                bits[bIdx++] = ((payload[i] >> shift) & 1) === 1 ? 1.0 : -1.0;
+            }
+        }
+        payload.fill(0);
+
+        const nSub = PANZER_MACRO_BLOCK_SIZE / PANZER_MACRO_SUB_SIZE; // 16x16 = 256 celle da 8x8
+        const totalSub = nSub * nSub;
+        const pilotRng = createDeterministicRng(PANZER_PILOT_SEED);
+        const dataRng = createDeterministicRng(PANZER_SYNC_SEED ^ 0x5A5A5A5A);
+
+        const order = Array.from({ length: totalSub }, (_, k) => k);
+        for (let i = totalSub - 1; i > 0; i--) {
+            const j = Math.floor(dataRng() * (i + 1));
+            const tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+        }
+
+        const subGrid = new Float32Array(totalSub);
+        let dataOrdinal = 0;
+        for (let idx = 0; idx < totalSub; idx++) {
+            const cellIdx = order[idx];
+            if (idx % 4 === 0) {
+                // 📡 Celle pilota per stima fase/scala/orientamento anche su ritagli e foto inclinate
+                subGrid[cellIdx] = pilotRng() >= 0.5 ? 1.0 : -1.0;
+            } else {
+                // 🧬 Dati con interleaving e ripetizione a coppia per resistere a JPEG, WhatsApp e foto
+                const bitSlot = (dataOrdinal >> 1) % PANZER_PAYLOAD_BITS;
+                subGrid[cellIdx] = bits[bitSlot];
+                dataOrdinal++;
+            }
+        }
+        bits.fill(0);
+
+        const bell8 = buildSmoothBell1D(PANZER_MACRO_SUB_SIZE);
+        const block128 = new Float32Array(PANZER_MACRO_BLOCK_SIZE * PANZER_MACRO_BLOCK_SIZE);
+        for (let y = 0; y < PANZER_MACRO_BLOCK_SIZE; y++) {
+            const sr = Math.floor(y / PANZER_MACRO_SUB_SIZE);
+            const fy = bell8[y % PANZER_MACRO_SUB_SIZE];
+            for (let x = 0; x < PANZER_MACRO_BLOCK_SIZE; x++) {
+                const sc = Math.floor(x / PANZER_MACRO_SUB_SIZE);
+                const fx = bell8[x % PANZER_MACRO_SUB_SIZE];
+                block128[y * PANZER_MACRO_BLOCK_SIZE + x] = subGrid[sr * nSub + sc] * fy * fx;
+            }
+        }
+        subGrid.fill(0);
+        bell8.fill(0);
+        return block128;
+    };
+
+    /**
+     * 🎯 Calcola una mappa di mascheramento HVS legata alla struttura locale del file raster
+     * (contrasto locale e luminanza) per ancorare la marcatura ai dettagli non scartabili
+     * mantenendo discrezione visiva a occhio nudo.
+     * @param {Uint8ClampedArray} px - Buffer RGBA dell'immagine.
+     * @param {number} w - Larghezza in pixel.
+     * @param {number} h - Altezza in pixel.
+     * @returns {Float32Array} Peso HVS in [0.18, 1.0] per pixel.
+     */
+    const computeContentMaskHVS = (px, w, h) => {
+        const total = w * h;
+        const lum = new Float32Array(total);
+        for (let i = 0, p = 0; i < total; i++, p += 4) {
+            lum[i] = 0.299 * px[p] + 0.587 * px[p + 1] + 0.114 * px[p + 2];
+        }
+
+        const r = 4;
+        const intImg = new Float64Array((w + 1) * (h + 1));
+        for (let y = 1; y <= h; y++) {
+            let rowSum = 0;
+            const srcRow = (y - 1) * w;
+            const prevIntRow = (y - 1) * (w + 1);
+            const currIntRow = y * (w + 1);
+            for (let x = 1; x <= w; x++) {
+                rowSum += lum[srcRow + x - 1];
+                intImg[currIntRow + x] = prevIntRow[x] + rowSum;
+            }
+        }
+
+        const mask = new Float32Array(total);
+        for (let y = 0; y < h; y++) {
+            const y0 = Math.max(0, y - r);
+            const y1 = Math.min(h - 1, y + r);
+            const rowOff = y * w;
+            for (let x = 0; x < w; x++) {
+                const x0 = Math.max(0, x - r);
+                const x1 = Math.min(w - 1, x + r);
+                const area = Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1));
+                const sum = intImg[(y1 + 1) * (w + 1) + (x1 + 1)]
+                    - intImg[y0 * (w + 1) + (x1 + 1)]
+                    - intImg[(y1 + 1) * (w + 1) + x0]
+                    + intImg[y0 * (w + 1) + x0];
+                const meanLocal = sum / area;
+
+                const idx = rowOff + x;
+                const lVal = lum[idx];
+                const localContrast = Math.abs(lVal - meanLocal);
+
+                let activityWeight = 0.28 + 0.72 * Math.min(1, Math.max(0, (localContrast - 2.5) / 22.0));
+                if (lVal > 246 || lVal < 12) {
+                    activityWeight *= 0.65;
+                }
+                mask[idx] = Math.max(0.18, Math.min(1.0, activityWeight));
+            }
+        }
+
+        lum.fill(0);
+        intImg.fill(0);
+        return mask;
+    };
+
+    /**
+     * 💧 Imprime il watermark forense multi-banda (micro 64x64 a passo 4 px + macro 128x128 con pilota a passo 8 px)
+     * modulato dalla struttura locale dell'immagine (HVS) per restare discreto a occhio nudo e resistente
+     * a JPEG, ricompressioni WhatsApp, ritagli, rotazioni e foto da telefono.
      * @param {HTMLCanvasElement} canvas - Canvas di destinazione su cui imprimere il watermark.
      * @returns {Promise<void>}
      */
@@ -587,89 +741,42 @@
         const sidHex = await deriveSessionHex6(EXPECTED_NONCE);
         const stamp = formatLocalTimestamp(new Date());
         const paId = resolvePaId();
+
         const block64 = await buildRepetitiveBlockPattern64(profile.devId, sidHex, stamp, profile.summary, paId);
+        const block128 = await buildMacroPilotPattern128(profile.devId, sidHex, stamp, profile.summary, paId);
 
         const w = canvas.width;
         const h = canvas.height;
         const imgData = ctx.getImageData(0, 0, w, h);
         const px = imgData.data;
+        const hvsMask = computeContentMaskHVS(px, w, h);
 
         try {
-            for (let by = 0; by < h; by += PANZER_BLOCK_SIZE) {
-                const bh = Math.min(PANZER_BLOCK_SIZE, h - by);
-                for (let bx = 0; bx < w; bx += PANZER_BLOCK_SIZE) {
-                    const bw = Math.min(PANZER_BLOCK_SIZE, w - bx);
+            const microBaseAmp = 255.0 * 0.0135;
+            const macroBaseAmp = 255.0 * 0.0225;
 
-                    // 🔍 Misura luminanza media e stima del dettaglio/gradiente locale nel blocco 64x64.
-                    let lumSum = 0;
-                    let lumSqSum = 0;
-                    let gradSum = 0;
-                    let sampleCount = 0;
-                    let gradCount = 0;
+            for (let y = 0; y < h; y++) {
+                const by = y % PANZER_BLOCK_SIZE;
+                const my = y % PANZER_MACRO_BLOCK_SIZE;
+                const rowOff = y * w;
+                for (let x = 0; x < w; x++) {
+                    const bx = x % PANZER_BLOCK_SIZE;
+                    const mx = x % PANZER_MACRO_BLOCK_SIZE;
+                    const pixIdx = rowOff + x;
+                    const pIdx = pixIdx * 4;
 
-                    for (let dy = 0; dy < bh; dy += 2) {
-                        const rowOffset = (by + dy) * w;
-                        for (let dx = 0; dx < bw; dx += 2) {
-                            const idx = (rowOffset + bx + dx) * 4;
-                            const lum = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
-                            lumSum += lum;
-                            lumSqSum += lum * lum;
-                            sampleCount++;
+                    const wHvs = hvsMask[pixIdx];
+                    const microVal = block64[by * PANZER_BLOCK_SIZE + bx] * microBaseAmp * (0.45 + 0.55 * wHvs);
+                    const macroVal = block128[my * PANZER_MACRO_BLOCK_SIZE + mx] * macroBaseAmp * (0.40 + 0.60 * wHvs);
+                    const delta = microVal + macroVal;
 
-                            if (dx + 2 < bw && dy + 2 < bh) {
-                                const rIdx = (rowOffset + bx + dx + 2) * 4;
-                                const dIdx = ((by + dy + 2) * w + bx + dx) * 4;
-                                const lumR = 0.299 * px[rIdx] + 0.587 * px[rIdx + 1] + 0.114 * px[rIdx + 2];
-                                const lumD = 0.299 * px[dIdx] + 0.587 * px[dIdx + 1] + 0.114 * px[dIdx + 2];
-                                gradSum += Math.abs(lumR - lum) + Math.abs(lumD - lum);
-                                gradCount++;
-                            }
-                        }
-                    }
-
-                    const meanLum = sampleCount > 0 ? (lumSum / sampleCount) : 128;
-                    const variance = sampleCount > 0 ? Math.max(0, (lumSqSum / sampleCount) - (meanLum * meanLum)) : 0;
-                    const stdDev = Math.sqrt(variance);
-                    const meanGrad = gradCount > 0 ? (gradSum / gradCount) : 0;
-
-                    // 🎚️ Mitigazione ancora più dolce sulle aree piatte/uniformi (~1.1%) e moderata sui dettagli (~2.0%)
-                    // così l'immagine appare pulita a occhio nudo pur lasciando una traccia recuperabile.
-                    let pct = 0.0155;
-                    if (meanGrad < 5.5 || stdDev < 7.5) {
-                        pct = 0.011;
-                    } else if (meanGrad >= 14.0) {
-                        pct = 0.020;
-                    }
-
-                    let blockAmp = 255.0 * pct;
-                    let polarityBias = 0;
-
-                    // 🌗 Mitigazione extra sulle estremità 255 (bianco) e 0 (nero) per evitare clipping o segni netti.
-                    if (meanLum >= 244) {
-                        blockAmp *= 0.68;
-                        polarityBias = -0.22;
-                    } else if (meanLum <= 14) {
-                        blockAmp *= 0.68;
-                        polarityBias = 0.22;
-                    }
-
-                    for (let dy = 0; dy < bh; dy++) {
-                        const rowOffset = (by + dy) * w;
-                        for (let dx = 0; dx < bw; dx++) {
-                            const cellVal = block64[dy * PANZER_BLOCK_SIZE + dx];
-                            const modSignal = Math.max(-1, Math.min(1, cellVal + polarityBias));
-                            const delta = modSignal * blockAmp;
-                            const pIdx = (rowOffset + bx + dx) * 4;
-
-                            // 🎨 Applica il delta morbido sui canali RGB mantenendo alpha invariato.
-                            const r = px[pIdx] + delta;
-                            const g = px[pIdx + 1] + delta;
-                            const b = px[pIdx + 2] + delta;
-                            px[pIdx] = r < 0 ? 0 : (r > 255 ? 255 : r);
-                            px[pIdx + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
-                            px[pIdx + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
-                        }
-                    }
+                    // 🎨 Applica il delta morbido sui canali RGB mantenendo alpha invariato.
+                    const r = px[pIdx] + delta;
+                    const g = px[pIdx + 1] + delta;
+                    const b = px[pIdx + 2] + delta;
+                    px[pIdx] = r < 0 ? 0 : (r > 255 ? 255 : r);
+                    px[pIdx + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+                    px[pIdx + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
                 }
             }
 
@@ -678,11 +785,13 @@
             });
         } finally {
             block64.fill(0);
+            block128.fill(0);
+            hvsMask.fill(0);
         }
     };
 
     /**
-     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense a blocchi 64x64 adattivo al dettaglio locale (~1.1%–2.0%)
+     * 🖼️ Decodifica un ArrayBuffer immagine su un canvas off-screen, imprime il watermark forense multi-banda con pilota e mascheramento HVS
      * e restituisce un Blob PNG, azzerando sempre il canvas nel blocco finally.
      * @param {ArrayBuffer} arrayBuffer - Bytes dell'immagine originale.
      * @param {string} mimeType - MIME type dell'immagine.
@@ -1114,7 +1223,7 @@
     });
 
     /**
-     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense a blocchi 64x64 adattivo al dettaglio locale (~1.1%–2.0%) e restituisce i buffer PNG.
+     * 📄 Rasterizza le pagine di un PDF in memoria, imprime il watermark forense multi-banda con pilota e mascheramento HVS e restituisce i buffer PNG.
      * @param {Object} data - Payload del comando `PANZER_RENDER_PDF`.
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
@@ -1168,7 +1277,7 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    // 💧 Applicazione watermark forense a blocchi 64x64 adattivo al dettaglio locale (~1.1%–2.0%) subito dopo il render e prima dell'esportazione in Blob.
+                    // 💧 Applicazione watermark forense multi-banda con pilota e mascheramento HVS subito dopo il render e prima dell'esportazione in Blob.
                     await bakeForensicWatermark(canvas);
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
