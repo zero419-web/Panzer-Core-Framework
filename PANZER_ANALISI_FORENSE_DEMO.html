@@ -755,13 +755,24 @@
       };
 
       /**
-       * 🏷️🔄 Allinea il titolo dell'intestazione principale al titolo corrente del documento.
+       * 🏷️🔄 Allinea il titolo dell'intestazione principale al titolo corrente del documento,
+       * andando a capo in corrispondenza del carattere '|'.
        * @returns {void}
        */
       const syncHeadingFromDocumentTitle = () => {
         if (!pageHeading) return;
         const liveTitle = (document.title || '').replace(/\s+/g, ' ').trim();
-        pageHeading.textContent = liveTitle;
+        const parts = liveTitle.split('|').map((part) => part.trim()).filter(Boolean);
+
+        const nodes = [];
+        parts.forEach((part, index) => {
+          if (index > 0) {
+            nodes.push(document.createElement('br'));
+          }
+          nodes.push(document.createTextNode(part));
+        });
+
+        pageHeading.replaceChildren(...nodes);
       };
 
       syncScanButtonState();
