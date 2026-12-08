@@ -763,6 +763,14 @@
 
 <br>
 
+- 📋🛡️ **Intestazione Documentale & Metadati Istituzionali (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Aggiunta l'intestazione commentata a inizio file con quadro d'insieme dell'ecosistema, nota sperimentale, riferimenti di licenza (**EUPL v1.2** / **Linee Guida AgID Art. 68–69 CAD**), descrizione operativa e sintesi dei 4 moduli principali (acquisizione/parsing multi-profilo, estrazione watermark 64×64 con CRC32, audit Break-Glass `DEV-ID` e bonifica RAM).
+
+<br>
+
+- 📚✨ **Documentazione JSDoc con Emoji sugli Script (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Integrate intestazioni **JSDoc** complete (`@param`, `@returns`, `@async` ed emoji identificative) su tutte le funzioni e routine degli script inline (motore di decodifica High-Pass/fold 64×64, profili di scansione graduale/Robot/foto, gestione cronometro/UI, calcolo `HMAC-SHA256` per il `DEV-ID` Break-Glass e bonifica buffer `Uint8Array.fill(0)`).
+
+<br>
+
 - 🪳 **BUG FIX: Generali...**
 
 - 🔍🧪 **Analisi Forense Offline & Audit Break-Glass PIN (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli, con bonifica RAM e **Audit Forense Break-Glass PIN** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
