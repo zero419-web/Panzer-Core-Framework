@@ -1,8 +1,20 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.57+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.60+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.60+ (<code>🔑📥 Continuità Chiave di Sync su Download Massivo</code>)</strong></summary>
+
+<br>
+
+- 🔑📥 **Riferimento Dedicato di Chiave durante il Sync (`performSync`, `smartDownload` & `encryptBlob`):** <br> All'avvio di `performSync` (`INIT_DB`), se il caveau è verificato e sbloccato, il riferimento alla chiave attiva viene acquisito in una variabile locale dedicata (`syncEncryptionKey`), passata a `smartDownload` (`syncKey`) e `encryptBlob` (`overrideKey`) così che i download massivi in corso possano completarsi anche se il TTL della sessione standard (`SESSION_TTL_MS`) scade durante il ciclo, restando vincolata al segnale di abort del sync e azzerata (`clearSyncKey()`) su uscita anticipata, errore/`catch` e `finally` senza alterare `encryptionKey` globale o `sessionKeyStore` fuori dal sync.
+
+   - ℹ️ **Perché è stata fatta :** evita che un download massivo di documenti si interrompa a metà per scadenza del timer di sessione mentre è già in corso, **senza allungare il TTL globale del caveau** né esporre la chiave fuori dal perimetro del sync.
+
+</details>
 <br>
 
 <details>

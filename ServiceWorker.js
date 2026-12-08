@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.57+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.60+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -1045,22 +1045,32 @@ Object.freeze(normalize);
 /**
  * 📥🚀 Smart Download Differito con Profilazione Dinamica.
  * Gestisce l'allineamento degli asset core e dinamici applicando le barriere di controllo
- * del network profile. Integra la crittografia asincrona nativa prima dello storage finale.
+ * del network profile. Integra la crittografia asincrona nativa prima dello storage finale,
+ * supportando una chiave di sync dedicata per non interrompere i download massivi se la
+ * sessione standard scade durante il ciclo attivo.
  * @param {string} url - Endpoint telematico della risorsa da storicizzare.
  * @param {Cache} cache - Riferimento all'istanza di destinazione (Bunker o Magazzino).
  * @param {boolean} [isCore=false] - Flag di marcatura per file critici di infrastruttura.
  * @param {string} [version=''] - Marcatore di versione telematico per l'audit di tracciabilità.
  * @param {number} [probeSize=0] - Dimensione preventiva ricavata da sonda HEAD.
+ * @param {CryptoKey|null} [syncKey=null] - Chiave AES-GCM dedicata al sync attivo; se valida e non abortita evita il blocco per scadenza TTL di sessione durante il download massivo.
  * @returns {Promise<string|boolean>} Stato finale dell'operazione ("DOWNLOADED", "ALREADY_OK", "variant_new" o false).
  */
-const smartDownload = async (url, cache, isCore = false, version = '', probeSize = 0) => {
+const smartDownload = async (url, cache, isCore = false, version = '', probeSize = 0, syncKey = null) => {
     // ⏱️ Marcatore di rete.
     const startNetworkTime = performance.now();
     const cleanKey = normalize(url);
     let isEncrypted = false;
-    const isVaultReady = await verifyVaultIntegrity();
-    if (!isVaultReady || !encryptionKey) {
-        throw new Error("VAULT_LOCKED_NO_KEY");
+    // 🛑 Verifica se il sync o l'intero worker sono stati abortiti (es. LOCK_VAULT o distruzione cache)
+    const isSyncAborted = () => Boolean(syncAbortController?.signal?.aborted || globalAbortController?.signal?.aborted);
+    // 🔑 La chiave dedicata di sync resta valida solo finché il processo di sync non viene abortito
+    const hasActiveSyncKey = Boolean(syncKey && !isSyncAborted());
+
+    if (!hasActiveSyncKey) {
+        const isVaultReady = await verifyVaultIntegrity();
+        if (!isVaultReady || !encryptionKey) {
+            throw new Error("VAULT_LOCKED_NO_KEY");
+        }
     }
     const existing = await cache.match(cleanKey);
     if (existing) {
@@ -1205,8 +1215,13 @@ const smartDownload = async (url, cache, isCore = false, version = '', probeSize
 						const lastMod = r.headers.get('Last-Modified');
 						if (lastMod) newHeaders.set('X-PWA-LastMod', lastMod);
 
-						if (encryptionKey) {
-							finalBlob = await encryptBlob(finalBlob);
+						// 🔐 Usa la chiave dedicata di sync (se ancora non abortita) oppure la chiave attiva globale
+						const keyToUse = hasActiveSyncKey
+							? (!isSyncAborted() ? syncKey : null)
+							: encryptionKey;
+
+						if (keyToUse) {
+							finalBlob = await encryptBlob(finalBlob, keyToUse);
 							newHeaders.set('X-PWA-Encrypted', 'true');
 						}
 
@@ -2322,7 +2337,7 @@ const validateNonTrivialPin = (pinBytes) => {
             }
             CORE_ASSETS_SET = new Set(activeCoreAssets);
 
-            const performSync = async (event) => {
+                        const performSync = async (event) => {
                 // ⏱️ Marcatore di rete.
                 const startNetworkTime = performance.now();
                 let vaultLockedAbort = false;
@@ -2330,6 +2345,14 @@ const validateNonTrivialPin = (pinBytes) => {
                 let realServerVersion = currentVersion;
                 const clients = await self.clients.matchAll();
                 const broadcast = (msg) => clients.forEach(c => c.postMessage(msg));
+
+                // 🔑 Acquisisce il riferimento alla chiave attiva all'avvio del sync così il download massivo
+                // può completarsi anche se la sessione standard scade durante il ciclo, senza esporla fuori dal sync.
+                const vaultReadyAtStart = await verifyVaultIntegrity();
+                let syncEncryptionKey = (vaultReadyAtStart && encryptionKey) ? encryptionKey : null;
+                const clearSyncKey = () => {
+                    syncEncryptionKey = null;
+                };
 
                 let uniqueList = [];
                 let List_File_Download = null;
@@ -2345,6 +2368,7 @@ const validateNonTrivialPin = (pinBytes) => {
                 try {
                     if ((!await checkRealOnline('sync')) || isCriticalLow) {
                         console.log("📡❌ SW: Rete assente al decollo. Abort !");
+                        clearSyncKey();
                         if (syncAbortController) syncAbortController.abort();
                         isSyncing = false;
                         broadcast({ type: 'SYNC_RETRY' });
@@ -2381,6 +2405,7 @@ const validateNonTrivialPin = (pinBytes) => {
 
                                             if (vServer[0] !== vLocal[0] || vServer[1] !== vLocal[1]) {
                                                 console.info(`💥 SW Radar: Rilevato Major Update (${currentVersion} -> ${serverV}). Tabula Rasa Core File !`);
+                                                clearSyncKey();
                                                 await CoreAssets_Destroy_Caches(serverV);
                                                 return;
                                             }
@@ -2409,7 +2434,8 @@ const validateNonTrivialPin = (pinBytes) => {
                         }
                         coreLimit = getNetworkProfile(self.navigator).limit;
                         const coreChunk = activeCoreAssets.slice(i, i + coreLimit);
-                        const chunkPromises = coreChunk.map(url => smartDownload(url, cache, true, realServerVersion));
+                        // 🔐 Passa la chiave dedicata di sync ai download dei file core
+                        const chunkPromises = coreChunk.map(url => smartDownload(url, cache, true, realServerVersion, 0, syncEncryptionKey));
                         let coreAbortListener;
                         const coreAbortPromise = new Promise((_, reject) => {
                             if (syncAbortController?.signal.aborted) {
@@ -2670,10 +2696,14 @@ const validateNonTrivialPin = (pinBytes) => {
                     List_File_Download = uniqueList.length;
                     let Ccheckonline = await checkRealOnline('sync');
                     for (let i = 0; i < List_File_Download; i += limit) {
-                        if (syncAbortController?.signal.aborted) return;
+                        if (syncAbortController?.signal.aborted) {
+                            clearSyncKey();
+                            return;
+                        }
 
                         if (!Ccheckonline || (limit === CONFIG.networkResilient.profiles['Verylow'].limit)) {
                             console.log("📡❌ SW Stop: Rete persa o Verylow, durante il 🔄 sync.");
+                            clearSyncKey();
                             if (syncAbortController) {
                                 syncAbortController.abort();
                             }
@@ -2698,8 +2728,9 @@ const validateNonTrivialPin = (pinBytes) => {
                         });
                         let results;
                         try {
+                            // 🔐 Passa la chiave dedicata di sync ai download massivi del chunk
                             results = await Promise.race([
-                                Promise.allSettled(group.map(url => smartDownload(url, cache, false, realServerVersion))),
+                                Promise.allSettled(group.map(url => smartDownload(url, cache, false, realServerVersion, 0, syncEncryptionKey))),
                                 abortPromise
                             ]);
                             if (abortListener) syncAbortController?.signal.removeEventListener('abort', abortListener);
@@ -2746,7 +2777,10 @@ const validateNonTrivialPin = (pinBytes) => {
                         }
                     }
 
-                    if (syncAbortController?.signal.aborted) return;
+                    if (syncAbortController?.signal.aborted) {
+                        clearSyncKey();
+                        return;
+                    }
                     const expectedPaths = new Set([...coreNormalized, normalize(CONFIG.ROOT), ...uniqueList]);
                     const allCachedRequests = await cache.keys();
                     for (const request of allCachedRequests) {
@@ -2757,6 +2791,8 @@ const validateNonTrivialPin = (pinBytes) => {
                     }
 
                 } catch (err) {
+                    // 🧹 Bonifica immediata del riferimento di sync in caso di errore o abort
+                    clearSyncKey();
                     // 🪝🛡️⏱️ INNESTO:
                     await injectTimingNoise(startNetworkTime, 50);
                     // Interruzione immediata e atomica delle pipeline di rete pendenti
@@ -2776,6 +2812,8 @@ const validateNonTrivialPin = (pinBytes) => {
                         console.warn("🔄⚠️ SW: Errore Sync", createCleanError("SyncError", "Errore operativo durante il Sync"));
                     }
                 } finally {
+                    // 🧹 Bonifica garantita del riferimento di sync a fine ciclo
+                    clearSyncKey();
                     console.info(`✅ SW: SYNC Completata. Total file Download: ${completed} - Exclud(IsBunker): ${completed_ok}`);
                     isNewInstallation = false;
                     isSyncing = false;
@@ -2812,6 +2850,7 @@ const validateNonTrivialPin = (pinBytes) => {
         console.warn("⚠️ SW: Errore IPC non gestito", createCleanError("IpcError", String(err?.message || err)));
     }));
 });
+// end IPC.
 
 /**
  * 🚦👮‍♂️ Regolatore di Flusso Polimorfo.
@@ -4644,12 +4683,17 @@ Object.freeze(getStoredKey);
 
 /**
  * 🔐 ARCHITETTURA BUNKER: Cifratura asincrona dei flussi di memoria.
- * Cifra un Blob tramite algoritmo simmetrico AES-GCM a 256 bit e ripulisce la RAM tramite .fill(0).
+ * Cifra un Blob tramite algoritmo simmetrico AES-GCM a 256 bit usando una chiave dedicata
+ * opzionale (es. durante un ciclo di sync attivo) oppure la `encryptionKey` attiva in RAM,
+ * ripulendo i buffer temporanei in RAM tramite `.fill(0)`.
  * @param {Blob} blob - Il file binario grezzo da sottoporre a cifratura.
+ * @param {CryptoKey|null} [overrideKey=null] - Chiave AES-GCM opzionale dedicata al flusso corrente (es. sync attivo); se assente usa `encryptionKey`.
  * @returns {Promise<Blob>} Il pacchetto protetto unificato contenente [12B IV + Ciphertext].
  */
-const encryptBlob = async (blob) => {
-    if (!encryptionKey) {
+const encryptBlob = async (blob, overrideKey = null) => {
+    // 🔑 Utilizza la chiave dedicata se fornita, altrimenti ripiega sulla chiave di sessione in RAM
+    const activeKey = overrideKey || encryptionKey;
+    if (!activeKey) {
         throw new Error("CRYPTO_KEY_UNAVAILABLE_IN_RAM");
     }
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -4659,7 +4703,7 @@ const encryptBlob = async (blob) => {
     try {
         ciphertext = await crypto.subtle.encrypt(
             { name: "AES-GCM", iv: iv },
-            encryptionKey,
+            activeKey,
             buffer
         );
         // 🚨 ZERO-TRUST: Sovrascrittura immediata del plaintext in RAM per prevenire Memory Inspection di terze parti.
