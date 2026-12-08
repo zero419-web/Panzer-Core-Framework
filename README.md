@@ -31,7 +31,7 @@
 <br>
 
 > [!NOTE]
-> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/PANZER_ANALISI_FORENSE_DEMO.html)) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
+> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](/PANZER_ANALISI_FORENSE_DEMO.html)) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
 >
 
 > [!TIP]
@@ -67,7 +67,7 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 - 🔨🔐 **Verifica Break-Glass PIN ( `🧮 Calcola e Verifica DEV-ID `):**<br>
   Consente di rilevare i dati della postazione ( `💻 Rileva PC` ) o selezionarli manualmente Se non esequito sul dispositivo che ha creato il tag 🏷️, inserire il PIN Break-Glass ( `16–32 caratteri` ), ⚙️ calcolare il `DEV-ID` corrispondente a PIN e postazione e confrontarlo con il `DEV-ID` letto dall'immagine.
 
-  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/PANZER_ANALISI_FORENSE_DEMO.html)
+  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](/PANZER_ANALISI_FORENSE_DEMO.html)
 
 </details>
 <br>
@@ -576,7 +576,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 > **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**.
 
 > [!NOTE]
-> 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](https://github.com/zero419-web/Panzer-Core-Framework/wiki)**.
+> 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](/wiki)**.
 
 <br>
 
@@ -615,8 +615,8 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - 📜 La legalità del riuso, la trasparenza del codice e la conformità ai framework normativi dell'Unione Europea sono garantiti. Consulta i file : 
 
-   - [`LICENSE`](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/LICENSE)
+   - [`LICENSE`](/LICENSE)
 
-   - [`LICENSE.md`](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/LICENSE.md)
+   - [`LICENSE.md`](/LICENSE.md)
 
 </details>
