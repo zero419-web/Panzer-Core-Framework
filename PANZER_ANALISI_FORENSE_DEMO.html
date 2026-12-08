@@ -1,11 +1,73 @@
+<!--
+================================================================================
+  🔬🧬 PANZER ANALISI FORENSE - DEMO ( PANZER_ANALISI_FORENSE_DEMO.html )
+  ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
+================================================================================
+  📦 ECOSISTEMA:    ⚙️🪖 Panzer-Core-Framework ( v7.9.57+ | SDK v2.3.9.3 | Viewer v1.6.2.3 )
+  👤 AUTORE:        Valentino Aglianò (Perito Industriale Informatico / Istruttore Idoneo ASMEL 2025 )
+  ⚖️ LICENZA:       🇪🇺 EUPL v1.2 — Riuso PA conforme alle Linee Guida AgID (Art. 68-69 CAD)
+  🌐 REPOSITORY:    https://github.com/zero419-web/Panzer-Core-Framework
+  🏛️ TARGET:        Pubblica Amministrazione
+================================================================================
+
+  ℹ️ DESCRIZIONE E SCOPO OPERATIVO:
+  Applicazione web standalone utilizzabile anche in modalità Offline.
+  progettata per l'ispezione forense post-acquisizione e l'audit Break-Glass di immagini,
+  screenshot o foto di schermo acquisite dal Visore Sandbox isolato 🔒👁️.
+
+  🧩 MODULI E FUNZIONALITÀ PRINCIPALI:
+  1. 📥 Acquisizione & Parsing Multi-Profilo (Zero-Dependency Vanilla JS):
+     - Caricamento tramite Drag & Drop, incolla da clipboard (Ctrl+V / Cmd+V) o file picker.
+     - Profili di scansione adattiva: 🐢 Graduale Completo, 🤖 Robot (5 sezioni + mix CRC32),
+       ⚡ Rapido, 🧩 8 Parti + Zoom (griglia 4×2), 📱 Schermata/Visore, 🧠 Adattivo Totale e
+       📸 Foto/Riflessi (compensazione contrasto e inclinazioni).
+
+  2. 🔬 Estrazione & Validazione Watermark Forense 64×64 (Carico 32 Byte + CRC32):
+     - Decodifica del payload binario impresso dal Visore Sandbox e verifica d'integrità
+       matematica tramite checksum ✅ CRC32.
+     - Estrazione campi: 🏛️ ENTE CODE, ⌚ DATA TIME (offset dal 2020-01-01), 💻 DISPOSITIVO,
+       🫆 DEV-ID (4 byte / 8 char hex) e 🆔 SessionID (SID).
+     - Visualizzazione comparativa dell'immagine originale e della mappa Residuo High-Pass.
+
+  3. 🛡 Audit Forense & Verifica Break-Glass (Calcolo e Riscontro DEV-ID):
+     - Rilevamento automatico dei parametri hardware della postazione (💻 Rileva PC) oppure
+       selezione manuale (OS, Core CPU, Profilo RAM, Touch Points, Risoluzione, Color Depth,
+       TimeZone) in caso di audit eseguito su terminale differente.
+     - Ricalcolo unidirezionale del DEV-ID tramite HMAC-SHA256 (PANZER_PA_FORENSIC_WATERMARK_HMAC_V1)
+       a partire dal PIN Break-Glass (16–32 caratteri) senza esporre né invertire il segreto.
+
+  4. 🧹 Bonifica RAM & Hardening Client:
+     - Zeroization esplicita dei buffer binari in memoria (Uint8Array.fill(0)) e pulizia DOM
+       tramite pulsante "🧨 Bonifica e stop" per impedire la persistenza di tracce in RAM.
+================================================================================
+-->
 <!DOCTYPE html>
 <html lang="it">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>
-      🔬🧬 PANZER ANALISI FORENSE - DEMO
-  </title>
+  <meta charset="UTF-8">  
+  <!-- CSP 🛡️ Isolamento -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'unsafe-inline';
+    style-src 'unsafe-inline';
+    img-src 'self' data: blob:;
+    connect-src 'none';
+    font-src 'self' data:;
+    object-src 'none';
+    media-src 'none';
+    frame-src 'none';
+    worker-src 'none';
+    child-src 'none';
+    form-action 'none';
+    base-uri 'none';
+  ">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🔬🧬 PANZER ANALISI FORENSE - DEMO | Audit & Verifica</title>
+  <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
+  <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
+  <meta name="theme-color" content="#1f4e79">
+  <meta name="robots" content="noindex, nofollow">
   <style>
     :root {
       --bg: #080c14;
@@ -531,9 +593,7 @@
       <div class="hdr">
         <h1 id="pageHeading" class="hdr-title"></h1>
       </div>
-
       <input id="fileInput" class="sr-file" type="file" accept="image/*" />
-
       <div id="mediaDropBox" class="media-box" tabindex="0" role="button" aria-label="Carica, trascina o incolla immagine">
         <div class="drop-main">
           <span class="drop-title">📥 Trascina un'immagine qui oppure incolla (Ctrl+V / Cmd+V)</span>
@@ -541,7 +601,6 @@
         </div>
         <div id="fileLabel" class="media-file-name">📁 Nessun file selezionato</div>
       </div>
-
       <div class="controls">
         <div class="field">
           <label for="scanProfile">🎛️ Profilo Scansione</label>
@@ -562,16 +621,13 @@
         <button id="pa-audit-open-btn" class="btn" type="button">🛡️ Verifica Break-Glass</button>
         <button id="clearBtn" class="btn" type="button">🧨 Bonifica e stop</button>
       </div>
-
       <div id="timerBar" class="timer-bar" aria-live="polite">
         <span class="timer-item">🕒 Avvio: <strong id="timerStart">—</strong></span>
         <span class="timer-item">⏱️ Trascorso: <strong id="timerElapsed">00:00</strong></span>
         <span class="timer-item">⏳ Stima residua: <strong id="timerEta">—</strong></span>
       </div>
-
       <div id="statusBox" class="telemetry">🟢 Stato: pronto. Seleziona o incolla un'immagine, poi premi "🔬 Avvia scansione".</div>
     </section>
-
     <section class="panel">
       <div class="table-hdr">
         <strong>🧾 Esito Forense Estratto</strong>
@@ -599,7 +655,6 @@
           </tbody>
         </table>
       </div>
-
       <div class="views">
         <div id="origViewBox" class="view-box is-collapsed">
           <div class="view-hdr">
@@ -622,7 +677,6 @@
       </div>
     </section>
   </main>
-
   <script>
     (() => {
       'use strict';
@@ -662,6 +716,11 @@
       let scanStartMs = null;
       let scanProgressRatio = 0;
 
+      /**
+       * 🛑🧭 Verifica se una scansione associata a un token è stata annullata o arrestata.
+       * @param {number} token Identificatore progressivo della sessione di scansione.
+       * @returns {boolean} True se la scansione non è più valida o attiva.
+       */
       const isScanCancelled = (token) => token !== scanToken || !isRunning;
 
       const pageHeading = document.getElementById('pageHeading');
@@ -686,11 +745,19 @@
       const resCap = document.getElementById('resCap');
       const resCanvas = document.getElementById('resCanvas');
 
+      /**
+       * 🔘⚙️ Sincronizza lo stato abilitato/disabilitato del pulsante di avvio scansione.
+       * @returns {void}
+       */
       const syncScanButtonState = () => {
         if (!runBtn) return;
         runBtn.disabled = Boolean(isRunning || !loadedImage);
       };
 
+      /**
+       * 🏷️🔄 Allinea il titolo dell'intestazione principale al titolo corrente del documento.
+       * @returns {void}
+       */
       const syncHeadingFromDocumentTitle = () => {
         if (!pageHeading) return;
         const liveTitle = (document.title || '').replace(/\s+/g, ' ').trim();
@@ -707,6 +774,11 @@
         titleObserver.observe(titleTagEl, { childList: true, characterData: true, subtree: true });
       }
 
+      /**
+       * 🔒🖼️ Blocca o sblocca i controlli di selezione, drag-and-drop e incolla delle immagini.
+       * @param {boolean} locked Stato di blocco richiesto.
+       * @returns {void}
+       */
       const setImageInputLock = (locked) => {
         isImageLocked = Boolean(locked);
         fileInput.disabled = isImageLocked;
@@ -725,16 +797,42 @@
       let lastResidualRenderMs = 0;
       let lastResidualSignature = '';
 
+      /**
+       * 📝🔬 Aggiorna la didascalia descrittiva del riquadro del Residuo High-Pass.
+       * @param {string} text Testo della didascalia.
+       * @returns {void}
+       */
       const setResidualCaption = (text) => {
         if (resCap) resCap.textContent = text;
       };
 
+      /**
+       * 🔢🧷 Formatta un numero aggiungendo uno zero iniziale se minore di 10.
+       * @param {number} n Valore numerico da formattare.
+       * @returns {string} Stringa a due cifre.
+       */
       const pad2 = (n) => String(n).padStart(2, '0');
+
+      /**
+       * 🔠🧬 Converte un byte numerico in stringa esadecimale maiuscola a due caratteri.
+       * @param {number} n Valore di byte (0–255).
+       * @returns {string} Rappresentazione esadecimale a 2 cifre.
+       */
       const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 
+      /**
+       * 🕒🕰️ Formatta l'orario locale di un oggetto Date nel formato HH:MM:SS.
+       * @param {Date} dateObj Istanza Date da formattare.
+       * @returns {string} Orario formattato.
+       */
       const formatClockTime = (dateObj) =>
         `${pad2(dateObj.getHours())}:${pad2(dateObj.getMinutes())}:${pad2(dateObj.getSeconds())}`;
 
+      /**
+       * ⏱️⏳ Converte una durata in secondi in formato MM:SS o HH:MM:SS.
+       * @param {number} totalSec Durata totale in secondi.
+       * @returns {string} Durata formattata.
+       */
       const formatDuration = (totalSec) => {
         const s = Math.max(0, Math.round(totalSec));
         const hrs = Math.floor(s / 3600);
@@ -744,6 +842,11 @@
         return `${pad2(mins)}:${pad2(secs)}`;
       };
 
+      /**
+       * ⏲️📊 Aggiorna a video tempo trascorso e stima residua della scansione in corso.
+       * @param {boolean} [done=false] Indica se la scansione è terminata.
+       * @returns {void}
+       */
       const updateTimerDisplay = (done = false) => {
         if (!scanStartMs) {
           timerElapsedEl.textContent = '00:00';
@@ -766,6 +869,10 @@
         }
       };
 
+      /**
+       * 🚀⏱️ Avvia il cronometro e il timer periodico di avanzamento per una nuova scansione.
+       * @returns {void}
+       */
       const startScanTimer = () => {
         if (timerIntervalId) {
           clearInterval(timerIntervalId);
@@ -780,6 +887,11 @@
         }, 500);
       };
 
+      /**
+       * ⏹️⏱️ Arresta il timer periodico di scansione e aggiorna l'indicatore finale.
+       * @param {boolean} [done=true] Indica se la scansione si è completata normalmente.
+       * @returns {void}
+       */
       const stopScanTimer = (done = true) => {
         if (timerIntervalId) {
           clearInterval(timerIntervalId);
@@ -789,7 +901,7 @@
       };
 
       /**
-       * Crea un generatore pseudo-casuale deterministico a 32 bit.
+       * 🎲🔐 Crea un generatore pseudo-casuale deterministico a 32 bit (Mulberry32).
        * @param {number} seed Seme iniziale per la sincronizzazione.
        * @returns {() => number} Funzione che restituisce valori in [0, 1).
        */
@@ -804,6 +916,10 @@
         };
       };
 
+      /**
+       * 🔀🧬 Genera la permutazione deterministica dei 256 sotto-blocchi sul watermark 64×64.
+       * @returns {number[]} Array permutato di indici da 0 a 255.
+       */
       const buildIndices256 = () => {
         const indices = Array.from({ length: PANZER_TOTAL_SUB }, (_, k) => k);
         const rng = createDeterministicRng(PANZER_SYNC_SEED);
@@ -818,6 +934,11 @@
 
       const INDICES_256 = buildIndices256();
 
+      /**
+       * ✅🧮 Calcola il checksum CRC32 IEEE 802.3 su una sequenza di byte.
+       * @param {Uint8Array} bytes Buffer di byte in ingresso.
+       * @returns {number} Valore CRC32 non segnato a 32 bit.
+       */
       const crc32Bytes = (bytes) => {
         let crc = 0xFFFFFFFF;
         for (let i = 0; i < bytes.length; i++) {
@@ -827,13 +948,32 @@
         return (crc ^ 0xFFFFFFFF) >>> 0;
       };
 
+      /**
+       * 📥🔢 Legge un intero non segnato a 32 bit in formato Big-Endian da un buffer di byte.
+       * @param {Uint8Array} bytes Buffer sorgente.
+       * @param {number} offset Offset iniziale in byte.
+       * @returns {number} Valore intero a 32 bit non segnato.
+       */
       const readUint32BE = (bytes, offset) =>
         (((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0);
 
+      /**
+       * 📋🧾 Formatta i campi forensi estratti in una riga separata da tabulazioni.
+       * @param {string} ente Codice identificativo dell'ente PA.
+       * @param {string} dt Data e ora formattate.
+       * @param {string} summary Sintesi hardware/OS del dispositivo.
+       * @param {string} devId Identificativo DEV-ID esadecimale a 8 caratteri.
+       * @param {string} sid Identificativo di sessione esadecimale a 6 caratteri.
+       * @returns {string} Riga formattata pronta per la copia.
+       */
       const formatTabRow = (ente, dt, summary, devId, sid) =>
         `🏛️ ${ente}\t⌚ ${dt}\t💻 ${summary}\t🫆👤 DEV-ID:${devId}\t🆔📄 SID:${sid}`;
 
-      // Restituisce i campi decodificati se CRC32 e versione sono validi, altrimenti null.
+      /**
+       * 📦🔍 Decodifica e valida un payload forense binario da 32 byte verificando versione e CRC32.
+       * @param {Uint8Array} p Buffer del payload da 32 byte.
+       * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string}} Oggetto con i campi estratti o null se non valido.
+       */
       const parsePayload32 = (p) => {
         if (!p || p.length !== PAYLOAD_BYTES) return null;
         if ((p[0] & 0x07) !== FORMAT_VERSION) return null;
@@ -872,10 +1012,19 @@
         };
       };
 
+      /**
+       * 📡🖥️ Aggiorna il box di stato e telemetria con contenuto HTML.
+       * @param {string} html Stringa HTML da visualizzare nel box di stato.
+       * @returns {void}
+       */
       const setStatus = (html) => {
         statusBox.innerHTML = html;
       };
 
+      /**
+       * 🧹📋 Ripristina i campi della tabella forense ai valori predefiniti vuoti.
+       * @returns {void}
+       */
       const setEmptyTable = () => {
         cellEnte.textContent = `🏛️ ${DEFAULT_PA_ID}`;
         cellDt.textContent = '⌚ —';
@@ -885,6 +1034,11 @@
         lastFormattedLine = '';
       };
 
+      /**
+       * 🧾✅ Popola la tabella forense con i dati estratti da un payload valido.
+       * @param {{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine?: string}} item Record forense decodificato.
+       * @returns {void}
+       */
       const setFoundTable = (item) => {
         cellEnte.textContent = `🏛️ ${item.ente}`;
         cellDt.textContent = `⌚ ${item.dt}`;
@@ -894,6 +1048,12 @@
         lastFormattedLine = item.rawLine || formatTabRow(item.ente, item.dt, item.summary, item.devId, item.sid);
       };
 
+      /**
+       * 📋🔐 Copia un testo negli appunti usando Clipboard API con fallback textarea e execCommand.
+       * @async
+       * @param {string} text Testo da copiare negli appunti.
+       * @returns {Promise<boolean>} True se l'operazione di copia è riuscita.
+       */
       const copyTextWithFallback = async (text) => {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
           try {
@@ -929,6 +1089,15 @@
         return ok;
       };
 
+      /**
+       * ↔️🌫️ Applica un filtro box blur 1D orizzontale su un buffer float con clamping ai bordi.
+       * @param {Float32Array} src Buffer sorgente.
+       * @param {Float32Array} dst Buffer di destinazione.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {number} radius Raggio di sfocatura in pixel.
+       * @returns {void}
+       */
       const boxBlur1D = (src, dst, w, h, radius) => {
         const win = radius * 2 + 1;
         for (let y = 0; y < h; y++) {
@@ -947,6 +1116,14 @@
         }
       };
 
+      /**
+       * 🌫️🧮 Esegue una sfocatura bidimensionale separabile tramite due passate 1D trasposte.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number} radius Raggio del filtro box blur.
+       * @returns {Float32Array} Buffer sfocato e ripulito dai temporanei.
+       */
       const boxBlur2D = (gray, w, h, radius) => {
         const r = Math.max(1, Math.min(radius, Math.floor(Math.min(w, h) / 2)));
         const tmpH = new Float32Array(w * h);
@@ -975,6 +1152,13 @@
         return out;
       };
 
+      /**
+       * 🎨⬜ Converte un buffer RGBA in scala di grigi tramite pesi luminanza BT.601.
+       * @param {Uint8ClampedArray|Uint8Array} rgba Buffer pixel RGBA.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @returns {Float32Array} Buffer in scala di grigi.
+       */
       const toGrayscale = (rgba, w, h) => {
         const g = new Float32Array(w * h);
         for (let i = 0, p = 0; i < w * h; i++, p += 4) {
@@ -983,6 +1167,14 @@
         return g;
       };
 
+      /**
+       * 🌈🧪 Estrae un singolo canale cromatico (R, G o B) da un buffer RGBA in un Float32Array.
+       * @param {Uint8ClampedArray|Uint8Array} rgba Buffer pixel RGBA.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {string} channelKey Chiave del canale ('R', 'G' o 'B').
+       * @returns {?Float32Array} Buffer del canale estratto o null se i dati non sono validi.
+       */
       const extractColorChannelBuffer = (rgba, w, h, channelKey) => {
         if (!rgba || rgba.length < w * h * 4) return null;
         const chOffset = channelKey === 'R' ? 0 : (channelKey === 'G' ? 1 : 2);
@@ -993,6 +1185,15 @@
         return out;
       };
 
+      /**
+       * 📐🔍 Ridimensiona un buffer float tramite interpolazione bilineare.
+       * @param {Float32Array} src Buffer sorgente.
+       * @param {number} sw Larghezza sorgente.
+       * @param {number} sh Altezza sorgente.
+       * @param {number} dw Larghezza destinazione.
+       * @param {number} dh Altezza destinazione.
+       * @returns {Float32Array} Buffer ridimensionato.
+       */
       const resizeBilinear = (src, sw, sh, dw, dh) => {
         const dst = new Float32Array(dw * dh);
         const xr = sw / dw;
@@ -1020,7 +1221,7 @@
       };
 
       /**
-       * Ruota un buffer scala di grigi attorno al centro con interpolazione bilineare (utile per foto inclinate).
+       * 🔄📐 Ruota un buffer scala di grigi attorno al centro con interpolazione bilineare (utile per foto inclinate).
        * @param {Float32Array} src Buffer sorgente.
        * @param {number} w Larghezza.
        * @param {number} h Altezza.
@@ -1064,7 +1265,7 @@
       };
 
       /**
-       * Amplifica moderatamente il dettaglio locale rispetto alla media locale per attenuare sfocatura/riflessi da foto.
+       * 💡🔬 Amplifica moderatamente il dettaglio locale rispetto alla media locale per attenuare sfocatura/riflessi da foto.
        * @param {Float32Array} gray Buffer scala di grigi.
        * @param {number} w Larghezza.
        * @param {number} h Altezza.
@@ -1085,6 +1286,14 @@
         return out;
       };
 
+      /**
+       * 🎨🔬 Renderizza la mappa del residuo High-Pass sul canvas di anteprima e aggiorna la didascalia.
+       * @param {Float32Array} hp Buffer del residuo High-Pass.
+       * @param {number} w Larghezza del residuo.
+       * @param {number} h Altezza del residuo.
+       * @param {?{label?: string, region?: string, scale?: number, caption?: string, force?: boolean}} [meta=null] Metadati di rendering e throttling.
+       * @returns {void}
+       */
       const renderResidual = (hp, w, h, meta = null) => {
         const now = performance.now();
         const sig = meta
@@ -1132,6 +1341,14 @@
         }
       };
 
+      /**
+       * 🧬📐 Ripiega il residuo High-Pass su blocchi 64×64 con multiple soglie di clipping e media adattiva.
+       * @param {Float32Array} hp Buffer del residuo High-Pass.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number} margin Margine da escludere ai bordi se le dimensioni lo consentono.
+       * @returns {Float32Array[]} Array di 6 matrici ripiegate 64×64 (clippate e mantenute).
+       */
       const foldResidual = (hp, w, h, margin) => {
         const m = (h - 2 * margin >= PANZER_BLOCK_SIZE && w - 2 * margin >= PANZER_BLOCK_SIZE) ? margin : 0;
         const T = [HP_CLIP, HP_CLIP / 2, HP_CLIP * 2];
@@ -1178,6 +1395,12 @@
       };
 
       const BELL_DEN = (() => { let a = 0; for (const v of BELL_1D) a += v * v; return a * a; })();
+
+      /**
+       * 🔔🧮 Costruisce la mappa di correlazione 64×64 filtrando il blocco ripiegato con il kernel a campana 4×4.
+       * @param {Float32Array} F Matrice ripiegata 64×64.
+       * @returns {Float32Array} Mappa di correlazione normalizzata 64×64.
+       */
       const buildCorrelationMap = (F) => {
         const N = PANZER_BLOCK_SIZE;
         const G = new Float32Array(N * N);
@@ -1200,6 +1423,11 @@
         return H;
       };
 
+      /**
+       * 🕵️🔬 Esplora tutte le fasi (ox, oy) su un blocco ripiegato 64×64 per estrarre e validare il payload a 256 bit.
+       * @param {Float32Array} F Matrice ripiegata 64×64.
+       * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string, confidence: number, phase: number[]}} Miglior match valido trovato o null.
+       */
       const searchFolded = (F) => {
         const N = PANZER_BLOCK_SIZE;
         const H = buildCorrelationMap(F);
@@ -1247,8 +1475,24 @@
       const MAX_PLANE_PIXELS = 9e6;
       const SWEEP_CAP = 320;
       const FINE_CAP = 640;
+      /**
+       * ⏳💤 Cedola brevemente il controllo all'event loop tramite macrotask per mantenere reattiva la UI.
+       * @async
+       * @returns {Promise<void>}
+       */
       const tick = () => new Promise((r) => setTimeout(r, 0));
 
+      /**
+       * 🏗️🔬 Calcola il residuo High-Pass alla scala richiesta e restituisce i blocchi ripiegati 64×64.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number} sc Fattore di scala applicato.
+       * @param {number} radius Raggio del filtro box blur per l'estrazione High-Pass.
+       * @param {?{rendered?: boolean, stepLabel?: string, region?: string}} previewState Stato di anteprima grafica del residuo.
+       * @param {?number} cap Limite dimensionale per ritaglio centrale opzionale.
+       * @returns {?Float32Array[]} Matrici ripiegate oppure null se il piano supera il limite di pixel.
+       */
       const buildFolds = (gray, w, h, sc, radius, previewState, cap) => {
         let src = gray, sw0 = w, sh0 = h, cropped = false;
         if (cap) {
@@ -1292,6 +1536,11 @@
         return out;
       };
 
+      /**
+       * ⚡📈 Calcola l'energia media quadratica del secondo blocco ripiegato per stimare il segnale.
+       * @param {Float32Array[]} folds Array delle matrici ripiegate.
+       * @returns {number} Energia media del blocco di riferimento.
+       */
       const foldEnergy = (folds) => {
         let e = 0;
         const F = folds[1];
@@ -1303,6 +1552,14 @@
         [0, 0, 1, 1], [0.1, 0.1, 0.9, 0.9], [0, 0, 1, 0.45], [0, 0.275, 1, 0.725], [0, 0.55, 1, 1],
         [0, 0.15, 1, 0.6], [0, 0.4, 1, 0.85], [0, 0.1, 1, 0.9], [0, 0.2, 1, 0.8], [0.15, 0, 0.85, 1]
       ];
+      /**
+       * ✂️📐 Ritaglia una sotto-finestra normalizzata da un buffer in scala di grigi.
+       * @param {Float32Array} gray Buffer sorgente.
+       * @param {number} w Larghezza del buffer sorgente.
+       * @param {number} h Altezza del buffer sorgente.
+       * @param {number[]} win Finestra normalizzata [x0, y0, x1, y1].
+       * @returns {{g: Float32Array, w: number, h: number, owned: boolean}} Buffer ritagliato e flag di proprietà per la bonifica.
+       */
       const cropGray = (gray, w, h, win) => {
         const x0 = Math.floor(win[0] * w), x1 = Math.max(x0 + 1, Math.floor(win[2] * w));
         const y0 = Math.floor(win[1] * h), y1 = Math.max(y0 + 1, Math.floor(win[3] * h));
@@ -1313,6 +1570,11 @@
         return { g: out, w: cw, h: ch, owned: true };
       };
 
+      /**
+       * 🧹🧨 Azzera in memoria tutti i TypedArray contenuti in un insieme di fold.
+       * @param {?Float32Array[]} folds Array di buffer ripiegati da bonificare.
+       * @returns {void}
+       */
       const zeroFolds = (folds) => {
         if (!Array.isArray(folds)) return;
         for (const F of folds) {
@@ -1320,6 +1582,11 @@
         }
       };
 
+      /**
+       * 🔍✅ Esegue la ricerca del payload su tutte le matrici ripiegate restituendo il candidato più affidabile.
+       * @param {Float32Array[]} folds Matrici ripiegate da ispezionare.
+       * @returns {?Object} Miglior risultato valido trovato oppure null.
+       */
       const verifyFolds = (folds) => {
         let best = null;
         for (const F of folds) {
@@ -1364,6 +1631,14 @@
         { name: 'doc-centro', win: [0.14, 0.22, 0.86, 0.82] }
       ];
 
+      /**
+       * 📊🌊 Valuta l'attività di dettaglio e gradiente di una finestra normalizzata per prioritizzare le aree più informative.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number[]} win Finestra normalizzata [x0, y0, x1, y1].
+       * @returns {number} Punteggio di attività della finestra.
+       */
       const scoreWindowActivity = (gray, w, h, win) => {
         const x0 = Math.max(0, Math.floor(win[0] * w));
         const x1 = Math.min(w, Math.max(x0 + 1, Math.floor(win[2] * w)));
@@ -1392,6 +1667,14 @@
         return (std * 1.1 + meanGrad * 1.4) * extremePenalty;
       };
 
+      /**
+       * 🗂️⚡ Ordina un elenco di regioni in base all'attività locale decrescente preservando l'ordine originale a parità di punteggio.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {Array<{name: string, win: number[]|string}>} regions Elenco delle regioni candidate.
+       * @returns {Array<{name: string, win: number[]|string}>} Regioni ordinate per priorità.
+       */
       const orderRegionsByActivity = (gray, w, h, regions) => {
         const scored = regions.map((reg, idx) => {
           const resolvedWin = resolveRegionWindow(gray, w, h, reg);
@@ -1402,6 +1685,13 @@
         return scored.map((s) => s.reg);
       };
 
+      /**
+       * 🖼️✂️ Rileva automaticamente una finestra interna escludendo bordi uniformi o cornici esterne.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @returns {number[]} Coordinate normalizzate [x0, y0, x1, y1] del ritaglio rilevato.
+       */
       const detectAutoCropWindow = (gray, w, h) => {
         if (w < 192 || h < 192) return [0, 0, 1, 1];
         const rowActivity = (y) => {
@@ -1441,11 +1731,27 @@
         return [x0 / w, y0 / h, x1 / w, y1 / h];
       };
 
+      /**
+       * 🧭📐 Risolve la finestra normalizzata di una regione, calcolando l'auto-crop se richiesto.
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {{name: string, win: number[]|string}} reg Descrittore della regione.
+       * @returns {number[]} Finestra normalizzata [x0, y0, x1, y1].
+       */
       const resolveRegionWindow = (baseGray, w, h, reg) => {
         if (reg && reg.win === 'auto-crop') return detectAutoCropWindow(baseGray, w, h);
         return reg.win;
       };
 
+      /**
+       * ⚙️🎛️ Costruisce la configurazione di regioni, scale, sweep e passate per il profilo di scansione indicato.
+       * @param {string} stageName Nome del profilo/stadio ('fast', 'parts8_zoom', 'screenshot', 'phone_camera', 'adaptive_total').
+       * @param {?Float32Array} [gray=null] Buffer in scala di grigi opzionale per ordinare le regioni.
+       * @param {number} [w=0] Larghezza dell'immagine.
+       * @param {number} [h=0] Altezza dell'immagine.
+       * @returns {{regions: Array, directScales: number[], sweep: ?Object, passes: Array<{rad: number, clip: number, flat: number}>}} Configurazione operativa dello stadio.
+       */
       const getStageConfig = (stageName, gray = null, w = 0, h = 0) => {
         const centerAndFourParts = [
           REGIONS[5],
@@ -1537,6 +1843,22 @@
       const MIN_REGION_WIDTH = 96;
       const MIN_REGION_HEIGHT = 128;
 
+      /**
+       * 🔭🔬 Cerca il watermark all'interno di una regione tramite scale dirette, sweep energetico e raffinamento fine.
+       * @async
+       * @param {Float32Array} gray Buffer in scala di grigi della regione.
+       * @param {number} w Larghezza della regione.
+       * @param {number} h Altezza della regione.
+       * @param {Object} cfg Configurazione di scale, sweep e passate.
+       * @param {number} rad Raggio High-Pass da utilizzare.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {Function} say Callback per l'aggiornamento testuale del progresso.
+       * @param {string} label Etichetta descrittiva della regione/passata.
+       * @param {boolean} multiWindow Abilita la verifica su finestre multiple per i picchi di energia.
+       * @param {?Function} onStep Callback di avanzamento frazionario [0..1] sullo step corrente.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense arricchito con la scala trovata oppure null.
+       */
       const searchRegion = async (gray, w, h, cfg, rad, previewState, say, label, multiWindow, onStep, token = scanToken) => {
         if (isScanCancelled(token)) return null;
         if (w < MIN_REGION_WIDTH || h < MIN_REGION_HEIGHT) return null;
@@ -1656,6 +1978,19 @@
         return null;
       };
 
+      /**
+       * 🧩🔬 Esegue l'estrazione multi-passata e multi-regione su un buffer in scala di grigi.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi di base.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {Object} cfg Configurazione di passate, regioni e scale.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {?Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number[]} [stageRange=[0, 1]] Intervallo di progresso globale [inizio, fine] assegnato allo stadio.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense con regione e numero di passata oppure null.
+       */
       const extractFromGray = async (baseGray, w, h, cfg, previewState, onProgress, stageRange = [0, 1], token = scanToken) => {
         const say = onProgress || (() => {});
         const prevClip = HP_CLIP, prevFlat = FLAT_EPS;
@@ -1717,6 +2052,18 @@
         }
       };
 
+      /**
+       * 📸🔄 Esegue lo stadio dedicato a foto da smartphone, riflessi e inclinazioni angolari.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number[]} stageRange Intervallo di progresso globale [inizio, fine].
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense trovato oppure null.
+       */
       const runPhonePhotoStage = async (baseGray, w, h, previewState, onProgress, stageRange, token = scanToken) => {
         if (isScanCancelled(token)) return null;
         const [rStart, rEnd] = stageRange;
@@ -1781,6 +2128,19 @@
         return null;
       };
 
+      /**
+       * 🤖🔬 Esegue il profilo Robot su 5 sezioni ordinate, mix contrasto/canali RGB e micro-inclinazioni.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {?Uint8ClampedArray|Uint8Array} rgbaBuffer Buffer pixel RGBA originale.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {?Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number[]} [stageRange=[0.02, 0.99]] Intervallo di progresso globale [inizio, fine].
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense trovato oppure null.
+       */
       const runRobotProfileScan = async (
         baseGray,
         rgbaBuffer,
@@ -1794,6 +2154,11 @@
         if (isScanCancelled(token)) return null;
         const say = onProgress || (() => {});
         const [rStart, rEnd] = stageRange;
+        /**
+         * 📊🎛️ Aggiorna il progresso complessivo all'interno dell'intervallo assegnato allo stadio Robot.
+         * @param {number} frac Frazione interna [0..1] dello stadio.
+         * @returns {void}
+         */
         const setBandProgress = (frac) => {
           scanProgressRatio = rStart + (rEnd - rStart) * Math.max(0, Math.min(1, frac));
           updateTimerDisplay(false);
@@ -1974,6 +2339,18 @@
         return null;
       };
 
+      /**
+       * 🐢🪜 Esegue la strategia graduale a 6 livelli crescenti (rapido, robot, 8 parti+zoom, schermata, adattivo, foto).
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {?Uint8ClampedArray|Uint8Array} rgbaBuffer Buffer pixel RGBA originale.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense con indicazione dello stadio vincente oppure null.
+       */
       const runGradualAllProfiles = async (baseGray, rgbaBuffer, w, h, previewState, onProgress, token = scanToken) => {
         if (isScanCancelled(token)) return null;
         const fastHit = await extractFromGray(
@@ -2038,6 +2415,11 @@
         return null;
       };
 
+      /**
+       * 🔬🚀 Orchestra l'intero ciclo di estrazione forense sull'immagine caricata e bonifica i buffer temporanei.
+       * @async
+       * @returns {Promise<void>}
+       */
       const runExtraction = async () => {
         if (isRunning) return;
         if (!loadedImage) {
@@ -2134,6 +2516,11 @@
         }
       };
 
+      /**
+       * 🖼️✅ Verifica che il blob/file fornito sia un formato immagine supportato ed esclude SVG.
+       * @param {?Blob} blob Oggetto Blob o File da controllare.
+       * @returns {boolean} True se il file è un'immagine supportata.
+       */
       const isSupportedImageBlob = (blob) => {
         if (!blob) return false;
         const mime = typeof blob.type === 'string' ? blob.type.trim().toLowerCase() : '';
@@ -2144,6 +2531,11 @@
         return !mime;
       };
 
+      /**
+       * 📥🖼️ Carica e decodifica un Blob o File immagine tramite ObjectURL con fallback FileReader DataURL.
+       * @param {Blob} blob Immagine caricata, trascinata o incollata.
+       * @returns {void}
+       */
       const loadImageBlob = (blob) => {
         if (isRunning) {
           setStatus('<span class="warn">⚠️ Stato:</span> scansione in corso. Premi "🧨 Bonifica e stop" per fermarla e caricare un\'altra immagine.');
@@ -2162,6 +2554,12 @@
           loadedObjectUrl = null;
         }
 
+        /**
+         * 🔗🖼️ Istanzia un elemento Image da una sorgente URL o DataURL gestendo fallback di decodifica.
+         * @param {string} srcStr URL oggetto o stringa DataURL.
+         * @param {boolean} isObjectUrl Indica se srcStr è un Object URL da revocare.
+         * @returns {void}
+         */
         const decodeFromSrc = (srcStr, isObjectUrl) => {
           loadedObjectUrl = isObjectUrl ? srcStr : null;
           const img = new Image();
@@ -2239,7 +2637,8 @@
       };
 
       /**
-       * Interrompe eventuali scansioni attive e bonifica URL oggetto, riferimenti immagine, canvas e buffer in RAM.
+       * 🧨🧹 Interrompe eventuali scansioni attive e bonifica URL oggetto, riferimenti immagine, canvas e buffer in RAM.
+       * @returns {void}
        */
       const wipeRam = () => {
         const hadActiveScan = isRunning;
@@ -2389,6 +2788,11 @@
 </section>
   <script>
 window.addEventListener('DOMContentLoaded', () => {
+    /**
+     * 🔎🧩 Scorciatoia per recuperare un elemento DOM tramite ID.
+     * @param {string} id Identificatore univoco dell'elemento HTML.
+     * @returns {?HTMLElement} Elemento trovato oppure null.
+     */
     const $ = (id) => document.getElementById(id);
     const pinInp = $('pa-audit-pin');
     const eyeBtn = $('pa-audit-eye-btn');
@@ -2398,10 +2802,19 @@ window.addEventListener('DOMContentLoaded', () => {
     const resultBox = $('pa-audit-result-box');
     if (!pinInp || !verifyBtn || !resultBox) return;
 
+    /**
+     * 🔠🧬 Converte un buffer di byte in stringa esadecimale maiuscola continua.
+     * @param {ArrayBuffer|Uint8Array|Uint8ClampedArray} buf Buffer binario da convertire.
+     * @returns {string} Stringa esadecimale maiuscola.
+     */
     const toHex = (buf) => Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 
     const STANDARD_OS_LIST = ['WINDOWS', 'ANDROID', 'ChromeOS', 'IOS', 'MAC', 'LINUX'];
 
+    /**
+     * 💻🔍 Rileva e normalizza il sistema operativo della postazione corrente rispetto allo standard Panzer.
+     * @returns {string} Etichetta normalizzata del sistema operativo oppure 'na'.
+     */
     const normalizeStandardOs = () => {
         const plat = (typeof navigator !== 'undefined' && navigator.platform) ? String(navigator.platform) : '';
         const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
@@ -2416,6 +2829,11 @@ window.addEventListener('DOMContentLoaded', () => {
         return 'na';
     };
 
+    /**
+     * 💾📊 Classifica un valore numerico o testuale di RAM nel profilo standard ('Bassa', 'Media', 'Alta', 'na').
+     * @param {*} rawVal Valore grezzo della RAM (GB o etichetta di profilo).
+     * @returns {string} Profilo RAM normalizzato.
+     */
     const normalizeRamProfile = (rawVal) => {
         if (rawVal === undefined || rawVal === null) return 'na';
         const s = String(rawVal).trim();
@@ -2430,11 +2848,20 @@ window.addEventListener('DOMContentLoaded', () => {
         return 'na';
     };
 
+    /**
+     * 🖥️🔍 Legge la stringa grezza di navigator.platform oppure restituisce 'na'.
+     * @returns {string} Piattaforma rilevata o 'na'.
+     */
     const detectRawPlatform = () => {
         const plat = (navigator.platform || '').trim();
         return plat || 'na';
     };
 
+    /**
+     * 💾🔢 Normalizza un valore grezzo di memoria RAM in stringa numerica o testuale valida.
+     * @param {*} rawVal Valore grezzo della memoria.
+     * @returns {string} Valore normalizzato oppure 'na'.
+     */
     const normalizeRawRam = (rawVal) => {
         if (rawVal === undefined || rawVal === null) return 'na';
         const s = String(rawVal).trim();
@@ -2444,6 +2871,10 @@ window.addEventListener('DOMContentLoaded', () => {
         return s;
     };
 
+    /**
+     * 🧨🧹 Sovrascrive, azzera e reimposta il campo di input del PIN Break-Glass e lo stato visibilità.
+     * @returns {void}
+     */
     const wipePin = () => {
         const len = pinInp.value.length || 32;
         pinInp.value = '0'.repeat(len);
@@ -2454,6 +2885,10 @@ window.addEventListener('DOMContentLoaded', () => {
         updateVerifyBtnState();
     };
 
+    /**
+     * 🫆🔍 Recupera l'eventuale DEV-ID esadecimale a 8 caratteri attualmente estratto nella UI.
+     * @returns {string} DEV-ID estratto in maiuscolo oppure stringa vuota.
+     */
     const getExtractedDevId = () => {
         const cellDev = $('cellDev');
         const cellText = cellDev ? (cellDev.textContent || '') : '';
@@ -2468,6 +2903,10 @@ window.addEventListener('DOMContentLoaded', () => {
     let hasComputedDevId = false;
     let warnedOnNewPin = false;
 
+    /**
+     * 🔘🔐 Aggiorna l'abilitazione del pulsante di calcolo e verifica in base alla presenza di PIN e DEV-ID calcolato.
+     * @returns {void}
+     */
     const updateVerifyBtnState = () => {
         const hasPin = Boolean(pinInp.value && pinInp.value.length > 0);
         if (!hasComputedDevId) {
@@ -2477,6 +2916,10 @@ window.addEventListener('DOMContentLoaded', () => {
         verifyBtn.disabled = !hasPin;
     };
 
+    /**
+     * ⚠️🔐 Mostra un avviso prima di sostituire un DEV-ID Break-Glass già calcolato in memoria.
+     * @returns {void}
+     */
     const showNewPinWarningAlert = () => {
         const msg = '⚠️🔐 Attenzione: hai già un DEV-ID calcolato in memoria! Se inserisci un nuovo PIN valido e avvii il calcolo, il DEV-ID calcolato attualmente mostrato andrà perso e verrà sostituito (se il PIN non è valido non succede nulla).';
         if (typeof alert === 'function') {
@@ -2486,6 +2929,11 @@ window.addEventListener('DOMContentLoaded', () => {
         resultBox.style.borderColor = '#f59e0b';
     };
 
+    /**
+     * 🔄✅ Confronta il DEV-ID calcolato tramite Break-Glass con l'eventuale DEV-ID estratto dall'immagine.
+     * @param {string} [computedOverride=''] Valore DEV-ID calcolato da sincronizzare in priorità.
+     * @returns {void}
+     */
     const syncAuditWithExtracted = (computedOverride = '') => {
         const computed = (computedOverride || resultBox.dataset.expectedDevId || '').toUpperCase();
         if (!computed) return;
@@ -2549,6 +2997,12 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /**
+     * 🎛️📥 Imposta il valore di una select di audit, aggiungendo dinamicamente l'opzione se non presente.
+     * @param {string} id ID dell'elemento select.
+     * @param {*} val Valore da impostare.
+     * @returns {void}
+     */
     const setSelect = (id, val) => {
         const el = $(id);
         if (!el) return;
@@ -2578,6 +3032,12 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /**
+     * 🔑🛡️ Calcola il DEV-ID atteso a 8 caratteri hex tramite HMAC-SHA256 e SHA-256 azzerando i buffer in finally.
+     * @async
+     * @param {string} pinStr PIN Break-Glass (16–32 caratteri).
+     * @returns {Promise<string>} DEV-ID calcolato in esadecimale maiuscolo a 8 caratteri.
+     */
     const computeExpectedDevId = async (pinStr) => {
         const enc = new TextEncoder();
         const pinBytes = enc.encode(pinStr);
@@ -2632,6 +3092,10 @@ window.addEventListener('DOMContentLoaded', () => {
     const tableWrap = $('tableWrap');
     const expandBtn = $('tableExpandBtn');
     let isTableExpanded = false;
+    /**
+     * 📐↕️ Applica lo stato di espansione verticale al contenitore della tabella forense.
+     * @returns {void}
+     */
     const applyTableExpand = () => {
         if (!tableWrap) return;
         tableWrap.classList.toggle('is-expanded', isTableExpanded);
@@ -2650,11 +3114,22 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /**
+     * 🖼️🎛️ Collega il toggle di espansione/compressione a un riquadro di anteprima (Origine o Residuo).
+     * @param {string} boxId ID del contenitore del riquadro.
+     * @param {string} btnId ID del pulsante toggle.
+     * @param {string} titleName Etichetta leggibile del riquadro per gli attributi ARIA.
+     * @returns {void}
+     */
     const bindViewToggle = (boxId, btnId, titleName) => {
         const box = $(boxId);
         const btn = $(btnId);
         if (!box || !btn) return;
         let expanded = !box.classList.contains('is-collapsed');
+        /**
+         * 🔄🖼️ Aggiorna classi CSS, icona e attributi ARIA del riquadro di anteprima.
+         * @returns {void}
+         */
         const applyState = () => {
             box.classList.toggle('is-collapsed', !expanded);
             btn.textContent = expanded ? '🔺' : '🔻';
@@ -2675,13 +3150,25 @@ window.addEventListener('DOMContentLoaded', () => {
     const openBtn = $('pa-audit-open-btn');
     const closeBtn = $('pa-audit-close-btn');
     const backdrop = $('pa-audit-modal-backdrop');
+    /**
+     * 🪟🔍 Verifica se la modale Break-Glass è attualmente aperta.
+     * @returns {boolean} True se la modale è visibile.
+     */
     const isModalOpen = () => Boolean(backdrop && backdrop.classList.contains('is-open'));
+    /**
+     * 🪟🔓 Apre la modale di audit Break-Glass bloccando lo scrolling di sfondo e focalizzando il PIN.
+     * @returns {void}
+     */
     const openModal = () => {
         if (!backdrop) return;
         backdrop.classList.add('is-open');
         document.body.classList.add('pa-modal-open');
         if (pinInp) pinInp.focus();
     };
+    /**
+     * 🪟🔒 Chiude la modale di audit Break-Glass ripristinando lo scrolling e il focus sul pulsante di apertura.
+     * @returns {void}
+     */
     const closeModal = () => {
         if (!backdrop) return;
         backdrop.classList.remove('is-open');
