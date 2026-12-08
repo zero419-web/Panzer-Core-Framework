@@ -60,14 +60,23 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 
 <br>
 
-**ℹ️ In parole semplici :** È una pagina web ( `utilizzabile anche offline` ) che legge da un'immagine o da una foto di schermo la marcatura forense impressa dal Visore PANZER 🔒👁️, controlla che i dati siano integri (**tramite CRC32**) e permette di verificare se il codice dispositivo (`DEV-ID`) corrisponde a un PIN Break-Glass e a una specifica postazione.
+**ℹ️ In parole semplici:** È una pagina web (`utilizzabile anche offline`) che legge da un'immagine o da una foto di schermo la marcatura forense impressa dal Visore PANZER 🔒👁️, controlla che i dati siano integri (**tramite CRC32**) e permette di verificare se il codice dispositivo (`DEV-ID`) corrisponde a un PIN Break-Glass e a una specifica postazione.
 
 - 🔍🧪 **Lettura e verifica marcatura forense (`PANZER_ANALISI_FORENSE_DEMO.html`):**<br>
-  Analizza un'immagine caricata, trascinata o incollata ( `anche senza connessione` ) provando diversi profili di scansione ( *dal controllo rapido a quello graduale completo, parti, zoom, scala, contrasto e piccole inclinazioni* ) per estrarre i dati impressi a blocchi `64×64` e validarli tramite **✅ CRC32**: **🏛️ ENTE**, **⌚ DATA TIME**, **💻 DISPOSITIVO**, **🫆 DEV-ID** e **🆔 SID**, con azzeramento dei buffer in memoria tramite **Bonifica RAM 🧹**.
-- 🔨🔐 **Verifica Break-Glass PIN ( `🧮 Calcola e Verifica DEV-ID `):**<br>
-  Consente di rilevare i dati della postazione ( `💻 Rileva PC` ) o selezionarli manualmente Se non esequito sul dispositivo che ha creato il tag 🏷️, inserire il PIN Break-Glass ( `16–32 caratteri` ), ⚙️ calcolare il `DEV-ID` corrispondente a PIN e postazione e confrontarlo con il `DEV-ID` letto dall'immagine.
+  Analizza un'immagine caricata, trascinata o incollata (`anche senza connessione`) provando diversi profili di scansione (*dal controllo rapido a quello graduale completo, parti, zoom, scala, contrasto e piccole inclinazioni*) per estrarre i dati impressi a blocchi `64×64` e validarli tramite **✅ CRC32**: **🏛️ ENTE**, **⌚ DATA TIME**, **💻 DISPOSITIVO**, **🫆 DEV-ID** e **🆔 SID**, con azzeramento dei buffer in memoria tramite **Bonifica RAM 🧹**.
+- 🔨🔐 **Verifica Break-Glass PIN (`🧮 Calcola e Verifica DEV-ID`):**<br>
+  Consente di rilevare i dati della postazione (`💻 Rileva PC`) o selezionarli manualmente. Se non eseguito sul dispositivo che ha creato il tag 🏷️, inserisci il PIN Break-Glass (`16–32 caratteri`), ⚙️ calcola il `DEV-ID` corrispondente a PIN e postazione e confrontalo con il `DEV-ID` letto dall'immagine.
 
   - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](/PANZER_ANALISI_FORENSE_DEMO.html)
+
+<details>
+<summary>🖼️ Mostra screenshot dell'interfaccia</summary>
+
+<br>
+
+<img src="/Panzer_Simple_DOC_for_PA/Tool_screenshot.png" alt="UI di PANZER FORENSE DEMO" width="760">
+
+</details>
 
 </details>
 <br>
@@ -576,7 +585,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 > **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**.
 
 > [!NOTE]
-> 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](/wiki)**.
+> 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](https://github.com/zero419-web/Panzer-Core-Framework/wiki)**.
 
 <br>
 

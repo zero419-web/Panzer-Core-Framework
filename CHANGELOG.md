@@ -789,6 +789,6 @@
 
 - 🔍🧪 **Analisi Forense Offline & Audit Break-Glass PIN (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli, con bonifica RAM e **Audit Forense Break-Glass PIN** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
 
-  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/PANZER_ANALISI_FORENSE_DEMO.html)
+  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](/PANZER_ANALISI_FORENSE_DEMO.html)
 
 </details>
