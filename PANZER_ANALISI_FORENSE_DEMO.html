@@ -1,7 +1,7 @@
 <!--
 ================================================================================
   🔬🧬 PANZER ANALISI FORENSE - DEMO ( PANZER_ANALISI_FORENSE_DEMO.html )
-  v1.6
+  v2.0
   
   ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
 ================================================================================
@@ -696,22 +696,222 @@
 
       const DEFAULT_PA_ID = 'PA';
       // 🧬 Formato carico (identico al visore): 32 byte = 256 bit sul blocco 64x64.
-      //   b0 [OS(4)|Touch(1)|versione(3)=2] · b1 core · b2..5 DEV-ID · b6..8 SID · b9..12 secondi dal 2020-01-01
-      //   b13 lungPA · b14..27 codice identificativo ente UTF-8 · b28..31 CRC32(b0..27)
+      //   b0 [OS(4)|Touch(1)|versione(3)=3] · b1 core · b2..5 DEV-ID · b6..8 SID · b9..12 secondi dal 2020-01-01
+      //   b13 lungPA · b14..21 codice identificativo ente UTF-8 (max 8B) · b22..27 parità ECC (6B) · b28..31 CRC32(b0..27)
       // 🎯 Soglie adattive iniziali calibrate per il segnale 64×64 del visore (anche su sfondi chiari/documenti PA)
       let HP_CLIP = 6.5;   // 🎚️ Soglia clipping residuo High-Pass (adattiva per passata)
       let FLAT_EPS = 0.18; // 🍃 Soglia minima attività locale per escludere zone completamente piatte
       const PAYLOAD_BYTES = 32;
       const PAYLOAD_BITS = PAYLOAD_BYTES * 8; // 256
-      const FORMAT_VERSION = 2;
+      const FORMAT_VERSION = 3;
       const TS_OFFSET = 9;
       const TS_BYTES = 4;
       const PA_LEN_OFFSET = TS_OFFSET + TS_BYTES; // 13
       const PA_OFFSET = PA_LEN_OFFSET + 1; // 14
+      const PA_MAX_BYTES = 8;
+      const ECC_PARITY_BYTES = 6;
+      const ECC_MSG_LEN = 22;
       const CRC_BYTES = 4;
-      const PA_MAX_BYTES = Math.max(0, PAYLOAD_BYTES - PA_OFFSET - CRC_BYTES); // 14
       const OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
+      
+    /**
+     * 🧮 Campo di Galois GF(2^8) con polinomio primitivo 0x11D (x^8 + x^4 + x^3 + x^2 + 1)
+     * e codifica Reed-Solomon RS(28, 22) su 22 byte di messaggio + 6 byte di parità.
+     */
+    const GF_EXP = new Uint8Array(512);
+    const GF_LOG = new Uint8Array(256);
+    (() => {
+        let x = 1;
+        for (let i = 0; i < 255; i++) {
+            GF_EXP[i] = x;
+            GF_LOG[x] = i;
+            x <<= 1;
+            if (x & 0x100) x ^= 0x11D;
+        }
+        for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+    })();
 
+    /**
+     * ✖️ Moltiplica due elementi in GF(2^8).
+     * @param {number} a - Primo operando (0..255).
+     * @param {number} b - Secondo operando (0..255).
+     * @returns {number} Prodotto in GF(2^8).
+     */
+    const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+
+    /**
+     * ➗ Divide due elementi in GF(2^8) con `b !== 0`.
+     * @param {number} a - Dividendo (0..255).
+     * @param {number} b - Divisore non nullo (1..255).
+     * @returns {number} Quoziente in GF(2^8).
+     */
+    const gfDiv = (a, b) => {
+        if (b === 0) throw new Error('GF_DIV_ZERO');
+        if (a === 0) return 0;
+        return GF_EXP[(GF_LOG[a] - GF_LOG[b] + 255) % 255];
+    };
+
+    /**
+     * 🔋 Eleva un elemento di GF(2^8) a potenza intera non negativa.
+     * @param {number} a - Base in GF(2^8).
+     * @param {number} p - Esponente intero >= 0.
+     * @returns {number} Potenza in GF(2^8).
+     */
+    const gfPow = (a, p) => (p === 0) ? 1 : ((a === 0) ? 0 : GF_EXP[(GF_LOG[a] * p) % 255]);
+
+    /**
+     * 🧩 Coefficienti del polinomio generatore RS per 6 simboli di parità.
+     */
+    const RS_GEN = (() => {
+        let poly = [1];
+        for (let i = 0; i < 6; i++) {
+            const root = GF_EXP[i];
+            const next = new Array(poly.length + 1).fill(0);
+            for (let j = 0; j < poly.length; j++) {
+                next[j] ^= poly[j];
+                next[j + 1] ^= gfMul(poly[j], root);
+            }
+            poly = next;
+        }
+        return Uint8Array.from(poly.slice(1));
+    })();
+
+    /**
+     * 🛡️ Calcola i 6 byte di parità ECC sui 22 byte iniziali (byte 0..21) del carico forense.
+     * @param {Uint8Array} msg22 - Buffer dei byte 0..21 del payload.
+     * @returns {Uint8Array} Buffer a 6 byte con la parità ECC.
+     */
+    const computeEccParity6 = (msg22) => {
+        const parity = new Uint8Array(6);
+        for (let i = 0; i < msg22.length; i++) {
+            const factor = msg22[i] ^ parity[0];
+            for (let j = 0; j < 5; j++) {
+                parity[j] = parity[j + 1] ^ gfMul(factor, RS_GEN[j + 1]);
+            }
+            parity[5] = gfMul(factor, RS_GEN[0]);
+        }
+        return parity;
+    };
+    
+      /**
+       * 🔧🛡️ Tenta di rilevare e correggere fino a 3 byte errati su un blocco da 28 byte (`byte 0..27`)
+       * tramite sindromi RS, algoritmo di Berlekamp-Massey, ricerca radici e formula di Forney.
+       * @param {Uint8Array} block28 - Buffer di 28 byte (22 byte dati + 6 byte parità ECC).
+       * @returns {boolean} `true` se il blocco è valido o corretto entro la capacità ECC, `false` se non recuperabile.
+       */
+      const recoverBlock28WithEcc = (block28) => {
+        if (!block28 || block28.length !== 28) return false;
+        const syn = new Uint8Array(6);
+        let hasError = false;
+        try {
+          for (let k = 1; k <= 6; k++) {
+            let acc = 0;
+            const alphaK = GF_EXP[k];
+            let powX = 1;
+            for (let i = 0; i < 28; i++) {
+              acc ^= gfMul(block28[i], powX);
+              powX = gfMul(powX, alphaK);
+            }
+            syn[k - 1] = acc;
+            if (acc !== 0) hasError = true;
+          }
+          if (!hasError) return true;
+
+          // Berlekamp-Massey su 6 sindromi (capacità massima t = 3 errori)
+          let sigma = [1];
+          let prev = [1];
+          let L = 0;
+          let m = 1;
+          let b = 1;
+          for (let n = 0; n < 6; n++) {
+            let d = syn[n];
+            for (let j = 1; j <= L; j++) {
+              d ^= gfMul(sigma[j], syn[n - j]);
+            }
+            if (d === 0) {
+              m++;
+            } else {
+              const corr = new Array(prev.length + m).fill(0);
+              const scale = gfDiv(d, b);
+              for (let j = 0; j < prev.length; j++) {
+                corr[j + m] = gfMul(prev[j], scale);
+              }
+              const maxLen = Math.max(sigma.length, corr.length);
+              const nextSigma = new Array(maxLen).fill(0);
+              for (let j = 0; j < maxLen; j++) {
+                nextSigma[j] = (sigma[j] || 0) ^ (corr[j] || 0);
+              }
+              if (2 * L <= n) {
+                L = n + 1 - L;
+                prev = sigma.slice();
+                b = d;
+                m = 1;
+              } else {
+                m++;
+              }
+              sigma = nextSigma;
+            }
+          }
+
+          if (L === 0 || L > 3 || sigma.length - 1 !== L) return false;
+
+          // Ricerca posizioni errore su indici byte 0..27 (X_l = alpha^pos)
+          const errPos = [];
+          const errLocInv = [];
+          for (let pos = 0; pos < 28; pos++) {
+            const xInv = gfPow(GF_EXP[pos], 254); // alpha^(-pos)
+            let evalSigma = 1;
+            let xPow = xInv;
+            for (let j = 1; j <= L; j++) {
+              evalSigma ^= gfMul(sigma[j], xPow);
+              xPow = gfMul(xPow, xInv);
+            }
+            if (evalSigma === 0) {
+              errPos.push(pos);
+              errLocInv.push(xInv);
+            }
+          }
+          if (errPos.length !== L) return false;
+
+          // Derivata formale di sigma(z) in GF(2^8): solo termini di grado dispari
+          const sigmaDeriv = new Array(Math.max(1, L)).fill(0);
+          for (let j = 1; j <= L; j += 2) {
+            sigmaDeriv[j - 1] = sigma[j];
+          }
+
+          // Omega(z) = S(z) * sigma(z) mod z^6
+          const omega = new Array(6).fill(0);
+          for (let i = 0; i < 6; i++) {
+            for (let j = 0; j < sigma.length && i + j < 6; j++) {
+              omega[i + j] ^= gfMul(syn[i], sigma[j]);
+            }
+          }
+
+          // Formula di Forney per calcolare il valore di errore su ciascuna posizione
+          for (let idx = 0; idx < L; idx++) {
+            const xInv = errLocInv[idx];
+            let num = 0;
+            let zPow = 1;
+            for (let j = 0; j < 6; j++) {
+              num ^= gfMul(omega[j], zPow);
+              zPow = gfMul(zPow, xInv);
+            }
+            let den = 0;
+            let z2Pow = 1;
+            for (let j = 0; j < sigmaDeriv.length; j++) {
+              den ^= gfMul(sigmaDeriv[j], z2Pow);
+              z2Pow = gfMul(gfMul(z2Pow, xInv), xInv);
+            }
+            if (den === 0) return false;
+            const mag = gfMul(gfPow(GF_EXP[errPos[idx]], 1), gfDiv(num, den));
+            block28[errPos[idx]] ^= mag;
+          }
+          return true;
+        } finally {
+          syn.fill(0);
+        }
+      };
+      
       let loadedImage = null;
       let loadedObjectUrl = null;
       let lastFormattedLine = '';
@@ -998,48 +1198,55 @@
        */
       const formatTabRow = (ente, dt, summary, devId, sid) =>
         `🏛️ ${ente}\t⌚ ${dt}\t💻 ${summary}\t🫆👤 DEV-ID:${devId}\t🆔📄 SID:${sid}`;
-
+        
       /**
-       * 📦🔍 Decodifica e valida un payload forense binario da 32 byte verificando versione e CRC32.
-       * @param {Uint8Array} p Buffer del payload da 32 byte.
+       * 📦🔧 Decodifica e valida un payload forense binario da 32 byte applicando la correzione ECC
+       * fino a 3 byte sui byte 0..27 e verificando versione e CRC32 finale.
+       * @param {Uint8Array} p - Buffer del payload da 32 byte.
        * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string}} Oggetto con i campi estratti o null se non valido.
        */
       const parsePayload32 = (p) => {
         if (!p || p.length !== PAYLOAD_BYTES) return null;
-        if ((p[0] & 0x07) !== FORMAT_VERSION) return null;
         const crcOffset = PAYLOAD_BYTES - CRC_BYTES;
-        const crc = crc32Bytes(p.subarray(0, crcOffset)) >>> 0;
-        const stored = readUint32BE(p, crcOffset);
-        if (crc !== stored) return null;
-        const osIdx = p[0] >>> 4;
-        if (osIdx >= OS_LABELS.length) return null;
-        const paLen = Math.min(PA_MAX_BYTES, p[PA_LEN_OFFSET]);
-        let decodedPa = '';
-        if (paLen > 0) {
-          try {
-            decodedPa = new TextDecoder().decode(p.subarray(PA_OFFSET, PA_OFFSET + paLen)).trim();
-          } catch (_) {
-            decodedPa = '';
+        const block28 = new Uint8Array(p.subarray(0, crcOffset));
+        try {
+          if (!recoverBlock28WithEcc(block28)) return null;
+          if ((block28[0] & 0x07) !== FORMAT_VERSION) return null;
+          const crc = crc32Bytes(block28) >>> 0;
+          const stored = readUint32BE(p, crcOffset);
+          if (crc !== stored) return null;
+          const osIdx = block28[0] >>> 4;
+          if (osIdx >= OS_LABELS.length) return null;
+          const paLen = Math.min(PA_MAX_BYTES, block28[PA_LEN_OFFSET]);
+          let decodedPa = '';
+          if (paLen > 0) {
+            try {
+              decodedPa = new TextDecoder().decode(block28.subarray(PA_OFFSET, PA_OFFSET + paLen)).trim();
+            } catch (_) {
+              decodedPa = '';
+            }
           }
+          const ente = decodedPa || DEFAULT_PA_ID;
+          const touch = (block28[0] & 0x08) !== 0;
+          const cores = block28[1];
+          const devId = hex2(block28[2]) + hex2(block28[3]) + hex2(block28[4]) + hex2(block28[5]);
+          const sid = hex2(block28[6]) + hex2(block28[7]) + hex2(block28[8]);
+          const secs = readUint32BE(block28, TS_OFFSET);
+          const d = new Date(Date.UTC(2020, 0, 1, 0, 0, 0) + secs * 1000);
+          const dt = pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() +
+            ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
+          const summary = OS_LABELS[osIdx] + ' ' + (touch ? 'Touch' : 'Desktop') + ' ' + (cores > 0 ? cores + 'c' : 'na-c');
+          return {
+            ente,
+            dt,
+            summary,
+            devId,
+            sid,
+            rawLine: formatTabRow(ente, dt, summary, devId, sid)
+          };
+        } finally {
+          block28.fill(0);
         }
-        const ente = decodedPa || DEFAULT_PA_ID;
-        const touch = (p[0] & 0x08) !== 0;
-        const cores = p[1];
-        const devId = hex2(p[2]) + hex2(p[3]) + hex2(p[4]) + hex2(p[5]);
-        const sid = hex2(p[6]) + hex2(p[7]) + hex2(p[8]);
-        const secs = readUint32BE(p, TS_OFFSET);
-        const d = new Date(Date.UTC(2020, 0, 1, 0, 0, 0) + secs * 1000);
-        const dt = pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() +
-          ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
-        const summary = OS_LABELS[osIdx] + ' ' + (touch ? 'Touch' : 'Desktop') + ' ' + (cores > 0 ? cores + 'c' : 'na-c');
-        return {
-          ente,
-          dt,
-          summary,
-          devId,
-          sid,
-          rawLine: formatTabRow(ente, dt, summary, devId, sid)
-        };
       };
 
       /**
@@ -1534,8 +1741,9 @@
       };
 
       /**
-       * 🕵️🔬 Esplora tutte le fasi (ox, oy) su un blocco ripiegato 64×64 per estrarre e validare il payload a 256 bit.
-       * @param {Float32Array} F Matrice ripiegata 64×64.
+       * 🕵️🔬 Esplora tutte le fasi (ox, oy) su un blocco ripiegato 64×64 per estrarre,
+       * correggere via ECC e validare il payload a 256 bit.
+       * @param {Float32Array} F - Matrice ripiegata 64×64.
        * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string, confidence: number, phase: number[]}} Miglior match valido trovato o null.
        */
       const searchFolded = (F) => {
@@ -1567,7 +1775,6 @@
               if (votes[k] >= 0) payload[k >> 3] |= (0x80 >> (k & 7));
               margin += Math.abs(votes[k]);
             }
-            if ((payload[0] & 0x07) !== FORMAT_VERSION) continue;
             const parsed = parsePayload32(payload);
             if (parsed) {
               const conf = margin / PAYLOAD_BITS;

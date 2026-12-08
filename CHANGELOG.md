@@ -394,8 +394,22 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.2.3</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.2</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.2</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ SANDBOX VIEWER v1.6.3.0 (<code>🛡️🧮 Correzione Errori RS(28, 22) GF(256) nel Watermark 64×64</code>)</strong></summary>
+
+<br>
+
+- 🧮🛡️ **Codifica Reed-Solomon `RS(28, 22)` su `GF(256)` (`js/sandbox_viewer.js` `v1.6.3.0`):** <br> Integrato il calcolo di parità `computeEccParity6` su campo di Galois `GF(256)` (`polinomio primitivo 0x11d`) all'interno di `buildPayload32`: sui primi **22 byte** del payload vengono calcolati **6 byte di ridondanza ECC** (posizioni `22..27`), affiancati dal controllo di integrità **CRC32** finale (posizioni `28..31`), rendendo il watermark forense 64×64 resiliente fino a **3 byte corrotti** da compressione JPEG, ridimensionamento o rumore fotografico.
+
+<br>
+
+- 🪳🫆🔐 **Supporto Esteso Derivazione `DEV-ID` (`deriveProfileDevIdFromPin`):** <br> Affiancato al `deviceSalt` già precalcolato il supporto alla derivazione diretta da oggetto `{ pin, profile }` tramite **HMAC-SHA256** (`PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) con azzeramento dei buffer sensibili nel blocco `finally`.
+
+</details>
 <br>
 
 <details>
@@ -774,6 +788,12 @@
 
 <br>
 
+- 🔍🧪 **Analisi Forense Offline & Audit Break-Glass PIN (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli, con bonifica RAM e **Audit Forense Break-Glass PIN** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
+
+  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](/PANZER_ANALISI_FORENSE_DEMO.html)
+
+<br>
+
 - 📋🛡️ **Intestazione Documentale & Metadati Istituzionali (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Aggiunta l'intestazione commentata a inizio file con quadro d'insieme dell'ecosistema, nota sperimentale, riferimenti di licenza (**EUPL v1.2** / **Linee Guida AgID Art. 68–69 CAD**), descrizione operativa e sintesi dei 4 moduli principali (acquisizione/parsing multi-profilo, estrazione watermark 64×64 con CRC32, audit Break-Glass `DEV-ID` e bonifica RAM).
 
 <br>
@@ -786,8 +806,22 @@
 
 - 🪳🚀 **BUG FIX: Velocità Scansione Forense.**
 
-- 🔍🧪 **Analisi Forense Offline & Audit Break-Glass PIN (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Introdotta la pagina HTML funzionante anche offline per estrarre il carico forense protetto da CRC32 da immagini, foto o screenshot tramite profili multipli, con bonifica RAM e **Audit Forense Break-Glass PIN** dotato di rilevamento hardware/OS della postazione (`💻 Rileva PC`), selettori manuali, calcolo del `DEV-ID` dal PIN (`🧮 Calcola e Verifica DEV-ID`) e riscontro automatico con il `DEV-ID` estratto.
+</details>
+<br>
 
-  - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](/PANZER_ANALISI_FORENSE_DEMO.html)
+<details>
+<summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v2.0 )</strong></summary>
+
+<br>
+
+- 🧮🛡️ **Decodifica & Correzione Errori Reed-Solomon `RS(28, 22)` su `GF(256)` :** <br> Integrato il motore matematico `recoverBlock28WithEcc` su campo di Galois `GF(256)` (sindromi `GF_EXP`, algoritmo di *Berlekamp-Massey*, ricerca radici di *Chien* e correzione ampiezza errori di *Forney*) in `parsePayload32`, consentendo di riparare automaticamente fino a **3 byte alterati** nel blocco da 28 byte prima della verifica finale **CRC32** (`bytes 28..31`), aumentando drasticamente il tasso di recupero su foto di schermo, screenshot compressi e ritagli parziali.
+
+<br>
+
+- 📊🗂️ **Tabella Risultati Multi-Riga & Esportazione :** <br> Aggiornato `setFoundTable` per accodare progressivamente ogni nuovo ritrovamento valido nella tabella forense, sincronizzando dinamicamente i riferimenti all'ultima riga (`syncLatestRowRefs` / `getLatestRowFormattedLine`) con numero riga, badge di stato e data/ora locale di rilevamento.
+
+<br>
+
+- 🔒🖼️ **Lock Controlli Immagine & Sblocco Su Bonifica :** <br> Introdotto il blocco preventivo dei controlli di caricamento (`isImageLocked` / `setImageInputLock`) durante ed al termine della scansione per proteggere i risultati estratti da sovrascritture accidentali fino all'esecuzione di `Bonifica e stop`.
 
 </details>
