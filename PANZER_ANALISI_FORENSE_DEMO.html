@@ -28,7 +28,7 @@
      - Decodifica del payload binario impresso dal Visore Sandbox e verifica d'integrità
        matematica tramite checksum ✅ CRC32.
      - Estrazione campi: 🏛️ ENTE CODE, ⌚ DATA TIME (offset dal 2020-01-01), 💻 DISPOSITIVO,
-       🫆 DEV-ID (4 byte / 8 char hex) e 🆔 SessionID (SID).
+       🫆 DEV-ID (4 byte / 8 char hex) e 🆔 (SID) = Sessione del Visore !
      - Visualizzazione comparativa dell'immagine originale e della mappa Residuo High-Pass.
 
   3. 🛡 Audit Forense & Verifica Break-Glass (Calcolo e Riscontro DEV-ID):
@@ -643,20 +643,20 @@
         <table>
           <thead>
             <tr>
-              <th>🏛️ ENTE CODE</th>
+              <th>🏛️ PA ENTE CODE</th>
               <th>⌚ DATA TIME</th>
               <th>💻 DISPOSITIVO</th>
               <th>🫆👤 DEV-ID</th>
-              <th>🆔📄 SessionID</th>
+              <th>🆔📄 SID (TMP NONCE 👁️🔒)</th>
             </tr>
           </thead>
           <tbody id="forensicTbody">
             <tr data-placeholder-row="true">
-              <td id="cellEnte" class="val-cell">🏛️ PA</td>
-              <td id="cellDt" class="val-cell">⌚ —</td>
-              <td id="cellDevInfo" class="val-cell">💻 —</td>
-              <td id="cellDev" class="val-cell">🫆👤 ????????</td>
-              <td id="cellSid" class="val-cell">🆔📄 ??????</td>
+              <td id="cellEnte" class="val-cell">🏛️ PA ...</td>
+              <td id="cellDt" class="val-cell">⌚ dd/mm/hhhh 00:00:00</td>
+              <td id="cellDevInfo" class="val-cell">💻 ?</td>
+              <td id="cellDev" class="val-cell">🫆👤 xxxxxxxx</td>
+              <td id="cellSid" class="val-cell">🆔📄 xxxxxx</td>
             </tr>
           </tbody>
         </table>
