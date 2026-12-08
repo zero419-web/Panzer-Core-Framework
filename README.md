@@ -1,5 +1,5 @@
 > [!TIP]
-> 🇮🇹 **Catalogo Software PA  ( Developers Italia ):**
+> 🇮🇹 **Catalogo Software PA :**
 >
 > **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**.
 
@@ -571,7 +571,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 ## 📖 Documentazione Ufficiale
 
 > [!TIP]
-> 🇮🇹 **Catalogo Software PA  ( Developers Italia ):**
+> 🇮🇹 **Catalogo Software PA :**
 >
 > **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**.
 
