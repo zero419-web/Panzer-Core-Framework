@@ -416,7 +416,6 @@
 - 🪳 **BUG FIX: Generali...**
 
 </details>
-
 <br>
 
 <details>
@@ -771,7 +770,7 @@
 <br>
 
 <details>
-<summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v1.2 )</strong></summary>
+<summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v1.6 )</strong></summary>
 
 <br>
 
