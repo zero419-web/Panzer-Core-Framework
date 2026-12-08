@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.2.3
+ * v1.6.3.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -24,41 +24,122 @@
  */
 (function () {
     'use strict';
+    
+    /**
+     * 🏛️ Codice identificativo dell'ente incluso nel carico forense protetto da ECC e CRC32.
+     * Lunghezza massima consentita: fino a 8 byte in codifica UTF-8 (`PANZER_PA_MAX_BYTES`).
+     * Valori più lunghi vengono troncati automaticamente al limite di `PANZER_PA_MAX_BYTES` byte.
+     */
+    const PANZER_PA_ID = Object.freeze('PA (SR)'); // 7 byte
 
     // 🧬 Formato del carico forense (DEVE restare identico nell'estrattore HTML).
     // Un blocco 64x64 contiene 16x16 = 256 sotto-celle => 256 bit = 32 byte di capacità.
-    //   byte 0       : [OS(4 bit) | Touch(1 bit) | versione(3 bit) = 2]
+    //   byte 0       : [OS(4 bit) | Touch(1 bit) | versione(3 bit) = 3]
     //   byte 1       : core logici (0 = n/d)
     //   byte 2..5    : DEV-ID (4 byte)
     //   byte 6..8    : SID (3 byte)
     //   byte 9..12   : data/ora (secondi dal 2020-01-01, 4 byte)
     //   byte 13      : lunghezza in byte del codice identificativo ente (0..PANZER_PA_MAX_BYTES)
-    //   byte 14..27  : codice identificativo ente codificato UTF-8 (fino a PANZER_PA_MAX_BYTES byte)
+    //   byte 14..21  : codice identificativo ente codificato UTF-8 (fino a PANZER_PA_MAX_BYTES = 8 byte)
+    //   byte 22..27  : parità ECC su byte (6 byte, correzione fino a 3 byte sui byte 0..21)
     //   byte 28..31  : CRC32 (big-endian) dei byte 0..27
     const PANZER_BLOCK_SIZE = 64;
     const PANZER_SUB_SIZE = 4;
     const PANZER_SYNC_SEED = 20261207;
     const PANZER_PAYLOAD_BYTES = 32;
     const PANZER_PAYLOAD_BITS = PANZER_PAYLOAD_BYTES * 8; // 256
-    const PANZER_FORMAT_VERSION = 2;
+    const PANZER_FORMAT_VERSION = 3;
     const PANZER_TS_OFFSET = 9;
     const PANZER_TS_BYTES = 4;
     const PANZER_PA_LEN_OFFSET = PANZER_TS_OFFSET + PANZER_TS_BYTES; // 13
     const PANZER_PA_OFFSET = PANZER_PA_LEN_OFFSET + 1; // 14
+    const PANZER_PA_MAX_BYTES = 8;
+    const PANZER_ECC_PARITY_BYTES = 6;
     const PANZER_CRC_BYTES = 4;
-    const PANZER_PA_MAX_BYTES = Math.max(0, PANZER_PAYLOAD_BYTES - PANZER_PA_OFFSET - PANZER_CRC_BYTES); // 14
     const PANZER_OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
+    
+    /**
+     * 🧮 Campo di Galois GF(2^8) con polinomio primitivo 0x11D (x^8 + x^4 + x^3 + x^2 + 1)
+     * e codifica Reed-Solomon RS(28, 22) su 22 byte di messaggio + 6 byte di parità.
+     */
+    const GF_EXP = new Uint8Array(512);
+    const GF_LOG = new Uint8Array(256);
+    (() => {
+        let x = 1;
+        for (let i = 0; i < 255; i++) {
+            GF_EXP[i] = x;
+            GF_LOG[x] = i;
+            x <<= 1;
+            if (x & 0x100) x ^= 0x11D;
+        }
+        for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+    })();
 
     /**
-     * 🏛️ Codice identificativo dell'ente incluso nel carico forense protetto da CRC32.
-     * Lunghezza massima consentita: fino a 14 caratteri ASCII/singolo-byte (massimo 14 byte in codifica UTF-8).
-     * Valori più lunghi vengono troncati automaticamente al limite di PANZER_PA_MAX_BYTES byte.
+     * ✖️ Moltiplica due elementi in GF(2^8).
+     * @param {number} a - Primo operando (0..255).
+     * @param {number} b - Secondo operando (0..255).
+     * @returns {number} Prodotto in GF(2^8).
      */
-    const PANZER_PA_ID = Object.freeze('PA (SR)');
+    const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+
+    /**
+     * ➗ Divide due elementi in GF(2^8) con `b !== 0`.
+     * @param {number} a - Dividendo (0..255).
+     * @param {number} b - Divisore non nullo (1..255).
+     * @returns {number} Quoziente in GF(2^8).
+     */
+    const gfDiv = (a, b) => {
+        if (b === 0) throw new Error('GF_DIV_ZERO');
+        if (a === 0) return 0;
+        return GF_EXP[(GF_LOG[a] - GF_LOG[b] + 255) % 255];
+    };
+
+    /**
+     * 🔋 Eleva un elemento di GF(2^8) a potenza intera non negativa.
+     * @param {number} a - Base in GF(2^8).
+     * @param {number} p - Esponente intero >= 0.
+     * @returns {number} Potenza in GF(2^8).
+     */
+    const gfPow = (a, p) => (p === 0) ? 1 : ((a === 0) ? 0 : GF_EXP[(GF_LOG[a] * p) % 255]);
+
+    /**
+     * 🧩 Coefficienti del polinomio generatore RS per 6 simboli di parità.
+     */
+    const RS_GEN = (() => {
+        let poly = [1];
+        for (let i = 0; i < 6; i++) {
+            const root = GF_EXP[i];
+            const next = new Array(poly.length + 1).fill(0);
+            for (let j = 0; j < poly.length; j++) {
+                next[j] ^= poly[j];
+                next[j + 1] ^= gfMul(poly[j], root);
+            }
+            poly = next;
+        }
+        return Uint8Array.from(poly.slice(1));
+    })();
+
+    /**
+     * 🛡️ Calcola i 6 byte di parità ECC sui 22 byte iniziali (byte 0..21) del carico forense.
+     * @param {Uint8Array} msg22 - Buffer dei byte 0..21 del payload.
+     * @returns {Uint8Array} Buffer a 6 byte con la parità ECC.
+     */
+    const computeEccParity6 = (msg22) => {
+        const parity = new Uint8Array(6);
+        for (let i = 0; i < msg22.length; i++) {
+            const factor = msg22[i] ^ parity[0];
+            for (let j = 0; j < 5; j++) {
+                parity[j] = parity[j + 1] ^ gfMul(factor, RS_GEN[j + 1]);
+            }
+            parity[5] = gfMul(factor, RS_GEN[0]);
+        }
+        return parity;
+    };
 
     /**
      * 🏛️ Risolve in modo sicuro il codice identificativo dell'ente configurato nel visore.
-     * @returns {string} Codice identificativo dell'ente da includere nel carico CRC32.
+     * @returns {string} Codice identificativo dell'ente da includere nel carico protetto da ECC e CRC32.
      */
     const resolvePaId = () => {
         if (typeof PANZER_PA_ID === 'string') return PANZER_PA_ID;
@@ -418,6 +499,14 @@
         p.set(encodeTimestampBytes4(stamp), PANZER_TS_OFFSET);
         p[PANZER_PA_LEN_OFFSET] = paBytes.length;
         p.set(paBytes, PANZER_PA_OFFSET);
+        // 🛡️ Calcolo e inserimento dei 6 byte di parità ECC (byte 22..27) sui byte 0..21.
+        const parity6 = computeEccParity6(p.subarray(0, PANZER_PA_OFFSET + PANZER_PA_MAX_BYTES));
+        try {
+            p.set(parity6, PANZER_PA_OFFSET + PANZER_PA_MAX_BYTES);
+        } finally {
+            parity6.fill(0);
+        }
+        
 
         const crcOffset = PANZER_PAYLOAD_BYTES - PANZER_CRC_BYTES;
         const crc = crc32Bytes(p.subarray(0, crcOffset));
