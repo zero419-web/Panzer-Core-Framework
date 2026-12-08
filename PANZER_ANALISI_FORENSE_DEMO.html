@@ -1,7 +1,7 @@
 <!--
 ================================================================================
   🔬🧬 PANZER ANALISI FORENSE - DEMO ( PANZER_ANALISI_FORENSE_DEMO.html )
-  v1.2
+  v1.6
   
   ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
 ================================================================================
@@ -148,6 +148,10 @@
       color: var(--text);
       font-family: var(--mono);
       font-size: 0.82rem;
+    }
+    select:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
     .sr-file {
       position: absolute;
@@ -750,6 +754,17 @@
       const resCanvas = document.getElementById('resCanvas');
 
       /**
+       * 🎛️🔒 Blocca o sblocca il menù di selezione del profilo di scansione.
+       * @param {boolean} locked Stato di blocco richiesto.
+       * @returns {void}
+       */
+      const setScanProfileLock = (locked) => {
+        if (!scanProfileEl) return;
+        scanProfileEl.disabled = Boolean(locked);
+        scanProfileEl.setAttribute('aria-disabled', String(Boolean(locked)));
+      };
+
+      /**
        * 🔘⚙️ Sincronizza lo stato abilitato/disabilitato del pulsante di avvio scansione.
        * @returns {void}
        */
@@ -899,7 +914,7 @@
         updateTimerDisplay(false);
         timerIntervalId = setInterval(() => {
           if (isRunning) updateTimerDisplay(false);
-        }, 500);
+        }, 250);
       };
 
       /**
@@ -1568,14 +1583,21 @@
       };
 
       const MAX_PLANE_PIXELS = 9e6;
-      const SWEEP_CAP = 320;
-      const FINE_CAP = 640;
+      const SWEEP_CAP = 420;
+      const FINE_CAP = 760;
       /**
-       * ⏳💤 Cedola brevemente il controllo all'event loop tramite macrotask per mantenere reattiva la UI.
+       * ⏳💤 Cedola brevemente il controllo all'event loop tramite macrotask e frame di rendering
+       * per mantenere la UI fluida e reattiva anche durante le scansioni pesanti.
        * @async
        * @returns {Promise<void>}
        */
-      const tick = () => new Promise((r) => setTimeout(r, 0));
+      const tick = () => new Promise((r) => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => setTimeout(r, 0));
+        } else {
+          setTimeout(r, 0);
+        }
+      });
 
       /**
        * 🏗️🔬 Calcola il residuo High-Pass alla scala richiesta e restituisce i blocchi ripiegati 64×64.
@@ -1643,9 +1665,92 @@
         return e / F.length;
       };
 
+      /**
+       * 📡📏 Stima scale candidate plausibili analizzando la periodicità del residuo High-Pass
+       * su una griglia di lavoro ridotta per velocizzare e focalizzare lo sweep su foto/schermi.
+       * @param {Float32Array} gray Buffer in scala di grigi della regione.
+       * @param {number} w Larghezza della regione.
+       * @param {number} h Altezza della regione.
+       * @param {number} rad Raggio High-Pass.
+       * @param {number} lo Scala minima.
+       * @param {number} hi Scala massima.
+       * @returns {number[]} Scale candidate ordinate per coerenza periodica decrescente.
+       */
+      const estimatePeriodicScaleHints = (gray, w, h, rad, lo, hi) => {
+        if (!gray || w < PANZER_BLOCK_SIZE || h < PANZER_BLOCK_SIZE) return [];
+        const workMax = 384;
+        const workScale = Math.min(1, workMax / Math.max(w, h));
+        const ww = Math.max(PANZER_BLOCK_SIZE, Math.round(w * workScale));
+        const wh = Math.max(PANZER_BLOCK_SIZE, Math.round(h * workScale));
+        const g = (ww === w && wh === h) ? gray : resizeBilinear(gray, w, h, ww, wh);
+        const effRad = Math.max(2, Math.min(rad, Math.round(rad * workScale) || 2));
+        const blur = boxBlur2D(g, ww, wh, effRad);
+        const hp = new Float32Array(ww * wh);
+        for (let i = 0; i < hp.length; i++) {
+          const v = g[i] - blur[i];
+          hp[i] = v > HP_CLIP ? HP_CLIP : (v < -HP_CLIP ? -HP_CLIP : v);
+        }
+
+        // 📊 Profilo proiettato su righe/colonne per rilevare il periodo P (in pixel) del blocco 64×64 scalato
+        const rowProj = new Float64Array(wh);
+        const colProj = new Float64Array(ww);
+        for (let y = 0; y < wh; y++) {
+          const rOff = y * ww;
+          let acc = 0;
+          for (let x = 0; x < ww; x++) {
+            const av = Math.abs(hp[rOff + x]);
+            acc += av;
+            colProj[x] += av;
+          }
+          rowProj[y] = acc / Math.max(1, ww);
+        }
+        for (let x = 0; x < ww; x++) colProj[x] /= Math.max(1, wh);
+
+        const minPeriod = 24;
+        const maxPeriod = Math.min(160, Math.floor(Math.min(ww, wh) * 0.75));
+        const candidates = [];
+        for (let p = minPeriod; p <= maxPeriod; p += 2) {
+          let score = 0;
+          let count = 0;
+          for (let y = 0; y + p < wh; y++) {
+            score += Math.abs(rowProj[y] - rowProj[y + p]);
+            count++;
+          }
+          for (let x = 0; x + p < ww; x++) {
+            score += Math.abs(colProj[x] - colProj[x + p]);
+            count++;
+          }
+          if (count > 0) {
+            // 🎯 Minore differenza assoluta tra campioni distanti p => maggiore periodicità a passo p
+            const periodicity = 1 / (1 + (score / count));
+            const impliedScale = (p / PANZER_BLOCK_SIZE) / Math.max(0.05, workScale);
+            if (impliedScale >= lo && impliedScale <= hi) {
+              candidates.push({ sc: impliedScale, periodicity });
+            }
+          }
+        }
+
+        hp.fill(0);
+        blur.fill(0);
+        if (g !== gray) g.fill(0);
+        rowProj.fill(0);
+        colProj.fill(0);
+
+        candidates.sort((a, b) => b.periodicity - a.periodicity);
+        const hints = [];
+        for (const c of candidates) {
+          if (hints.every((existing) => Math.abs(Math.log(c.sc / existing)) > 0.03)) {
+            hints.push(c.sc);
+          }
+          if (hints.length >= 6) break;
+        }
+        return hints;
+      };
+
       const VERIFY_WINDOWS = [
         [0, 0, 1, 1], [0.1, 0.1, 0.9, 0.9], [0, 0, 1, 0.45], [0, 0.275, 1, 0.725], [0, 0.55, 1, 1],
-        [0, 0.15, 1, 0.6], [0, 0.4, 1, 0.85], [0, 0.1, 1, 0.9], [0, 0.2, 1, 0.8], [0.15, 0, 0.85, 1]
+        [0, 0.15, 1, 0.6], [0, 0.4, 1, 0.85], [0, 0.1, 1, 0.9], [0, 0.2, 1, 0.8], [0.15, 0, 0.85, 1],
+        [0.06, 0.12, 0.94, 0.88], [0.12, 0.06, 0.88, 0.94]
       ];
       /**
        * ✂️📐 Ritaglia una sotto-finestra normalizzata da un buffer in scala di grigi.
@@ -1723,7 +1828,8 @@
         { name: 'quad-q3', win: [0, 0.46, 0.54, 1] },
         { name: 'quad-q4', win: [0.46, 0.46, 1, 1] },
         { name: 'documento-schermo', win: [0.04, 0.16, 0.96, 0.88] },
-        { name: 'doc-centro', win: [0.14, 0.22, 0.86, 0.82] }
+        { name: 'doc-centro', win: [0.14, 0.22, 0.86, 0.82] },
+        { name: 'schermo-interno-foto', win: 'photo-screen-crop' }
       ];
 
       /**
@@ -1830,7 +1936,28 @@
       };
 
       /**
-       * 🧭📐 Risolve la finestra normalizzata di una regione, calcolando l'auto-crop se richiesto.
+       * 📱✂️ Rileva una finestra interna mirata su foto di schermi per escludere sfondi esterni,
+       * cornici del dispositivo e barre di navigazione/sistema mantenendo l'area attiva del documento.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @returns {number[]} Finestra normalizzata [x0, y0, x1, y1].
+       */
+      const detectPhotoScreenCropWindow = (gray, w, h) => {
+        if (w < 240 || h < 240) return [0.05, 0.05, 0.95, 0.95];
+        const baseCrop = detectAutoCropWindow(gray, w, h);
+        const bx0 = Math.max(0.04, Math.min(0.35, baseCrop[0] + 0.04));
+        const by0 = Math.max(0.08, Math.min(0.35, baseCrop[1] + 0.06));
+        const bx1 = Math.min(0.96, Math.max(0.65, baseCrop[2] - 0.04));
+        const by1 = Math.min(0.92, Math.max(0.65, baseCrop[3] - 0.06));
+        if ((bx1 - bx0) * w < MIN_REGION_WIDTH || (by1 - by0) * h < MIN_REGION_HEIGHT) {
+          return [0.10, 0.14, 0.90, 0.86];
+        }
+        return [bx0, by0, bx1, by1];
+      };
+
+      /**
+       * 🧭📐 Risolve la finestra normalizzata di una regione, calcolando l'auto-crop o il crop foto se richiesto.
        * @param {Float32Array} baseGray Buffer in scala di grigi.
        * @param {number} w Larghezza del buffer.
        * @param {number} h Altezza del buffer.
@@ -1838,7 +1965,9 @@
        * @returns {number[]} Finestra normalizzata [x0, y0, x1, y1].
        */
       const resolveRegionWindow = (baseGray, w, h, reg) => {
-        if (reg && reg.win === 'auto-crop') return detectAutoCropWindow(baseGray, w, h);
+        if (!reg) return [0, 0, 1, 1];
+        if (reg.win === 'auto-crop') return detectAutoCropWindow(baseGray, w, h);
+        if (reg.win === 'photo-screen-crop') return detectPhotoScreenCropWindow(baseGray, w, h);
         return reg.win;
       };
 
@@ -1908,18 +2037,18 @@
         if (stageName === 'phone_camera') {
           const camParts = (gray && w && h)
             ? orderRegionsByActivity(gray, w, h, [
+                ADAPTIVE_EXTRA_REGIONS[12],
                 ADAPTIVE_EXTRA_REGIONS[0],
                 REGIONS[5],
+                ADAPTIVE_EXTRA_REGIONS[11],
                 ADAPTIVE_EXTRA_REGIONS[3],
-                ADAPTIVE_EXTRA_REGIONS[1],
-                ADAPTIVE_EXTRA_REGIONS[2],
                 ...ordered8.slice(0, 6)
               ])
-            : [ADAPTIVE_EXTRA_REGIONS[0], REGIONS[5], ADAPTIVE_EXTRA_REGIONS[3], ...EIGHT_PARTS];
+            : [ADAPTIVE_EXTRA_REGIONS[12], ADAPTIVE_EXTRA_REGIONS[0], REGIONS[5], ADAPTIVE_EXTRA_REGIONS[3], ...EIGHT_PARTS];
           return {
             regions: camParts,
-            directScales: [0.75, 0.65, 0.85, 0.5, 1.0, 1.25, 0.35, 1.5, 2.0],
-            sweep: { lo: 0.14, hi: 2.8, coarse: 0.0026 },
+            directScales: [0.75, 0.65, 0.85, 0.55, 0.45, 1.0, 1.25, 0.35, 1.5, 2.0],
+            sweep: { lo: 0.16, hi: 2.6, coarse: 0.0022 },
             passes: [
               { rad: 8, clip: 6.5, flat: 0.16 },
               { rad: 6, clip: 3.8, flat: 0.10 },
@@ -1933,6 +2062,7 @@
           regions: [
             ...centerAndFourParts,
             ...ordered8,
+            ADAPTIVE_EXTRA_REGIONS[12],
             ADAPTIVE_EXTRA_REGIONS[3],
             ADAPTIVE_EXTRA_REGIONS[0],
             ADAPTIVE_EXTRA_REGIONS[1],
@@ -1956,7 +2086,8 @@
       const MIN_REGION_HEIGHT = 96;
 
       /**
-       * 🔭🔬 Cerca il watermark all'interno di una regione tramite scale dirette, sweep energetico e raffinamento fine.
+       * 🔭🔬 Cerca il watermark all'interno di una regione tramite scale dirette, stima periodica,
+       * sweep energetico e raffinamento fine.
        * @async
        * @param {Float32Array} gray Buffer in scala di grigi della regione.
        * @param {number} w Larghezza della regione.
@@ -1974,7 +2105,23 @@
       const searchRegion = async (gray, w, h, cfg, rad, previewState, say, label, multiWindow, onStep, token = scanToken) => {
         if (isScanCancelled(token)) return null;
         if (w < MIN_REGION_WIDTH || h < MIN_REGION_HEIGHT) return null;
-        const directScales = Array.isArray(cfg.directScales) && cfg.directScales.length ? cfg.directScales : [1.0];
+
+        const baseDirectScales = Array.isArray(cfg.directScales) && cfg.directScales.length ? cfg.directScales : [1.0];
+        const periodicHints = cfg.sweep
+          ? estimatePeriodicScaleHints(gray, w, h, rad, cfg.sweep.lo, cfg.sweep.hi)
+          : [];
+        const directScales = [];
+        for (const hSc of periodicHints) {
+          if (directScales.every((existing) => Math.abs(hSc - existing) > 0.015)) {
+            directScales.push(hSc);
+          }
+        }
+        for (const dSc of baseDirectScales) {
+          if (directScales.every((existing) => Math.abs(dSc - existing) > 0.01)) {
+            directScales.push(dSc);
+          }
+        }
+
         for (let di = 0; di < directScales.length; di++) {
           if (isScanCancelled(token)) return null;
           const sc = directScales[di];
@@ -1987,7 +2134,7 @@
             zeroFolds(folds);
             if (hit) return { ...hit, scale: sc };
           }
-          if (di > 0 && di % 3 === 0) {
+          if (di > 0 && di % 2 === 0) {
             await tick();
             if (isScanCancelled(token)) return null;
           }
@@ -2009,7 +2156,7 @@
           const folds = buildFolds(gray, w, h, grid[i], rad, null, SWEEP_CAP);
           energies[i] = folds ? foldEnergy(folds) : 0;
           zeroFolds(folds);
-          if (i % 12 === 0) {
+          if (i % 8 === 0) {
             if (onStep) onStep(0.35 + 0.45 * (i / Math.max(1, grid.length)));
             say(label + ' · ricerca scala ' + Math.round((i / grid.length) * 100) + '%');
             await tick();
@@ -2033,7 +2180,7 @@
         for (const i of order) {
           if (prom[i] <= 1.15) break;
           if (picked.every((j) => Math.abs(Math.log(grid[i] / grid[j])) > 0.02)) picked.push(i);
-          if (picked.length >= 10) break;
+          if (picked.length >= 12) break;
         }
         energies.fill(0);
         prom.fill(0);
@@ -2046,7 +2193,8 @@
           await tick();
           if (isScanCancelled(token)) return null;
           const fine = [];
-          for (let d = -0.0045; d <= 0.0045 + 1e-9; d += 0.0005) {
+          let stepCount = 0;
+          for (let d = -0.0055; d <= 0.0055 + 1e-9; d += 0.0005) {
             if (isScanCancelled(token)) {
               for (const f of fine) zeroFolds(f.folds);
               return null;
@@ -2054,10 +2202,18 @@
             const sc = c * (1 + d);
             const folds = buildFolds(gray, w, h, sc, rad, null, FINE_CAP);
             if (folds) fine.push({ sc, folds, e: foldEnergy(folds) });
+            stepCount++;
+            if (stepCount % 6 === 0) {
+              await tick();
+              if (isScanCancelled(token)) {
+                for (const f of fine) zeroFolds(f.folds);
+                return null;
+              }
+            }
           }
           fine.sort((x, y) => y.e - x.e);
           let best = null;
-          for (const f of fine.slice(0, 3)) {
+          for (const f of fine.slice(0, 4)) {
             const hit = verifyFolds(f.folds);
             if (hit && (!best || hit.confidence > best.confidence)) best = { ...hit, scale: f.sc };
           }
@@ -2066,7 +2222,7 @@
             return best;
           }
           if (multiWindow) {
-            for (const f of fine.slice(0, 3)) {
+            for (const f of fine.slice(0, 4)) {
               for (const win of VERIFY_WINDOWS) {
                 if (isScanCancelled(token)) {
                   for (const item of fine) zeroFolds(item.folds);
@@ -2078,6 +2234,11 @@
                 zeroFolds(wf);
                 if (cg.owned) cg.g.fill(0);
                 if (hitW && (!best || hitW.confidence > best.confidence)) best = { ...hitW, scale: f.sc };
+              }
+              await tick();
+              if (isScanCancelled(token)) {
+                for (const item of fine) zeroFolds(item.folds);
+                return null;
               }
               if (best) {
                 for (const item of fine) zeroFolds(item.folds);
@@ -2145,7 +2306,7 @@
                 activePState,
                 (m) => say('🔭 ' + m),
                 label,
-                reg.name === 'intera',
+                reg.name === 'intera' || reg.name === 'schermo-interno-foto' || reg.name === 'auto-bordi',
                 (subFrac) => {
                   scanProgressRatio = rStart + (rEnd - rStart) * (baseFrac + unitFrac * subFrac);
                   updateTimerDisplay(false);
@@ -2180,66 +2341,75 @@
         if (isScanCancelled(token)) return null;
         const [rStart, rEnd] = stageRange;
         const phoneCfg = getStageConfig('phone_camera', baseGray, w, h);
-        // 💡 Prima passata su immagine con contrasto locale e attenuazione riflessi
-        const enhanced = enhanceLocalContrast(baseGray, w, h);
-        try {
-          const hitEnh = await extractFromGray(
-            enhanced,
-            w,
-            h,
-            phoneCfg,
-            previewState,
-            (m) => onProgress('📸 riflessi/contrasto · ' + m),
-            [rStart, rStart + (rEnd - rStart) * 0.42],
-            token
-          );
-          if (isScanCancelled(token)) return null;
-          if (hitEnh) return { ...hitEnh, region: hitEnh.region + '+riflessi/contrasto' };
-        } finally {
-          enhanced.fill(0);
-        }
 
-        // 🔄 Angoli ordinati dalle micro-inclinazioni più comuni alle inclinazioni più marcate
-        const angles = [-1.5, 1.5, -3.0, 3.0, -5.0, 5.0, -7.5, 7.5, -10.0, 10.0];
-        const rotCfg = {
-          ...phoneCfg,
-          regions: phoneCfg.regions.slice(0, 6),
-          directScales: [0.75, 0.65, 0.85, 1.0, 0.5, 1.25],
-          sweep: null,
-          passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.10 }]
-        };
-        const span = (rEnd - rStart) * 0.58;
-        for (let ai = 0; ai < angles.length; ai++) {
-          if (isScanCancelled(token)) return null;
-          const ang = angles[ai];
-          const s0 = rStart + (rEnd - rStart) * 0.42 + span * (ai / angles.length);
-          const s1 = s0 + span / angles.length;
-          scanProgressRatio = s0;
-          updateTimerDisplay(false);
-          onProgress('📸 inclinazione ' + (ang > 0 ? '+' : '') + ang + '°');
-          await tick();
-          if (isScanCancelled(token)) return null;
-          const rotated = rotateBilinear(baseGray, w, h, ang);
+        // 📱 Ritaglio preliminare sull'area interna dello schermo per ridurre sfondo, cornice e barre
+        const screenCropWin = detectPhotoScreenCropWindow(baseGray, w, h);
+        const screenCrop = cropGray(baseGray, w, h, screenCropWin);
+
+        try {
+          // 💡 Prima passata su immagine con contrasto locale e attenuazione riflessi
+          const enhanced = enhanceLocalContrast(screenCrop.g, screenCrop.w, screenCrop.h);
           try {
-            const hitRot = await extractFromGray(
-              rotated,
-              w,
-              h,
-              rotCfg,
-              null,
-              (m) => onProgress('📸 rot ' + (ang > 0 ? '+' : '') + ang + '° · ' + m),
-              [s0, s1],
+            const hitEnh = await extractFromGray(
+              enhanced,
+              screenCrop.w,
+              screenCrop.h,
+              phoneCfg,
+              previewState,
+              (m) => onProgress('📸 riflessi/contrasto · ' + m),
+              [rStart, rStart + (rEnd - rStart) * 0.42],
               token
             );
             if (isScanCancelled(token)) return null;
-            if (hitRot) {
-              return { ...hitRot, region: hitRot.region + ' (rot ' + (ang > 0 ? '+' : '') + ang + '°)' };
-            }
+            if (hitEnh) return { ...hitEnh, region: hitEnh.region + '+riflessi/contrasto' };
           } finally {
-            rotated.fill(0);
+            enhanced.fill(0);
           }
+
+          // 🔄 Angoli ordinati dalle micro-inclinazioni più comuni alle inclinazioni più marcate
+          const angles = [-1.5, 1.5, -3.0, 3.0, -5.0, 5.0, -7.5, 7.5, -10.0, 10.0];
+          const rotCfg = {
+            ...phoneCfg,
+            regions: phoneCfg.regions.slice(0, 6),
+            directScales: [0.75, 0.65, 0.85, 0.55, 1.0, 0.45, 1.25],
+            sweep: null,
+            passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.10 }]
+          };
+          const span = (rEnd - rStart) * 0.58;
+          for (let ai = 0; ai < angles.length; ai++) {
+            if (isScanCancelled(token)) return null;
+            const ang = angles[ai];
+            const s0 = rStart + (rEnd - rStart) * 0.42 + span * (ai / angles.length);
+            const s1 = s0 + span / angles.length;
+            scanProgressRatio = s0;
+            updateTimerDisplay(false);
+            onProgress('📸 inclinazione ' + (ang > 0 ? '+' : '') + ang + '°');
+            await tick();
+            if (isScanCancelled(token)) return null;
+            const rotated = rotateBilinear(screenCrop.g, screenCrop.w, screenCrop.h, ang);
+            try {
+              const hitRot = await extractFromGray(
+                rotated,
+                screenCrop.w,
+                screenCrop.h,
+                rotCfg,
+                null,
+                (m) => onProgress('📸 rot ' + (ang > 0 ? '+' : '') + ang + '° · ' + m),
+                [s0, s1],
+                token
+              );
+              if (isScanCancelled(token)) return null;
+              if (hitRot) {
+                return { ...hitRot, region: hitRot.region + ' (rot ' + (ang > 0 ? '+' : '') + ang + '°)' };
+              }
+            } finally {
+              rotated.fill(0);
+            }
+          }
+          return null;
+        } finally {
+          if (screenCrop.owned) screenCrop.g.fill(0);
         }
-        return null;
       };
 
       /**
@@ -2547,6 +2717,8 @@
 
         const currentToken = ++scanToken;
         isRunning = true;
+        setImageInputLock(true);
+        setScanProfileLock(true);
         syncScanButtonState();
         startScanTimer();
         setStatus('⏳ Stato: scansione carico forense in corso...');
@@ -2654,8 +2826,8 @@
        * @returns {void}
        */
       const loadImageBlob = (blob) => {
-        if (isRunning) {
-          setStatus('<span class="warn">⚠️ Stato:</span> scansione in corso. Premi "🧨 Bonifica e stop" per fermarla e caricare un\'altra immagine.');
+        if (isRunning || isImageLocked) {
+          setStatus('<span class="warn">⚠️ Stato:</span> inserimento immagine bloccato. Premi "🧨 Bonifica e stop" per sbloccarlo.');
           return;
         }
         if (!isSupportedImageBlob(blob)) {
@@ -2683,7 +2855,7 @@
           img.onload = () => {
             loadedImage = img;
             origPreview.src = srcStr;
-            setImageInputLock(false);
+            setImageInputLock(true);
             syncScanButtonState();
             setStatus(`🖼️ Stato: caricata ${img.naturalWidth}×${img.naturalHeight}. Premi "🔬 Avvia scansione" per avviare.`);
           };
@@ -2778,6 +2950,7 @@
         loadedImage = null;
         fileInput.value = '';
         setImageInputLock(false);
+        setScanProfileLock(false);
         syncScanButtonState();
         fileLabel.textContent = '📁 Nessun file selezionato';
         origPreview.removeAttribute('src');
@@ -2803,7 +2976,7 @@
       });
       if (browseLabel) {
         browseLabel.addEventListener('click', (e) => {
-          if (isImageLocked) {
+          if (isImageLocked || isRunning) {
             e.preventDefault();
             e.stopPropagation();
             return;
@@ -2812,12 +2985,12 @@
         });
       }
       mediaDropBox.addEventListener('click', (e) => {
-        if (isImageLocked) return;
+        if (isImageLocked || isRunning) return;
         if (browseLabel && (e.target === browseLabel || browseLabel.contains(e.target))) return;
         fileInput.click();
       });
       mediaDropBox.addEventListener('keydown', (e) => {
-        if (isImageLocked) return;
+        if (isImageLocked || isRunning) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           fileInput.click();
@@ -2825,7 +2998,7 @@
       });
       mediaDropBox.addEventListener('dragover', (e) => {
         e.preventDefault();
-        if (isImageLocked) {
+        if (isImageLocked || isRunning) {
           if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
           return;
         }
@@ -2836,12 +3009,12 @@
       mediaDropBox.addEventListener('drop', (e) => {
         e.preventDefault();
         mediaDropBox.classList.remove('dragover');
-        if (isImageLocked) return;
+        if (isImageLocked || isRunning) return;
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
         if (f) loadImageBlob(f);
       });
       window.addEventListener('paste', (e) => {
-        if (isImageLocked) return;
+        if (isImageLocked || isRunning) return;
         const items = e.clipboardData && e.clipboardData.items;
         if (!items) return;
         for (let i = 0; i < items.length; i++) {
