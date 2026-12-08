@@ -9,6 +9,8 @@ platforms:
   - web
 categories:
   - document-management
+  - it-security
+  - application-development
 organisation:
   name: zero419-web
   uri: https://github.com/zero419-web/
@@ -112,11 +114,3 @@ localisation:
   localisationReady: false
   availableLanguages:
     - it-IT
-IT:
-  countryExtensionVersion: "1.0"
-  piattaforme:
-    spid: false
-    cie: false
-    anpr: false
-    pagopa: false
-    io: false
