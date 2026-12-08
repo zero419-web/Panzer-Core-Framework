@@ -1,3 +1,8 @@
+> [!TIP]
+> 🇮🇹 **Catalogo Software PA  ( Developers Italia ):**
+>
+> **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**.
+
 ![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v7.x+-1f4e79)
 
 <p align="center">
@@ -564,6 +569,11 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 ---
 
 ## 📖 Documentazione Ufficiale
+
+> [!TIP]
+> 🇮🇹 **Catalogo Software PA  ( Developers Italia ):**
+>
+> **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**.
 
 > [!NOTE]
 > 🔍🚀 Per l'analisi dettagliata dei vettori crittografici, le metriche forensi di stabilità e gli scenari applicativi per Enti e Pubblica Amministrazione, consulta la **[📚 Wiki Ufficiale del Progetto](https://github.com/zero419-web/Panzer-Core-Framework/wiki)**.
