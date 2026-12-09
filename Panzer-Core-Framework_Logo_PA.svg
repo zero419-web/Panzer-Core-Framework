@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="Panzer-Core-Framework Logo PA">
+  <defs>
+    <linearGradient id="metallic-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff3a8"/>
+      <stop offset="22%" stop-color="#e5b836"/>
+      <stop offset="48%" stop-color="#b88614"/>
+      <stop offset="74%" stop-color="#f7d768"/>
+      <stop offset="100%" stop-color="#9e6d09"/>
+    </linearGradient>
+    <style>
+      .navy { fill: #164484; }
+      .navy-stroke { stroke: #164484; stroke-linecap: round; stroke-linejoin: round; }
+      .olive { fill: #5e6a46; }
+      .olive-dark { fill: #4a5536; }
+      .dark { fill: #18232c; }
+      .gold-metal { fill: url(#metallic-gold); }
+      .red { fill: #dc2626; }
+      .green { fill: #187a38; }
+      .leaf-violet { fill: #6d28d9; stroke: #4c1d95; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+      .font-main { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-weight: 700; }
+    </style>
+  </defs>
+  <rect x="550" y="135" width="228" height="48" rx="24" class="navy"/>
+  <text x="664" y="165" text-anchor="middle" class="gold-metal font-main" font-size="20" letter-spacing="-0.3">PA &amp; EU OSS Catalog</text>
+  <g class="navy-stroke" fill="none">
+    <path d="M 322 222 C 324 275, 342 325, 378 352" stroke-width="16"/>
+    <path d="M 294 224 C 296 285, 322 338, 366 364" stroke-width="14"/>
+    <path d="M 478 222 C 476 275, 458 325, 422 352" stroke-width="16"/>
+    <path d="M 506 224 C 504 285, 478 338, 434 364" stroke-width="14"/>
+  </g>
+  <rect x="286" y="268" width="34" height="14" rx="7" transform="rotate(-14 303 275)" class="gold-metal" stroke="#164484" stroke-width="5"/>
+  <rect x="480" y="268" width="34" height="14" rx="7" transform="rotate(14 497 275)" class="gold-metal" stroke="#164484" stroke-width="5"/>
+  <g id="helmet">
+    <path d="M 272 206 C 272 108, 325 56, 400 56 C 475 56, 528 108, 528 206 Z" class="olive" stroke="#164484" stroke-width="11" stroke-linejoin="round"/>
+    <path d="M 273 182 Q 400 170 527 182 L 529 204 Q 400 192 271 204 Z" class="olive-dark"/>
+    <path d="M 268 202 Q 400 188 532 202 C 542 214, 540 232, 526 234 Q 400 214 274 234 C 260 232, 258 214, 268 202 Z" class="olive" stroke="#164484" stroke-width="11" stroke-linejoin="round"/>
+    <circle cx="310" cy="174" r="12" class="navy" stroke="#164484" stroke-width="3"/>
+    <circle cx="400" cy="134" r="41" class="dark"/>
+    <g transform="translate(400, 136)">
+      <path d="M -25 2 C -25 -10, -20 -16, -22 -24 C -16 -24, -12 -20, -9 -18 C -4 -20, 4 -20, 9 -18 C 12 -20, 16 -24, 22 -24 C 20 -16, 25 -10, 25 2 C 25 14, 15 19, 0 19 C -15 19, -25 14, -25 2 Z" class="gold-metal"/>
+      <path d="M -11 17 L 11 17 L 12 37 L -12 37 Z" class="gold-metal"/>
+      <path d="M -10 28 C -20 28, -24 23, -29 19 C -31 17, -33 20, -31 22 C -25 28, -19 33, -10 33 Z" class="gold-metal"/>
+    </g>
+  </g>
+  <g id="star-emblem">
+    <path d="M 366 474 L 386 508 L 414 508 L 434 474" fill="none" stroke="#164484" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 380 510 L 420 510 L 427 546 L 373 546 Z" class="navy" stroke="#164484" stroke-width="5" stroke-linejoin="round"/>
+    <line x1="378" y1="516" x2="422" y2="516" stroke="url(#metallic-gold)" stroke-width="3.5"/>
+    <polygon points="400,242 438,360 562,360 462,432 500,548 400,476 300,548 338,432 238,360 362,360"
+             class="navy" stroke="#164484" stroke-width="8" stroke-linejoin="round"/>
+    <text x="400" y="446" text-anchor="middle" class="gold-metal font-main" font-size="112" letter-spacing="-3">PA</text>
+  </g>
+  <g id="olive-wreath-left">
+    <path d="M 378 656 C 345 618, 225 588, 178 468 C 142 375, 165 292, 186 244" fill="none" stroke="#164484" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <g class="leaf-violet">
+      <path d="M 186 244 C 165 232, 158 242, 164 268 C 170 292, 184 302, 190 296 C 196 288, 195 256, 186 244 Z"/>
+      <path d="M 164 282 C 145 296, 146 322, 166 346 C 174 334, 176 304, 164 282 Z"/>
+      <path d="M 152 350 C 126 362, 122 390, 148 416 C 160 402, 164 372, 152 350 Z"/>
+      <path d="M 150 426 C 118 424, 110 452, 144 480 C 162 472, 168 446, 150 426 Z"/>
+      <path d="M 168 494 C 134 494, 130 524, 174 548 C 192 536, 194 510, 168 494 Z"/>
+      <path d="M 212 560 C 174 554, 168 584, 218 606 C 238 594, 236 572, 212 560 Z"/>
+      <path d="M 278 608 C 242 604, 228 626, 254 644 C 282 656, 314 634, 316 620 C 304 612, 290 610, 278 608 Z"/>
+    </g>
+    <g class="leaf-violet">
+      <path d="M 192 292 C 216 276, 244 278, 256 296 C 238 312, 208 312, 192 292 Z"/>
+      <path d="M 176 356 C 198 340, 224 342, 234 360 C 216 376, 190 374, 176 356 Z"/>
+      <path d="M 174 422 C 196 408, 220 412, 228 430 C 210 444, 186 440, 174 422 Z"/>
+      <path d="M 192 486 C 214 476, 238 484, 242 504 C 222 514, 200 506, 192 486 Z"/>
+      <path d="M 234 548 C 258 542, 282 554, 282 574 C 260 580, 240 568, 234 548 Z"/>
+      <path d="M 294 592 C 316 588, 336 604, 332 622 C 312 624, 296 610, 294 592 Z"/>
+    </g>
+    <g stroke="#164484" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="152" cy="316" r="14" class="navy" stroke-width="4"/>
+      <g transform="translate(200, 326)">
+        <circle cx="0" cy="0" r="14" class="red" stroke-width="6"/>
+      </g>
+      <g transform="translate(132, 396)">
+        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
+        <path d="M -13 -6 A 15 15 0 1 1 11 9 Z" class="navy" stroke="none"/>
+      </g>
+      <g transform="translate(154, 466)">
+        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
+        <path d="M -8 -12 A 15 15 0 1 1 13 6 Z" class="navy" stroke="none"/>
+      </g>
+      <g transform="translate(222, 468)">
+        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
+        <path d="M -11 -10 A 15 15 0 1 1 11 10 Z" class="navy" stroke="none"/>
+      </g>
+      <g transform="translate(216, 540)">
+        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
+        <path d="M -3 -14 A 15 15 0 1 1 5 14 Z" class="navy" stroke-width="0"/>
+      </g>
+    </g>
+  </g>
+  <use href="#olive-wreath-left" transform="translate(800, 0) scale(-1, 1)"/>
+  <rect x="335" y="576" width="130" height="46" rx="23" class="navy"/>
+  <text x="400" y="605" text-anchor="middle" class="gold-metal font-main" font-size="22">EUPL 1.2</text>
+  <text x="400" y="726" text-anchor="middle" class="dark font-main" font-size="56" letter-spacing="-1.2">Panzer-Core-Framework</text>
+</svg>

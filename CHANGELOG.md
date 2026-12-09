@@ -789,7 +789,31 @@
 
 <br>
 <details>
-<summary><strong>🔬 NOVITÀ v3.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+<summary><strong>🔬🧬 NOVITÀ v3.3 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+
+<br>
+
+- 📷🧲 **Aggancio Fotografico Multi-Area & Multi-Reticolo (`runPhotoLock`, `estimateLattice`, `samplePlane`):** <br> Stima passo e inclinazione del reticolo 64×64 tramite autocorrelazione FFT 2D pesata contro testo e bordi su più aree dell'immagine ( **inclusa piramide ridotta per zoom estremi, sottomultipli `P/2` e `P/3`, raffinamento locale di scala/angolo e finestre raddrizzate crescenti** ).
+
+  - ℹ️ **Cosa fa:** aggancia il reticolo anche su foto grandi, inclinate, compresse ( **come quelle inviate tramite WhatsApp** ) o con ingrandimenti marcati.
+
+<br>
+
+- 🧩🔀 **Tessere Indipendenti & Incrocio di Fase su Aree Degradate (`runPhotoTiles`, `enhanceLocalContrast`, `rotateBilinear`, `runPhonePhotoStage`):** <br> Valuta e ordina le finestre del reticolo per energia, raffina scala e inclinazione sulle tessere migliori, applica filtro fine per immagini molto compresse/sfocate/sovraesposte, allinea per fase le finestre coerenti (`foto·incrocio`) e affianca contrasto locale anti-riflesso e rotazioni angolari.
+
+  - ℹ️ **Cosa fa:** recupera il payload anche quando porzioni dell'immagine sono sfocate, sovraesposte, con riflessi o compresse, isolando le finestre sane o sommando solo quelle coerenti.
+
+<br>
+
+- 🔬🎯 **Stima Periodica Scale, Residuo Mirato & Gestione Foto Pesanti (`estimatePeriodicScaleHints`, `showFoundResidual`):** <br> Affianca suggerimenti di scala basati sulla periodicità del residuo, mostra nel riquadro High-Pass il residuo dell'area e della scala effettivamente vincenti e riduce la risoluzione di lavoro oltre i 16 MP per mantenere fluida la scansione sulle foto ad alta risoluzione.
+
+  - ℹ️ **Cosa fa:** velocizza la ricerca delle scale probabili, rende leggibile il residuo del riscontro trovato e previene blocchi o lentezze sulle foto molto grandi.
+
+</details>
+<br>
+
+<details>
+<summary><strong>🔬🧬 NOVITÀ v3.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
 
@@ -820,7 +844,7 @@
 <br>
 
 <details>
-<summary><strong>🔬 NOVITÀ v2.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+<summary><strong>🔬🧬 NOVITÀ v2.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
 
@@ -839,7 +863,7 @@
 <br>
 
 <details>
-<summary><strong>🔬 NOVITÀ v1.6 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+<summary><strong>🔬🧬 NOVITÀ v1.6 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
 

@@ -2,7 +2,7 @@
 ================================================================================
   🔬🧬 PANZER ANALISI FORENSE DEMO
   ( PANZER_ANALISI_FORENSE_DEMO.html )
-  v3.0
+  v3.3
   
   ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
 ================================================================================
@@ -66,7 +66,7 @@
   ">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.0 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.3 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -1310,6 +1310,10 @@
         if (m) return 'Segmento ' + m[1] + '/8';
         m = n.match(/^griglia·pagina-(\d)$/);
         if (m) return 'Reticolo · pagina ' + m[1];
+        if (n === 'foto·tessera') return 'Foto · tessera sana isolata';
+        if (n === 'foto·incrocio') return 'Foto · incrocio di finestre sane';
+        m = n.match(/^foto·area-(\d)$/);
+        if (m) return 'Foto raddrizzata · area ' + m[1];
         const map = {
           'intera': 'Immagine intera', 'centro': 'Centro', 'centro-ampio': 'Centro esteso', 'alto-sx': 'Alto sinistra', 'alto-dx': 'Alto destra',
           'basso-sx': 'Basso sinistra', 'basso-dx': 'Basso destra', 'meta-superiore': 'Metà superiore', 'meta-inferiore': 'Metà inferiore',
@@ -1324,7 +1328,7 @@
       };
       /** Nomi leggibili delle fasi di analisi. */
       const STAGE_LABELS = {
-        'aggancio-griglia': '🧲 Aggancio reticolo', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
+        'aggancio-griglia': '🧲 Aggancio reticolo', 'aggancio-foto': '📷 Aggancio fotografico', 'aggancio-tessere': '🧩 Tessere indipendenti', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
         screenshot: '📱 Acquisizione schermo', adaptive_total: '🧠 Adattiva totale', phone_camera: '📸 Acquisizione fotografica'
       };
       const PROFILE_LABELS = {
@@ -1802,8 +1806,8 @@
        * @param {number} h Altezza.
        * @returns {Float32Array} Matrice ripiegata 64×64.
        */
-      const foldEdgeWeighted = (g, w, h) => {
-        const mean = boxBlur2D(g, w, h, 2);
+      const foldEdgeWeighted = (g, w, h, rad = 2, kw = 1) => {
+        const mean = boxBlur2D(g, w, h, rad);
         const energy = new Float32Array(w * h);
         for (let i = 0; i < energy.length; i++) {
           const d = g[i] - mean[i];
@@ -1818,7 +1822,7 @@
           for (let x = 2; x < w - 2; x++) {
             const i = row + x;
             const v = Math.max(-HP_CLIP, Math.min(HP_CLIP, g[i] - mean[i]));
-            const weight = 1 / (1 + local[i] * local[i]);
+            const weight = 1 / (1 + kw * local[i] * local[i]);
             const c = (y & 63) * PANZER_BLOCK_SIZE + (x & 63);
             sum[c] += weight * v;
             weights[c] += weight;
@@ -2365,7 +2369,8 @@
           return {
             regions: [REGIONS[5], ...ordered8.slice(0, 4), REGIONS[0]],
             directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25], 4),
-            sweep: null,
+            // 🔭 Scala adattiva: stima periodica + sweep energetico limitato alle prime regioni (niente più sole scale fisse)
+            sweep: { lo: 0.25, hi: 2.4, coarse: 0.009, maxRegions: 2 },
             passes: [{ rad: 8, clip: 6.5, flat: 0.18 }]
           };
         }
@@ -2524,6 +2529,10 @@
         if (isScanCancelled(token)) return null;
         if (onStep) onStep(0.35);
         if (!cfg.sweep) return null;
+        if (cfg.sweep.maxRegions) {
+          cfg.sweepDone = (cfg.sweepDone || 0) + 1;
+          if (cfg.sweepDone > cfg.sweep.maxRegions) return null;
+        }
 
         const { lo, hi, coarse } = cfg.sweep;
         const grid = [];
@@ -3238,6 +3247,526 @@
       };
 
       /**
+       * 🔽 Riduzione per media a blocchi di un fattore intero (pre-filtro anti-aliasing per foto ad alta risoluzione).
+       * @param {Float32Array} g Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number} f Fattore intero di riduzione.
+       * @returns {{g: Float32Array, w: number, h: number, owned: boolean}} Piano ridotto.
+       */
+      const boxDownsample = (g, w, h, f) => {
+        if (f <= 1) return { g, w, h, owned: false };
+        const nw = Math.floor(w / f), nh = Math.floor(h / f);
+        const out = new Float32Array(nw * nh);
+        const inv = 1 / (f * f);
+        for (let y = 0; y < nh; y++) {
+          for (let x = 0; x < nw; x++) {
+            let s = 0;
+            for (let j = 0; j < f; j++) {
+              const row = (y * f + j) * w + x * f;
+              for (let i = 0; i < f; i++) s += g[row + i];
+            }
+            out[y * nw + x] = s * inv;
+          }
+        }
+        return { g: out, w: nw, h: nh, owned: true };
+      };
+
+      /**
+       * 🌀🧭 Estrae una finestra ruotata e riscalata: ogni pixel di uscita è campionato in modo bilineare
+       * dal piano sorgente, quindi rotazione, ingrandimento e ritaglio avvengono in un solo passaggio.
+       * @param {Float32Array} src Piano sorgente.
+       * @param {number} sw Larghezza sorgente.
+       * @param {number} sh Altezza sorgente.
+       * @param {number} cx Centro finestra (px sorgente).
+       * @param {number} cy Centro finestra (px sorgente).
+       * @param {number} k Pixel di uscita per pixel sorgente.
+       * @param {number} theta Rotazione in radianti.
+       * @param {number} ow Larghezza di uscita.
+       * @param {number} oh Altezza di uscita.
+       * @returns {Float32Array} Finestra di uscita.
+       */
+      const samplePlane = (src, sw, sh, cx, cy, k, theta, ow, oh) => {
+        const out = new Float32Array(ow * oh);
+        const c = Math.cos(theta) / k, s = Math.sin(theta) / k;
+        const hx = ow / 2, hy = oh / 2;
+        const maxX = sw - 1.001, maxY = sh - 1.001;
+        for (let y = 0; y < oh; y++) {
+          const dy = y - hy;
+          let sx = cx + (-hx) * c - dy * s;
+          let sy = cy + (-hx) * s + dy * c;
+          for (let x = 0; x < ow; x++, sx += c, sy += s) {
+            const px = sx < 0 ? 0 : (sx > maxX ? maxX : sx);
+            const py = sy < 0 ? 0 : (sy > maxY ? maxY : sy);
+            const x0 = px | 0, y0 = py | 0;
+            const fx = px - x0, fy = py - y0;
+            const i = y0 * sw + x0;
+            out[y * ow + x] = (src[i] * (1 - fx) + src[i + 1] * fx) * (1 - fy) + (src[i + sw] * (1 - fx) + src[i + sw + 1] * fx) * fy;
+          }
+        }
+        return out;
+      };
+
+      /**
+       * 🧭📐 Stima passo e rotazione del reticolo 64×64 con l'autocorrelazione bidimensionale del residuo
+       * (pesato contro testo e bordi): i picchi formano un reticolo di cui si legge lunghezza e angolo.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number} [cxFrac=0.5] Centro orizzontale dell'area (frazione).
+       * @param {number} [cyFrac=0.5] Centro verticale dell'area (frazione).
+       * @returns {Array<{period: number, theta: number, score: number}>} Candidati dal più probabile (passo in px sorgente).
+       */
+      const estimateLattice = (gray, w, h, cxFrac = 0.5, cyFrac = 0.5) => {
+        const span = Math.min(w, h, 2048);
+        const f = span > 1100 ? 2 : 1;
+        let n = 256;
+        while (n * 2 <= Math.floor(span / f)) n *= 2;
+        if (Math.floor(span / f) < 256) return [];
+        const side = n * f;
+        const x0 = Math.max(0, Math.min(w - side, Math.round(cxFrac * w - side / 2)));
+        const y0 = Math.max(0, Math.min(h - side, Math.round(cyFrac * h - side / 2)));
+        const cg = new Float32Array(side * side);
+        for (let y = 0; y < side; y++) cg.set(gray.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + side), y * side);
+        const ds = boxDownsample(cg, side, side, f);
+        const g = ds.g;
+        const mean = boxBlur2D(g, n, n, 2);
+        const energy = new Float32Array(n * n);
+        for (let i = 0; i < energy.length; i++) energy[i] = Math.min(400, (g[i] - mean[i]) ** 2);
+        const local = boxBlur2D(energy, n, n, 2);
+        const re = new Float64Array(n * n), im = new Float64Array(n * n);
+        let avg = 0;
+        for (let i = 0; i < re.length; i++) {
+          re[i] = Math.max(-4, Math.min(4, g[i] - mean[i])) / (1 + local[i] * local[i]);
+          avg += re[i];
+        }
+        avg /= re.length;
+        for (let i = 0; i < re.length; i++) re[i] -= avg;
+        const fft2 = () => {
+          const rr = new Float64Array(n), ii = new Float64Array(n);
+          for (let y = 0; y < n; y++) {
+            for (let x = 0; x < n; x++) { rr[x] = re[y * n + x]; ii[x] = im[y * n + x]; }
+            fftInPlace(rr, ii);
+            for (let x = 0; x < n; x++) { re[y * n + x] = rr[x]; im[y * n + x] = ii[x]; }
+          }
+          for (let x = 0; x < n; x++) {
+            for (let y = 0; y < n; y++) { rr[y] = re[y * n + x]; ii[y] = im[y * n + x]; }
+            fftInPlace(rr, ii);
+            for (let y = 0; y < n; y++) { re[y * n + x] = rr[y]; im[y * n + x] = ii[y]; }
+          }
+        };
+        fft2();
+        for (let i = 0; i < re.length; i++) { re[i] = re[i] * re[i] + im[i] * im[i]; im[i] = 0; }
+        fft2();
+        // Mappa dei ritardi centrata sull'origine, normalizzata sul valore a ritardo zero
+        const M = new Float32Array(n * n);
+        const norm = re[0] || 1;
+        const half = n >> 1;
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            M[((y + half) % n) * n + ((x + half) % n)] = re[y * n + x] / norm;
+          }
+        }
+        const base = boxBlur2D(M, n, n, 10);
+        const score = new Float32Array(n * n);
+        for (let i = 0; i < score.length; i++) score[i] = M[i] - base[i];
+        const LMIN = 12, LMAX = Math.min(half - 12, 260);
+        const peaks = [];
+        for (let dy = -LMAX; dy <= LMAX; dy++) {
+          for (let dx = -LMAX; dx <= LMAX; dx++) {
+            if (dy < 0 || (dy === 0 && dx <= 0)) continue;
+            const r2 = dx * dx + dy * dy;
+            if (r2 < LMIN * LMIN || r2 > LMAX * LMAX) continue;
+            const i = (dy + half) * n + dx + half;
+            const v = score[i];
+            if (v <= 0) continue;
+            if (v >= score[i - 1] && v > score[i + 1] && v >= score[i - n] && v > score[i + n] &&
+                v >= score[i - n - 1] && v >= score[i - n + 1] && v >= score[i + n - 1] && v >= score[i + n + 1]) {
+              peaks.push({ x: dx, y: dy, s: v });
+            }
+          }
+        }
+        peaks.sort((a, b) => b.s - a.s);
+        const top = peaks.slice(0, 60);
+        const sub = (px, py) => {
+          const i = (py + half) * n + px + half;
+          const bx = score[i - 1] - 2 * score[i] + score[i + 1];
+          const by = score[i - n] - 2 * score[i] + score[i + n];
+          return {
+            x: px + (bx ? 0.5 * (score[i - 1] - score[i + 1]) / bx : 0),
+            y: py + (by ? 0.5 * (score[i - n] - score[i + n]) / by : 0)
+          };
+        };
+        // Affina un vettore del reticolo con le sue armoniche (2×, 3×): maggiore precisione su angolo e passo
+        const refine = (v) => {
+          let vx = v.x, vy = v.y;
+          for (let k = 2; k <= 4; k++) {
+            const tx = Math.round(vx * k), ty = Math.round(vy * k);
+            let best = null;
+            for (let yy = ty - 3; yy <= ty + 3; yy++) {
+              for (let xx = tx - 3; xx <= tx + 3; xx++) {
+                if (Math.abs(xx) >= half - 2 || Math.abs(yy) >= half - 2) continue;
+                const val = score[(yy + half) * n + xx + half];
+                if (val > 0 && (!best || val > best.v)) best = { xx, yy, v: val };
+              }
+            }
+            if (!best || best.v < 0.0004) break;
+            const p = sub(best.xx, best.yy);
+            vx = p.x / k; vy = p.y / k;
+          }
+          return { x: vx, y: vy };
+        };
+        const out = [];
+        for (let a = 0; a < top.length; a++) {
+          for (let b = a + 1; b < top.length; b++) {
+            const A = top[a], B = top[b];
+            const la = Math.hypot(A.x, A.y), lb = Math.hypot(B.x, B.y);
+            if (Math.abs(la - lb) / Math.max(la, lb) > 0.06) continue;
+            const dot = (A.x * B.x + A.y * B.y) / (la * lb);
+            if (Math.abs(dot) > 0.2) continue;
+            out.push({ A, B, s: A.s + B.s });
+          }
+        }
+        out.sort((p, q) => q.s - p.s);
+        const res = [];
+        for (const o of out) {
+          const a = refine(sub(o.A.x, o.A.y)), b = refine(sub(o.B.x, o.B.y));
+          const period = ((Math.hypot(a.x, a.y) + Math.hypot(b.x, b.y)) / 2) * f;
+          let ta = Math.atan2(a.y, a.x), tb = Math.atan2(b.y, b.x) - Math.PI / 2;
+          // Porta l'angolo in (-45°, 45°] e media i due assi
+          const wrap = (t) => { while (t > Math.PI / 4) t -= Math.PI / 2; while (t <= -Math.PI / 4) t += Math.PI / 2; return t; };
+          ta = wrap(ta); tb = wrap(tb);
+          const theta = Math.abs(ta - tb) < 0.1 ? (ta + tb) / 2 : ta;
+          if (res.every((r) => Math.abs(Math.log(period / r.period)) > 0.02 || Math.abs(theta - r.theta) > 0.02)) {
+            res.push({ period, theta, score: o.s });
+          }
+          if (res.length >= 3) break;
+        }
+        ds.owned && ds.g.fill(0);
+        cg.fill(0); M.fill(0); base.fill(0); score.fill(0); re.fill(0); im.fill(0);
+        return res;
+      };
+
+      /**
+       * 📷🔭 Aggancio fotografico: per foto reali (inclinazione, prospettiva, obiettivo, alta risoluzione).
+       * Stima reticolo e rotazione in più aree, affina angolo e scala con l'energia del ripiegamento
+       * e tenta la decodifica CRC32 su finestre raddrizzate di dimensione crescente.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Function} onProgress Callback di avanzamento testuale.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense oppure null.
+       */
+      let photoTrace = [];
+      const runPhotoLock = async (baseGray, w, h, onProgress, token = scanToken) => {
+        photoTrace = [];
+        const t0 = performance.now();
+        const BUDGET_MS = 55000;
+        const DEG = Math.PI / 180;
+        const levels = new Map();
+        const getLevel = (f) => {
+          if (!levels.has(f)) levels.set(f, boxDownsample(baseGray, w, h, f));
+          return levels.get(f);
+        };
+        const centers = [[0.5, 0.5], [0.32, 0.36], [0.68, 0.36], [0.32, 0.7], [0.68, 0.7]];
+        let result = null;
+        try {
+          for (let ci = 0; ci < centers.length && !result; ci++) {
+            if (isScanCancelled(token) || performance.now() - t0 > BUDGET_MS) break;
+            const [fx, fy] = centers[ci];
+            const cx = fx * w, cy = fy * h;
+            onProgress('📷 Analisi fotografica · area ' + (ci + 1) + '/' + centers.length + ' · stima reticolo');
+            await tick();
+            if (isScanCancelled(token)) return null;
+            // Passo 1: risoluzione piena. Passo 4: immagine ridotta, per zoom estremi dove il reticolo è larghissimo.
+            for (const pyr of (ci < 2 && Math.min(w, h) >= 1200 ? [1, 4] : [1])) {
+            if (result) break;
+            let found;
+            if (pyr === 1) found = estimateLattice(baseGray, w, h, fx, fy).slice(0, 2);
+            else {
+              const ds = getLevel(pyr);
+              found = estimateLattice(ds.g, ds.w, ds.h, fx, fy).slice(0, 2).map((lt) => ({ ...lt, period: lt.period * pyr }));
+            }
+            // Nessuna periodicità credibile (immagine senza reticolo): si scarta subito
+            found = found.filter((lt) => lt.score >= 0.025);
+            // Il picco può ccadere su un multiplo del passo vero: si provano anche P/2 e P/3 (scala plausibile 0.03–3.5)
+            const lattices = [];
+            const addLat = (lt) => {
+              const sc = PANZER_BLOCK_SIZE / lt.period;
+              if (sc < 0.03 || sc > 3.5) return;
+              if (lattices.every((o) => Math.abs(o.period / lt.period - 1) > 0.05)) lattices.push(lt);
+            };
+            for (const lt of found) addLat(lt);
+            for (const lt of found.slice(0, 1)) for (const k of [2, 3]) addLat({ ...lt, period: lt.period / k });
+            if (ci > 0) lattices.length = Math.min(lattices.length, 3);
+            for (let li = 0; li < lattices.length && !result; li++) {
+              if (performance.now() - t0 > BUDGET_MS) break;
+              const lat = lattices[li];
+              const sc0 = PANZER_BLOCK_SIZE / lat.period;
+              photoTrace.push({ sc: sc0, th: lat.theta, score: lat.score });
+              const f = Math.max(1, Math.floor(0.7 / sc0));
+              const lv = getLevel(f);
+              const fold = (sc, th, size, rad = 2, kw = 1) => {
+                const plane = samplePlane(lv.g, lv.w, lv.h, cx / f, cy / f, sc * f, th, size, size);
+                const F = foldEdgeWeighted(plane, size, size, rad, kw);
+                plane.fill(0);
+                return F;
+              };
+              // Finestra di stima limitata all'immagine: con zoom estremo il reticolo occupa poche celle
+              const fit0 = Math.floor(0.92 * Math.min(cx, w - cx, cy, h - cy) * 2 * sc0 / 32) * 32;
+              const eSize = Math.max(128, Math.min(384, fit0));
+              const energyOf = (sc, th) => {
+                const F = fold(sc, th, eSize);
+                const e = foldEnergy([F]);
+                F.fill(0);
+                return e;
+              };
+              let best = { e: -1, sc: sc0, th: lat.theta };
+              let stepA = 0.3 * DEG, stepS = 0.006;
+              let n = 0;
+              for (let round = 0; round < 3; round++) {
+                const c0 = { ...best };
+                for (let ia = -2; ia <= 2; ia++) {
+                  for (let is = -2; is <= 2; is++) {
+                    if (round > 0 && (Math.abs(ia) > 1 || Math.abs(is) > 1)) continue;
+                    const sc = c0.sc * (1 + is * stepS), th = c0.th + ia * stepA;
+                    const e = energyOf(sc, th);
+                    if (e > best.e) best = { e, sc, th };
+                    if (++n % 3 === 0) {
+                      onProgress('📷 Area ' + (ci + 1) + '/' + centers.length + ' · reticolo ' + (PANZER_BLOCK_SIZE / best.sc).toFixed(1) + ' px · inclinazione ' + (best.th / DEG).toFixed(2) + '°');
+                      await tick();
+                      if (isScanCancelled(token)) return null;
+                    }
+                  }
+                }
+                stepA /= 2;
+                stepS /= 2;
+              }
+              // Finestre crescenti fino all'area disponibile: più superficie = più rumore di compressione mediato
+              const fit = Math.floor(0.92 * Math.min(cx, w - cx, cy, h - cy) * 2 * best.sc / 32) * 32;
+              const sizes = fit < 384 ? [Math.max(128, fit)] : [512, 768, 384].filter((z) => z <= Math.max(384, fit));
+              for (const z of [1024, 1536]) if (z <= fit) sizes.push(z);
+              if (fit > 768 && !sizes.includes(fit) && fit < 1536) sizes.push(fit);
+              // Due filtri: standard e "fine" (raggio 1, peso anti-testo ridotto) per foto molto compresse
+              // Con finestre piccole (zoom estremo, pochi blocchi) la stima non basta: piccola ricerca locale su scala e angolo
+              const jitter = fit < 512 ? [[0, 0], [-0.003, 0], [0.003, 0], [-0.006, 0], [0.006, 0], [0, -0.25 * DEG], [0, 0.25 * DEG], [-0.0045, 0], [0.0045, 0], [-0.009, 0], [0.009, 0]] : [[0, 0]];
+              decodeLoop:
+              for (const size of sizes) {
+                for (const [dsc, dth] of jitter) {
+                  for (const [rad, kw] of [[2, 1], [1, 0.1]]) {
+                    const scx = best.sc * (1 + dsc), thx = best.th + dth;
+                    const F = fold(scx, thx, size, rad, kw);
+                    const hit = searchFolded(F);
+                    F.fill(0);
+                    if (hit) {
+                      result = {
+                        ...hit,
+                        scale: scx,
+                        region: 'foto·area-' + (ci + 1),
+                        pass: 1,
+                        photo: { cx, cy, theta: thx, f, size }
+                      };
+                      break decodeLoop;
+                    }
+                  }
+                }
+                await tick();
+                if (isScanCancelled(token)) return null;
+              }
+            }
+            }
+          }
+        } finally {
+          for (const lv of levels.values()) if (lv.owned) lv.g.fill(0);
+        }
+        return result;
+      };
+
+
+      /**
+       * 🧩🔬 Tessere indipendenti: ultimo stadio dei profili robusti. Il watermark è ripetuto a tessere 64×64 e
+       * ognuna porta il payload completo con CRC32: se il danno (riflessi, sfocature, zone coperte) è locale basta
+       * una finestra sana. Le finestre sono ordinate per energia del reticolo, i parametri raffinati sulle migliori
+       * e ciascuna decodificata da sola.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Function} onProgress Callback di avanzamento testuale.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense oppure null.
+       */
+      const runPhotoTiles = async (baseGray, w, h, onProgress, token = scanToken) => {
+        const params = [];
+        for (const p of photoTrace.slice().sort((a, b) => (b.score || 0) - (a.score || 0))) {
+          if (params.every((o) => Math.abs(o.sc / p.sc - 1) > 0.05)) params.push(p);
+        }
+        if (!params.length) return null;
+        const t0 = performance.now();
+        const BUDGET_MS = 40000;
+        const DEG = Math.PI / 180;
+        const levels = new Map();
+        const getLevel = (f) => {
+          if (!levels.has(f)) levels.set(f, boxDownsample(baseGray, w, h, f));
+          return levels.get(f);
+        };
+        let result = null;
+        try {
+          const nPar = Math.min(4, params.length);
+          for (let pi = 0; pi < nPar && !result; pi++) {
+            const tp0 = performance.now();
+            const paBudget = BUDGET_MS / nPar;
+            const { sc: sc0, th: th0 } = params[pi];
+            const f = Math.max(1, Math.floor(0.7 / sc0));
+            const lv = getLevel(f);
+            const E = Math.max(128, Math.min(320, Math.floor(0.45 * Math.min(w, h) * sc0 / 32) * 32));
+            const span = E / sc0;
+            const half = span / 2;
+            let stride = span / 2;
+            {
+              const cnt = (Math.floor((w - span) / stride) + 1) * (Math.floor((h - span) / stride) + 1);
+              if (cnt > 100) stride *= Math.sqrt(cnt / 100);
+            }
+            const fold = (cx, cy, sc, th, size, rad = 2, kw = 1) => {
+              const plane = samplePlane(lv.g, lv.w, lv.h, cx / f, cy / f, sc * f, th, size, size);
+              const F = foldEdgeWeighted(plane, size, size, rad, kw);
+              plane.fill(0);
+              return F;
+            };
+            const energyAt = (cx, cy, sc, th) => {
+              const F = fold(cx, cy, sc, th, E);
+              const e = foldEnergy([F]);
+              F.fill(0);
+              return e;
+            };
+            onProgress('🧩 Tessere indipendenti · ipotesi ' + (pi + 1) + ' · reticolo ' + (PANZER_BLOCK_SIZE / sc0).toFixed(0) + ' px · classifica finestre');
+            await tick();
+            const cands = [];
+            let n = 0;
+            for (let cy = half; cy <= h - half + 1; cy += stride) {
+              for (let cx = half; cx <= w - half + 1; cx += stride) {
+                cands.push({ cx: Math.min(cx, w - half), cy: Math.min(cy, h - half), e: 0 });
+              }
+            }
+            for (const c of cands) {
+              c.e = energyAt(c.cx, c.cy, sc0, th0);
+              if (++n % 6 === 0) {
+                await tick();
+                if (isScanCancelled(token)) return null;
+              }
+            }
+            cands.sort((a, b) => b.e - a.e);
+            let bestRef = null;
+            for (let ci = 0; ci < Math.min(6, cands.length) && !result; ci++) {
+              if (isScanCancelled(token)) return result;
+              if (performance.now() - tp0 > paBudget * 0.6) break;
+              const { cx, cy } = cands[ci];
+              onProgress('🧩 Tessere indipendenti · ipotesi ' + (pi + 1) + ' · finestra ' + (ci + 1) + '/6 · raffinamento');
+              let best = { e: -1, sc: sc0, th: th0 };
+              let stepA = 0.3 * DEG, stepS = 0.006;
+              for (let round = 0; round < 3; round++) {
+                const c0 = { ...best };
+                for (let ia = -2; ia <= 2; ia++) {
+                  for (let is = -2; is <= 2; is++) {
+                    if (round > 0 && (Math.abs(ia) > 1 || Math.abs(is) > 1)) continue;
+                    const sc = c0.sc * (1 + is * stepS), th = c0.th + ia * stepA;
+                    const e = energyAt(cx, cy, sc, th);
+                    if (e > best.e) best = { e, sc, th };
+                  }
+                }
+                stepA /= 2;
+                stepS /= 2;
+                await tick();
+                if (isScanCancelled(token)) return null;
+              }
+              if (!bestRef || best.e > bestRef.e) bestRef = { ...best };
+              const jit = [[0, 0], [-0.003, 0], [0.003, 0], [0, -0.25 * DEG], [0, 0.25 * DEG]];
+              tileLoop:
+              for (const size of [E, Math.round(E * 1.5 / 32) * 32]) {
+                for (const [dsc, dth] of jit) {
+                  for (const [rad, kw] of [[2, 1], [1, 0.1]]) {
+                    const scx = best.sc * (1 + dsc), thx = best.th + dth;
+                    const F = fold(cx, cy, scx, thx, size, rad, kw);
+                    const hit = searchFolded(F);
+                    F.fill(0);
+                    if (hit) {
+                      result = { ...hit, scale: scx, region: 'foto·tessera', pass: 1, photo: { cx, cy, theta: thx, f, size } };
+                      break tileLoop;
+                    }
+                  }
+                }
+                await tick();
+                if (isScanCancelled(token)) return null;
+              }
+            }
+            // 🔀 Incrocio: si sommano solo le finestre coerenti tra loro (allineate per fase), scartando la spazzatura
+            if (!result && bestRef && cands.length > 1) {
+              const N = PANZER_BLOCK_SIZE;
+              const align = (ref, F, nr) => {
+                let bc = -2, bdx = 0, bdy = 0;
+                let nf = 0;
+                for (let i = 0; i < F.length; i++) nf += F[i] * F[i];
+                const den = Math.sqrt(nr * nf) || 1;
+                for (let dy = 0; dy < N; dy++) {
+                  for (let dx = 0; dx < N; dx++) {
+                    let a = 0;
+                    for (let y = 0; y < N; y++) {
+                      const ro = y * N, fo = ((y + dy) & 63) * N;
+                      for (let x = 0; x < N; x++) a += ref[ro + x] * F[fo + ((x + dx) & 63)];
+                    }
+                    if (a > bc) { bc = a; bdx = dx; bdy = dy; }
+                  }
+                }
+                return { c: bc / den, dx: bdx, dy: bdy };
+              };
+              const ranked = cands.map((c) => ({ ...c, e: energyAt(c.cx, c.cy, bestRef.sc, bestRef.th) })).sort((a, b) => b.e - a.e).slice(0, 10);
+              onProgress('🔀 Incrocio finestre · ' + ranked.length + ' candidate · allineamento di fase');
+              await tick();
+              consensus:
+              for (const [rad, kw] of [[2, 1], [1, 0.1]]) {
+                if (performance.now() - t0 > BUDGET_MS * 1.6) break;
+                const folds = ranked.map((c) => fold(c.cx, c.cy, bestRef.sc, bestRef.th, E, rad, kw));
+                for (let r = 0; r < Math.min(rad === 2 ? 2 : 1, folds.length) && !result; r++) {
+                  const ref = folds[r];
+                  let nr = 0;
+                  for (let i = 0; i < ref.length; i++) nr += ref[i] * ref[i];
+                  const items = [];
+                  for (let k = 0; k < folds.length; k++) {
+                    if (k === r) continue;
+                    items.push({ k, ...align(ref, folds[k], nr) });
+                    if (isScanCancelled(token)) return null;
+                    await tick();
+                  }
+                  // Solo quelle coerenti (la correlazione casuale resta sotto ~0.06), le migliori per prime
+                  const good = items.filter((it) => it.c >= 0.12).sort((a, b) => b.c - a.c);
+                  const acc = new Float32Array(ref);
+                  let used = 1;
+                  for (const it of good) {
+                    const F = folds[it.k];
+                    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) acc[y * N + x] += F[((y + it.dy) & 63) * N + ((x + it.dx) & 63)];
+                    used++;
+                    const hit = searchFolded(acc);
+                    if (hit) {
+                      const rc = ranked[r];
+                      result = { ...hit, scale: bestRef.sc, region: 'foto·incrocio', pass: 1, photo: { cx: rc.cx, cy: rc.cy, theta: bestRef.th, f, size: E }, merged: used };
+                      break;
+                    }
+                  }
+                  acc.fill(0);
+                  if (result) break consensus;
+                }
+                for (const F of folds) F.fill(0);
+              }
+            }
+          }
+        } finally {
+          for (const lv of levels.values()) if (lv.owned) lv.g.fill(0);
+        }
+        return result;
+      };
+      /**
        * 🧲⚡ Aggancio griglia: per ogni pagina rilevata misura il passo e verifica solo le scale vicine.
        * @async
        * @param {Float32Array} baseGray Buffer in scala di grigi.
@@ -3316,6 +3845,19 @@
       const showFoundResidual = (baseGray, w, h, top, caption) => {
         let cg = null;
         try {
+          if (top.photo) {
+            const ph = top.photo;
+            const lv = boxDownsample(baseGray, w, h, ph.f);
+            const size = 440;
+            const pl = samplePlane(lv.g, lv.w, lv.h, ph.cx / ph.f, ph.cy / ph.f, top.scale * ph.f, ph.theta, size, size);
+            const bl = boxBlur2D(pl, size, size, 8);
+            const hp0 = new Float32Array(size * size);
+            for (let i = 0; i < hp0.length; i++) hp0[i] = pl[i] - bl[i];
+            renderResidual(hp0, size, size, { force: true, caption });
+            hp0.fill(0); bl.fill(0); pl.fill(0);
+            if (lv.owned) lv.g.fill(0);
+            return;
+          }
           const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
           cg = cropGray(baseGray, w, h, win);
           let sc = Number(top.scale) > 0 ? Number(top.scale) : 1;
@@ -3363,8 +3905,13 @@
         let baseGray = null;
         let rgbaBuffer = null;
         try {
-          const w = loadedImage.naturalWidth || loadedImage.width;
-          const h = loadedImage.naturalHeight || loadedImage.height;
+          const srcW = loadedImage.naturalWidth || loadedImage.width;
+          const srcH = loadedImage.naturalHeight || loadedImage.height;
+          // 🏋️ Foto pesanti: oltre ~16 MP si riduce la risoluzione di lavoro (il reticolo resta ampiamente risolvibile)
+          const MAX_WORK_PIXELS = 16000000;
+          const heavyK = srcW * srcH > MAX_WORK_PIXELS ? Math.sqrt(MAX_WORK_PIXELS / (srcW * srcH)) : 1;
+          const w = Math.max(64, Math.round(srcW * heavyK));
+          const h = Math.max(64, Math.round(srcH * heavyK));
           off.width = w;
           off.height = h;
           const ctx = off.getContext('2d', { willReadFrequently: true });
@@ -3380,7 +3927,7 @@
 
           const profile = scanProfileEl.value;
           if (typeof window.__paAppendAuditLog === 'function') {
-            window.__paAppendAuditLog(`🚀 Avvio analisi · ${PROFILE_LABELS[profile] || profile} · ${w}×${h} px`, false);
+            window.__paAppendAuditLog(`🚀 Avvio analisi · ${PROFILE_LABELS[profile] || profile} · ${w}×${h} px` + (heavyK < 1 ? ` (ridotta da ${srcW}×${srcH} per immagine pesante)` : ''), false);
           }
           const previewState = { rendered: false };
           let top = null;
@@ -3391,8 +3938,29 @@
           }, currentToken);
           if (isScanCancelled(currentToken)) return;
 
+          // 🧭 Coerenza con i profili: l'aggancio fotografico serve a tutti tranne "Acquisizione Schermo/Visore";
+          // le tessere indipendenti sono l'ultimo stadio dei soli profili robusti.
+          const usePhotoLock = profile !== 'screenshot';
+          const useTiles = ['robot_profile', 'phone_camera', 'adaptive_total', 'gradual_all'].includes(profile);
           if (top) {
             top.stage = 'aggancio-griglia';
+          } else if (usePhotoLock) {
+            top = await runPhotoLock(baseGray, w, h, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, currentToken);
+            if (isScanCancelled(currentToken)) return;
+            if (top) top.stage = 'aggancio-foto';
+            else if (useTiles) {
+              // 🧩 Ultimo stadio della catena a reticolo (prima delle ricerche a scala a forza bruta del profilo)
+              top = await runPhotoTiles(baseGray, w, h, (m) => {
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+              }, currentToken);
+              if (isScanCancelled(currentToken)) return;
+              if (top) top.stage = 'aggancio-tessere';
+            }
+          }
+          if (top) {
+            // trovato: nessun profilo da eseguire
           } else if (profile === 'gradual_all') {
             top = await runGradualAllProfiles(baseGray, rgbaBuffer, w, h, previewState, (m) => {
               if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
