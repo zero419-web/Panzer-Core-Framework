@@ -24,7 +24,7 @@
  */
 (function () {
     'use strict';
-    
+
     /**
      * 🏛️ Codice identificativo dell'ente incluso nel carico forense protetto da ECC e CRC32.
      * Lunghezza massima consentita: fino a 8 byte in codifica UTF-8 (`PANZER_PA_MAX_BYTES`).
@@ -57,7 +57,7 @@
     const PANZER_ECC_PARITY_BYTES = 6;
     const PANZER_CRC_BYTES = 4;
     const PANZER_OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
-    
+
     /**
      * 🧮 Campo di Galois GF(2^8) con polinomio primitivo 0x11D (x^8 + x^4 + x^3 + x^2 + 1)
      * e codifica Reed-Solomon RS(28, 22) su 22 byte di messaggio + 6 byte di parità.
@@ -246,7 +246,7 @@
     let isTrustedMutation = false;
     let domTamperObserver = null;
 
-    // 🫆 tag.
+    // 🫆 Notifica singola del DEV-ID attivo verso la telemetria del contesto principale.
     let devIdNotified = false;
 
     // 📚 Stato per il rendering PDF ibrido (buffer completi in RAM + finestra attiva anti-salto).
@@ -291,6 +291,24 @@
         m.length > 0 &&
         m.length <= 100 &&
         /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(m.split(';')[0].trim());
+
+    /**
+     * 🛑 Normalizza in modo sicuro `deviceSalt` (stringa hex o oggetto `{ pin, profile }`).
+     * @param {*} rawSalt - Valore ricevuto dal comando del parent.
+     * @returns {string|Object} Valore sicuro per `bakeForensicWatermark`.
+     */
+    const normalizeDeviceSalt = (rawSalt) => {
+        if (typeof rawSalt === 'string') return rawSalt;
+        if (rawSalt && typeof rawSalt === 'object' && !Array.isArray(rawSalt) && typeof rawSalt.pin === 'string') {
+            return {
+                pin: rawSalt.pin,
+                profile: (rawSalt.profile && typeof rawSalt.profile === 'object' && !Array.isArray(rawSalt.profile))
+                    ? rawSalt.profile
+                    : {}
+            };
+        }
+        return '';
+    };
 
     /**
      * 📤 Invia un messaggio autenticato con nonce verso il parent su MessageChannel o window.parent.
@@ -506,7 +524,6 @@
         } finally {
             parity6.fill(0);
         }
-        
 
         const crcOffset = PANZER_PAYLOAD_BYTES - PANZER_CRC_BYTES;
         const crc = crc32Bytes(p.subarray(0, crcOffset));
@@ -705,9 +722,11 @@
                             lumSqSum += lum * lum;
                             sampleCount++;
 
-                            if (dx + 4 < bw && dy + 4 < bh) {
-                                const rIdx = (rowOffset + bx + dx + 4) * 4;
-                                const dIdx = ((by + dy + 4) * w + bx + dx) * 4;
+                            const stepX = (dx + 4 < bw) ? 4 : (bw - 1 - dx);
+                            const stepY = (dy + 4 < bh) ? 4 : (bh - 1 - dy);
+                            if (stepX > 0 && stepY > 0) {
+                                const rIdx = (rowOffset + bx + dx + stepX) * 4;
+                                const dIdx = ((by + dy + stepY) * w + bx + dx) * 4;
                                 const lumR = 0.299 * px[rIdx] + 0.587 * px[rIdx + 1] + 0.114 * px[rIdx + 2];
                                 const lumD = 0.299 * px[dIdx] + 0.587 * px[dIdx + 1] + 0.114 * px[dIdx + 2];
                                 gradSum += Math.abs(lumR - lum) + Math.abs(lumD - lum);
@@ -784,7 +803,7 @@
 
             canvas.width = width;
             canvas.height = height;
-            const ctx = canvas.getContext('2d');
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
             if (!ctx) {
                 throw new Error('Canvas2DUnavailable');
             }
@@ -957,9 +976,16 @@
         const startIdx = Math.max(0, focusIdx - PDF_WINDOW_RADIUS);
         const endIdx = Math.min(total - 1, focusIdx + PDF_WINDOW_RADIUS);
         const prevScrollTop = scroller.scrollTop;
-        const prevTopEdge = pages[focusIdx] && pages[focusIdx].slotEl
-            ? pages[focusIdx].slotEl.getBoundingClientRect().top
-            : 0;
+        const focusEntry = pages[focusIdx];
+        const canCompensate = Boolean(
+            typeof forceCenterIdx !== 'number' &&
+            focusEntry &&
+            focusEntry.slotEl &&
+            focusEntry.mounted &&
+            focusEntry.imgEl &&
+            focusEntry.imgEl.complete
+        );
+        const prevTopEdge = canCompensate ? focusEntry.slotEl.getBoundingClientRect().top : 0;
 
         for (let i = 0; i < total; i++) {
             const entry = pages[i];
@@ -970,12 +996,16 @@
                 unmountPdfPageSlot(entry);
             } else if (entry.mounted && entry.imgEl) {
                 stylePdfPageElement(entry.imgEl, isZoomedMode, targetPx);
+            } else if (!entry.mounted && entry.slotEl && entry.slotEl.style.minHeight) {
+                runTrustedDomMutation(() => {
+                    entry.slotEl.style.minHeight = `${estimatePdfPageHeightPx(entry)}px`;
+                });
             }
         }
 
-        // 🎯 Compensazione anti-salto: riallinea scrollTop se montaggio/smontaggio ha spostato la pagina di riferimento.
-        if (typeof forceCenterIdx !== 'number' && pages[focusIdx] && pages[focusIdx].slotEl) {
-            const nextTopEdge = pages[focusIdx].slotEl.getBoundingClientRect().top;
+        // 🎯 Compensazione anti-salto: riallinea scrollTop se montaggio/smontaggio ha spostato la pagina di riferimento già decodificata.
+        if (canCompensate && focusEntry.slotEl) {
+            const nextTopEdge = focusEntry.slotEl.getBoundingClientRect().top;
             const delta = nextTopEdge - prevTopEdge;
             if (Math.abs(delta) >= 1) {
                 scroller.scrollTop = Math.max(0, prevScrollTop - delta);
@@ -1140,6 +1170,16 @@
             document.body.style.touchAction = 'auto';
             document.body.style.cursor = isZoomedMode ? 'grab' : 'default';
         });
+
+        if (pdfState && Array.isArray(pdfState.pages)) {
+            for (const entry of pdfState.pages) {
+                if (!entry.mounted && entry.slotEl && entry.slotEl.style.minHeight) {
+                    runTrustedDomMutation(() => {
+                        entry.slotEl.style.minHeight = `${estimatePdfPageHeightPx(entry)}px`;
+                    });
+                }
+            }
+        }
     };
 
     // 📚🛡️ Motore PDF eseguito interamente nell'iframe: nessun download né WebAssembly, tutto arriva dal contesto principale.
@@ -1194,6 +1234,10 @@
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
     const rasterizePdf = async (data) => {
+        if (pdfWorker) {
+            try { pdfWorker.terminate(); } catch (_) {}
+            pdfWorker = null;
+        }
         if (root) {
             runTrustedDomMutation(() => {
                 root.textContent = '⏳📄 Elaborazione isolata...';
@@ -1243,9 +1287,9 @@
                 canvas.height = viewport.height;
                 try {
                     await page.render({ canvas, viewport, intent: 'print' }).promise;
-                    
+
                     // 🛡️🧬 Applicazione watermark forense su ogni pagina PDF con il sale del profilo browser
-                    await bakeForensicWatermark(canvas, false, data.deviceSalt || '');
+                    await bakeForensicWatermark(canvas, false, normalizeDeviceSalt(data.deviceSalt));
 
                     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
                     if (blob) pageBuffers.push(await blob.arrayBuffer());
@@ -1453,14 +1497,14 @@
                 sealAndWipeViewer();
                 return;
             }
-            
+
             // 🖼️📄 Montaggio locale del contenuto (immagine con watermark forense, PDF ibrido in RAM o risorsa generica).
             if (data.type === 'PANZER_RENDER_VIEWER') {
                 if (!isValidMime(data.mimeType)) return;
                 if (data.zoom !== undefined && !isValidZoom(data.zoom)) return;
 
                 // 🧬 Estrazione sicura del sale crittografico del profilo browser inviato dalla pagina padre
-                const deviceSalt = typeof data.deviceSalt === 'string' ? data.deviceSalt : '';
+                const deviceSalt = normalizeDeviceSalt(data.deviceSalt);
 
                 cleanupPdfHybridState();
                 revokeLocalUrls();
