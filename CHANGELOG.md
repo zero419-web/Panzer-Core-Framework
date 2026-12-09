@@ -780,11 +780,64 @@
 </details>
 
 </details>
+<br>
+
+<details>
+<summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE.html</code> )</strong></summary>
+
+<br>
+<details>
+<summary><strong>🔬 NOVITÀ v3.0 ( <code>PANZER_ANALISI_FORENSE.html</code> - v3.0 )</strong></summary>
+
+<br>
+
+- 🚀🧲 **Scansione Rapida con Aggancio Diretto del Reticolo & Stima Periodica (`runGridLock`, `detectPageBoxes`, `estimateGridPeriods`, `fftInPlace`, `estimatePeriodicScaleHints`):** <br> Accelerata la ricerca del watermark 64×64 tramite aggancio preventivo del reticolo, FFT radix-2 e affinamento sulle scale più probabili prima dei profili completi.
+
+  - ℹ️ **Cosa fa:** trova prima il passo del reticolo sull'immagine riducendo drasticamente i tempi sulle scansioni standard.
+
+<br>
+
+- 🖋️🔇 **Ripiegamento Pesato sui Bordi & Cessione Fluida (`foldEdgeWeighted`, `tick`, `scanProgress`):** <br> Introdotto il ripiegamento pesato inversamente all'energia locale insieme a barra di avanzamento, timer con stima residua (`ETA`) e cessione non bloccante tramite `MessageChannel` / `requestAnimationFrame`.
+
+  - ℹ️ **Cosa fa:** attenua l'effetto di testo e bordi sui documenti e mantiene reattiva l'interfaccia durante il calcolo.
+
+<br>
+
+- 🗂️🔏 **Registro di Audit di Sessione, Filtro Verificati & Espansione Viste:** <br> Aggiunto il pannello `Registro di Audit Forense` con filtro tra tutti i riscontri e soli watermark verificati (`toggleValidOnlyBtn`), copia del log visibile (`copyLogBtn`), svuotamento (`clearLogBtn`) e toggle di espansione per tabella e riquadri `Origine` / `Residuo High-Pass`.
+
+  - ℹ️ **Cosa fa:** tiene traccia dei riscontri della sessione e permette di filtrare, copiare o espandere risultati e anteprime.
+
+<br>
+
+- 🧯🔓 **Interruzione Sicura & Sblocco Pulsanti (`wipeRam`, `setScanProfileLock`, `syncScanButtonState`):** <br> Aggiornata l'interruzione/bonifica con `🧯 Interrompi e bonifica`, riabilitando subito caricamento immagine e selezione profilo a fine scansione e mantenendo l'avviso su cambio PIN quando un `DEV-ID` Break-Glass è già calcolato.
+
+  - ℹ️ **Cosa fa:** ferma e pulisce la memoria in sicurezza e sblocca i controlli senza lasciare lo stato bloccato.
+
+</details>
 
 <br>
 
 <details>
-<summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v1.6 )</strong></summary>
+<summary><strong>🔬 NOVITÀ v2.0 ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v2.0 )</strong></summary>
+
+<br>
+
+- 🧮🛡️ **Decodifica & Correzione Errori Reed-Solomon `RS(28, 22)` su `GF(256)` :** <br> Integrato il motore matematico `recoverBlock28WithEcc` su campo di Galois `GF(256)` (sindromi `GF_EXP`, algoritmo di *Berlekamp-Massey*, ricerca radici di *Chien* e correzione ampiezza errori di *Forney*) in `parsePayload32`, consentendo di riparare automaticamente fino a **3 byte alterati** nel blocco da 28 byte prima della verifica finale **CRC32** (`bytes 28..31`), aumentando drasticamente il tasso di recupero su foto di schermo, screenshot compressi e ritagli parziali.
+
+<br>
+
+- 📊🗂️ **Tabella Risultati Multi-Riga & Esportazione :** <br> Aggiornato `setFoundTable` per accodare progressivamente ogni nuovo ritrovamento valido nella tabella forense, sincronizzando dinamicamente i riferimenti all'ultima riga (`syncLatestRowRefs` / `getLatestRowFormattedLine`) con numero riga, badge di stato e data/ora locale di rilevamento.
+
+<br>
+
+- 🔒🖼️ **Lock Controlli Immagine & Sblocco Su Bonifica :** <br> Introdotto il blocco preventivo dei controlli di caricamento (`isImageLocked` / `setImageInputLock`) durante ed al termine della scansione per proteggere i risultati estratti da sovrascritture accidentali fino all'esecuzione di `Bonifica e stop`.
+
+</details>
+
+<br>
+
+<details>
+<summary><strong>🔬 NOVITÀ v1.6 ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v1.6 )</strong></summary>
 
 <br>
 
@@ -807,21 +860,6 @@
 - 🪳🚀 **BUG FIX: Velocità Scansione Forense.**
 
 </details>
-<br>
 
-<details>
-<summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v2.0 )</strong></summary>
-
-<br>
-
-- 🧮🛡️ **Decodifica & Correzione Errori Reed-Solomon `RS(28, 22)` su `GF(256)` :** <br> Integrato il motore matematico `recoverBlock28WithEcc` su campo di Galois `GF(256)` (sindromi `GF_EXP`, algoritmo di *Berlekamp-Massey*, ricerca radici di *Chien* e correzione ampiezza errori di *Forney*) in `parsePayload32`, consentendo di riparare automaticamente fino a **3 byte alterati** nel blocco da 28 byte prima della verifica finale **CRC32** (`bytes 28..31`), aumentando drasticamente il tasso di recupero su foto di schermo, screenshot compressi e ritagli parziali.
-
-<br>
-
-- 📊🗂️ **Tabella Risultati Multi-Riga & Esportazione :** <br> Aggiornato `setFoundTable` per accodare progressivamente ogni nuovo ritrovamento valido nella tabella forense, sincronizzando dinamicamente i riferimenti all'ultima riga (`syncLatestRowRefs` / `getLatestRowFormattedLine`) con numero riga, badge di stato e data/ora locale di rilevamento.
-
-<br>
-
-- 🔒🖼️ **Lock Controlli Immagine & Sblocco Su Bonifica :** <br> Introdotto il blocco preventivo dei controlli di caricamento (`isImageLocked` / `setImageInputLock`) durante ed al termine della scansione per proteggere i risultati estratti da sovrascritture accidentali fino all'esecuzione di `Bonifica e stop`.
 
 </details>

@@ -1,0 +1,4250 @@
+<!--
+================================================================================
+  🔬🧬 PANZER ANALISI FORENSE - UNIFIED STANDALONE ( PANZER_ANALISI_FORENSE.html )
+  v2.0
+  
+  ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
+================================================================================
+  📦 ECOSISTEMA:    ⚙️🪖 Panzer-Core-Framework ( v7.9.60+ | SDK v2.3.9.3 | Viewer v1.6.3.0 )
+  👤 AUTORE:        Valentino Aglianò (Perito Industriale Informatico / Istruttore Idoneo ASMEL 2025 )
+  ⚖️ LICENZA:       🇪🇺 EUPL v1.2 — Riuso PA conforme alle Linee Guida AgID (Art. 68-69 CAD)
+  🌐 REPOSITORY:    https://github.com/zero419-web/Panzer-Core-Framework
+  🏛️ TARGET:        Pubblica Amministrazione
+================================================================================
+
+  ℹ️ DESCRIZIONE E SCOPO OPERATIVO:
+  Applicazione web standalone utilizzabile anche in modalità Offline.
+  progettata per l'ispezione forense post-acquisizione e l'audit Break-Glass di immagini,
+  screenshot o foto di schermo acquisite dal Visore Sandbox isolato 🔒👁️.
+
+  🧩 MODULI E FUNZIONALITÀ PRINCIPALI:
+  1. 📥 Acquisizione & Parsing Multi-Profilo (Zero-Dependency Vanilla JS):
+     - Caricamento tramite Drag & Drop, incolla da clipboard (Ctrl+V / Cmd+V) o file picker.
+     - Profili di scansione adattiva: 🐢 Graduale Completo, 🤖 Robot (5 sezioni + mix CRC32),
+       ⚡ Rapido, 🧩 8 Parti + Zoom (griglia 4×2), 📱 Schermata/Visore, 🧠 Adattivo Totale e
+       📸 Foto/Riflessi (compensazione contrasto e inclinazioni).
+
+  2. 🔬 Estrazione & Validazione Watermark Forense 64×64 (Carico 32 Byte + CRC32):
+     - Decodifica del payload binario impresso dal Visore Sandbox e verifica d'integrità
+       matematica tramite checksum ✅ CRC32.
+     - Estrazione campi: 🏛️ ENTE CODE, ⌚ DATA TIME (offset dal 2020-01-01), 💻 DISPOSITIVO,
+       🫆 DEV-ID (4 byte / 8 char hex) e 🆔 (SID) = Sessione del Visore !
+     - Visualizzazione comparativa dell'immagine originale e della mappa Residuo High-Pass.
+
+  3. 🛡 Audit Forense & Verifica Break-Glass (Calcolo e Riscontro DEV-ID):
+     - Rilevamento automatico dei parametri hardware della postazione (💻 Rileva PC) oppure
+       selezione manuale (OS, Core CPU, Profilo RAM, Touch Points, Risoluzione, Color Depth,
+       TimeZone) in caso di audit eseguito su terminale differente.
+     - Ricalcolo unidirezionale del DEV-ID tramite HMAC-SHA256 (PANZER_PA_FORENSIC_WATERMARK_HMAC_V1)
+       a partire dal PIN Break-Glass (16–32 caratteri) senza esporre né invertire il segreto.
+
+  4. 🧹 Bonifica RAM & Hardening Client:
+     - Zeroization esplicita dei buffer binari in memoria (Uint8Array.fill(0)) e pulizia DOM
+       tramite pulsante "🧨 Bonifica e stop" per impedire la persistenza di tracce in RAM.
+================================================================================
+-->
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">  
+  <!-- CSP 🛡️ Isolamento -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'unsafe-inline';
+    style-src 'unsafe-inline';
+    img-src 'self' data: blob:;
+    connect-src 'none';
+    font-src 'self' data:;
+    object-src 'none';
+    media-src 'none';
+    frame-src 'none';
+    worker-src 'none';
+    child-src 'none';
+    form-action 'none';
+    base-uri 'none';
+  ">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🔬🧬 PANZER ANALISI FORENSE | Audit & Verifica Break-Glass</title>
+  <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
+  <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
+  <meta name="theme-color" content="#1f4e79">
+  <meta name="robots" content="noindex, nofollow">
+  <style>
+    :root {
+      --bg: #080c14;
+      --surface: #0f1623;
+      --surface-2: #162033;
+      --border: #23324c;
+      --text: #e8eef8;
+      --muted: #8ea1bf;
+      --accent: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #eab308;
+      --err: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    .app {
+      width: 100%;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      min-width: 0;
+    }
+    .hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hdr-title {
+      margin: 0;
+      font-size: 1.04rem;
+      font-weight: 700;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .field label {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    select {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+    select:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .sr-file {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .media-box {
+      margin-top: 10px;
+      padding: 16px 14px;
+      border: 1.5px dashed #33476b;
+      border-radius: 9px;
+      background: rgba(22, 32, 51, 0.45);
+      color: var(--muted);
+      font-size: 0.82rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .media-box:hover,
+    .media-box.dragover {
+      border-color: var(--accent);
+      color: var(--text);
+      background: rgba(14, 165, 233, 0.14);
+    }
+    .media-box.is-locked,
+    .media-box.is-locked:hover,
+    .media-box.is-locked.dragover {
+      opacity: 0.55;
+      cursor: not-allowed;
+      border-color: var(--border);
+      background: rgba(22, 32, 51, 0.25);
+      color: var(--muted);
+    }
+    .drop-main {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    .drop-title {
+      font-weight: 500;
+    }
+    .btn-browse {
+      min-height: 32px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      background: #1a2840;
+      border-color: #34517a;
+    }
+    .btn-browse.is-disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+    .media-file-name {
+      margin-top: 8px;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--text);
+      word-break: break-all;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 9px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 38px;
+    }
+    .btn { transition: background-color .15s ease, border-color .15s ease, transform .08s ease, opacity .15s ease; }
+    .btn:hover:not(:disabled), .btn-table-toggle:hover { border-color: var(--accent); }
+    .btn:active:not(:disabled), .btn-table-toggle:active { transform: scale(0.97); }
+    .btn:focus-visible, .btn-table-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+    }
+    .timer-bar {
+      margin-top: 10px;
+      padding: 8px 11px;
+      border-radius: 7px;
+      background: #0b111c;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    .timer-item strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    /* Barra di avanzamento: usa solo transform/opacity, quindi continua a muoversi anche durante i calcoli pesanti */
+    .scan-progress { position: relative; height: 5px; margin-top: 8px; border-radius: 4px; background: #0b111c; border: 1px solid var(--border); overflow: hidden; opacity: 0; transition: opacity .25s ease; }
+    .is-scanning .scan-progress { opacity: 1; }
+    .scan-progress .bar { position: absolute; inset: 0; background: #0ea5e9; transform: scaleX(0); transform-origin: left center; transition: transform .35s ease-out; will-change: transform; }
+    .scan-progress .glow { position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); transform: translateX(-100%); will-change: transform; }
+    .is-scanning .scan-progress .glow { animation: scanSweep 1.2s linear infinite; }
+    @keyframes scanSweep { to { transform: translateX(300%); } }
+    .is-scanning .telemetry::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .5em; vertical-align: -0.1em; border-radius: 50%; border: 2px solid var(--muted); border-top-color: #0ea5e9; animation: scanSpin .8s linear infinite; }
+    @keyframes scanSpin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .is-scanning .scan-progress .glow, .is-scanning .telemetry::before { animation: none; }
+      .btn, .scan-progress .bar { transition: none; }
+    }
+    .timer-item strong { display: inline-block; min-width: 4.5ch; font-variant-numeric: tabular-nums; }
+    .telemetry { min-height: 4.6em; }
+    .telemetry {
+      margin-top: 8px;
+      padding: 9px 11px;
+      border-radius: 7px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      word-break: break-word;
+    }
+    .ok { color: var(--ok); font-weight: 700; }
+    .warn { color: var(--warn); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+    table {
+      width: 100%;
+      min-width: 720px;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      white-space: nowrap;
+    }
+    th {
+      color: var(--text);
+      font-weight: 700;
+      background: var(--surface-2);
+    }
+    td.val-cell { font-weight: 600; }
+    .views {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .view-box {
+      min-width: 0;
+      background: #070b12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .view-hdr {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 44px;
+      padding: 2px 0;
+      margin-bottom: 8px;
+    }
+    .view-cap {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      line-height: 1.3;
+      color: var(--muted);
+      margin-bottom: 0;
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      white-space: normal;
+    }
+    .view-body {
+      display: block;
+    }
+    .view-box.is-collapsed .view-hdr {
+      margin-bottom: 0;
+    }
+    .view-box.is-collapsed .view-body {
+      display: none;
+    }
+    .view-box img, .view-box canvas {
+      display: block;
+      max-width: 100%;
+      width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+    body.pa-modal-open {
+      overflow: hidden !important;
+      touch-action: none;
+    }
+    .table-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .btn-table-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 9px;
+      min-height: 28px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .btn-table-toggle:hover {
+      border-color: var(--accent);
+    }
+    .table-wrap {
+      transition: padding-bottom 0.2s ease;
+    }
+    .table-wrap.is-expanded {
+      padding-bottom: 40px;
+    }
+    #pa-audit-modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(2, 6, 23, 0.82);
+      padding: 14px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      align-items: center;
+      justify-content: center;
+    }
+    #pa-audit-modal-backdrop.is-open {
+      display: flex;
+    }
+    #pa-audit-breakglass-panel {
+      width: 100%;
+      max-width: 980px;
+      margin: auto;
+      padding: 18px 20px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      color: #e2e8f0;
+      font-family: system-ui, sans-serif;
+      position: relative;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+    .pa-audit-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 10px;
+      padding-right: 40px;
+    }
+    .pa-audit-title {
+      margin: 0;
+      font-size: 1.05rem;
+      line-height: 1.35;
+      color: #38bdf8;
+      font-weight: 700;
+    }
+    .pa-audit-sub1 {
+      display: inline-block;
+      padding-left: 1.2em;
+      font-size: 0.96rem;
+      font-weight: 600;
+      color: #38bdf8;
+    }
+    .pa-audit-sub2 {
+      display: inline-block;
+      padding-left: 2.4em;
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: #cbd5e1;
+    }
+    #pa-audit-close-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.95rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .pa-audit-pin-wrap {
+      margin-bottom: 14px;
+    }
+    .pa-audit-pin-label {
+      display: block;
+      font-size: 0.82rem;
+      color: #94a3b8;
+      margin-bottom: 6px;
+    }
+    .pa-audit-pin-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pa-audit-pin-input {
+      width: 100%;
+      padding: 10px 12px;
+      background: #090d16;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      color: #f8fafc;
+      font-size: 0.95rem;
+    }
+    .pa-audit-pin-actions {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+      width: 100%;
+    }
+    .pa-audit-pin-actions > button {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 10px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    #pa-audit-autofill-btn {
+      background: #1e293b;
+      color: #38bdf8;
+      border: 1px solid #38bdf8;
+    }
+    #pa-audit-eye-btn {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+    }
+    #pa-audit-wipe-btn {
+      background: #1e293b;
+      color: #f87171;
+      border: 1px solid #475569;
+    }
+    .pa-audit-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .pa-audit-field label {
+      display: block;
+      font-size: 0.78rem;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
+    .pa-audit-field select {
+      width: 100%;
+      padding: 8px;
+      background: #090d16;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      color: #f8fafc;
+    }
+    .pa-audit-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    #pa-audit-verify-btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 10px 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #pa-audit-verify-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .pa-audit-result {
+      flex: 1;
+      min-width: 240px;
+      padding: 10px 14px;
+      background: #090d16;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+      word-break: break-word;
+    }
+    @media (max-width: 600px) {
+      body { padding: 0; }
+      .app { padding: 8px; gap: 10px; }
+      .panel { padding: 11px; }
+      .actions .btn { flex: 1 1 calc(50% - 6px); text-align: center; }
+      .actions #runBtn { flex: 1 1 100%; }
+      .views { grid-template-columns: 1fr; }
+      .view-cap { font-size: 0.82rem; }
+      #pa-audit-modal-backdrop {
+        padding: 8px;
+        align-items: flex-start;
+      }
+      #pa-audit-breakglass-panel {
+        padding: 12px;
+      }
+      .pa-audit-pin-actions {
+        flex-wrap: wrap;
+      }
+      .pa-audit-pin-actions > button {
+        flex: 1 1 calc(33.333% - 6px);
+        font-size: 0.78rem;
+        padding: 9px 6px;
+      }
+      .pa-audit-footer .btn {
+        flex: 1 1 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="panel">
+      <div class="hdr">
+        <h1 id="pageHeading" class="hdr-title"></h1>
+      </div>
+      <input id="fileInput" class="sr-file" type="file" accept="image/*" />
+      <div id="mediaDropBox" class="media-box" title="Trascina, incolla (Ctrl+V) o seleziona un'immagine da analizzare" tabindex="0" role="button" aria-label="Carica, trascina o incolla immagine">
+        <div class="drop-main">
+          <span class="drop-title">📥 Trascina qui l'immagine da analizzare oppure incollala (Ctrl+V / Cmd+V)</span>
+          <label id="browseLabel" for="fileInput" class="btn btn-browse" title="Apre il selettore file per scegliere l'immagine da analizzare">🗂️ Seleziona immagine</label>
+        </div>
+        <div id="fileLabel" class="media-file-name">📄 Nessun file acquisito</div>
+      </div>
+      <div class="controls">
+        <div class="field">
+          <label for="scanProfile" title="Strategia di ricerca del watermark forense">🎛️ Profilo di analisi</label>
+          <select id="scanProfile" title="Scegli la strategia di ricerca del watermark: più è completa, più richiede tempo">
+            <option value="gradual_all" selected title="Esegue in sequenza tutte le strategie, dalla più rapida alla più approfondita, fermandosi al primo riscontro">🧭 Progressiva Completa (reticolo → rapida → robusta → segmentata → schermo → adattiva → fotografica)</option>
+            <option value="robot_profile" title="Analizza 5 sezioni dell'immagine con correlazione mirata e verifica CRC32">🛰️ Robusta (5 sezioni + correlazione mirata CRC32)</option>
+            <option value="fast" title="Controllo veloce su centro, 8 segmenti e immagine intera">⚡ Rapida (centro, 8 segmenti, immagine intera)</option>
+            <option value="parts8_zoom" title="Griglia 4×2 ordinata per dettaglio con ricerca dell'ingrandimento">🧩 Segmentata + Scala (griglia 4×2, ricerca ingrandimento)</option>
+            <option value="screenshot" title="Per screenshot del visore: esclude le barre dell'interfaccia e analizza il documento a segmenti">📱 Acquisizione Schermo / Visore (esclude barre UI, 8 segmenti)</option>
+            <option value="adaptive_total" title="Regioni multiple, ritaglio automatico, ricerca scala e più passate">🧠 Adattiva Totale (regioni, ritaglio automatico, scala, multi-ciclo)</option>
+            <option value="phone_camera" title="Per foto da fotocamera: attenua i riflessi, gestisce zoom e inclinazione">📸 Acquisizione Fotografica (anti-riflesso, zoom, inclinazione)</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="runBtn" class="btn btn-primary" type="button" disabled title="Avvia la ricerca del watermark forense nell'immagine caricata">🔬 Avvia analisi</button>
+        <button id="copyBtn" class="btn" type="button" title="Copia negli appunti l'esito forense estratto (campi separati da tabulazione)">📋 Copia esito</button>
+        <button id="pa-audit-open-btn" class="btn" type="button" title="Apre la verifica Break-Glass: confronta il DEV-ID estratto con quello calcolato da PIN e postazione">🔐 Verifica Break-Glass</button>
+        <button id="clearBtn" class="btn" type="button" title="Interrompe l'analisi e azzera immagine, buffer e risultati dalla memoria">🧯 Interrompi e bonifica</button>
+      </div>
+      <div id="timerBar" class="timer-bar" aria-live="polite">
+        <span class="timer-item" title="Ora di avvio dell'analisi">🕒 Avvio: <strong id="timerStart">—</strong></span>
+        <span class="timer-item" title="Tempo trascorso dall'avvio">⏱️ Trascorso: <strong id="timerElapsed">00:00</strong></span>
+        <span class="timer-item" title="Tempo residuo stimato in base all'avanzamento">⏳ Residuo stimato: <strong id="timerEta">—</strong></span>
+      </div>
+      <div class="scan-progress" id="scanProgress" aria-hidden="true" title="Avanzamento dell'analisi"><div class="bar" id="scanProgressBar"></div><div class="glow"></div></div>
+      <div id="statusBox" class="telemetry">🟢 Sistema pronto · Carica o incolla un'immagine, poi premi "🔬 Avvia analisi".</div>
+    </section>
+    <section class="panel">
+      <div class="table-hdr">
+        <strong>🧬 Esito Forense Estratto</strong>
+        <button id="tableExpandBtn" class="btn-table-toggle" type="button" title="Espandi verso il basso" aria-label="Espandi verso il basso" aria-expanded="false">🔻</button>
+      </div>
+      <div id="tableWrap" class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th title="Codice dell'ente della Pubblica Amministrazione">🏛️ ENTE (PA)</th>
+              <th title="Data e ora di acquisizione impresse dal visore">🕒 DATA E ORA</th>
+              <th title="Sistema operativo e profilo hardware della postazione">🖥️ POSTAZIONE</th>
+              <th title="Identificativo del dispositivo (4 byte, 8 caratteri esadecimali)">🪪 DEV-ID</th>
+              <th title="Identificativo temporaneo della sessione del visore">🔖 SID (sessione)</th>
+            </tr>
+          </thead>
+          <tbody id="forensicTbody">
+            <tr data-placeholder-row="true">
+              <td id="cellEnte" class="val-cell">🏛️ PA ...</td>
+              <td id="cellDt" class="val-cell">🕒 gg/mm/aaaa 00:00:00</td>
+              <td id="cellDevInfo" class="val-cell">🖥️ ?</td>
+              <td id="cellDev" class="val-cell">🪪 xxxxxxxx</td>
+              <td id="cellSid" class="val-cell">🔖 xxxxxx</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div id="auditLogPanel" class="audit-log-box" aria-live="polite" style="margin-top:10px;padding:9px 11px;border-radius:7px;background:#0b111c;border:1px solid var(--border);font-family:var(--mono);font-size:0.76rem;color:var(--muted);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <strong style="color:var(--text);">🗂️ Registro di Audit Forense · Riscontri di Sessione</strong>
+          <div style="display:flex;gap:6px;">
+            <button id="copyLogBtn" class="btn-table-toggle" type="button" title="Copia negli appunti il registro di audit (solo le righe visibili)" aria-label="Copia registro di audit">📋 Copia</button>
+            <button id="toggleValidOnlyBtn" class="btn-table-toggle" type="button" title="Alterna tra tutti i riscontri e i soli watermark verificati" aria-pressed="false">🗂️ Tutti</button>
+            <button id="clearLogBtn" class="btn-table-toggle" type="button" title="Svuota il registro di audit">🧹 Svuota</button>
+          </div>
+        </div>
+        <div id="auditLogEntries" style="max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;">
+          <div>🟢 Sessione avviata · In attesa di un'immagine da analizzare o di una verifica Break-Glass.</div>
+        </div>
+      </div>
+      <div class="views">
+        <div id="origViewBox" class="view-box is-collapsed">
+          <div class="view-hdr">
+            <div class="view-cap">🖼️ Immagine di origine</div>
+            <button id="origToggleBtn" class="btn-table-toggle" type="button" title="Espandi l'anteprima dell'immagine di origine" aria-label="Espandi Origine" aria-expanded="false">🔻</button>
+          </div>
+          <div class="view-body">
+            <img id="origPreview" alt="Origine" />
+          </div>
+        </div>
+        <div id="resViewBox" class="view-box is-collapsed">
+          <div class="view-hdr">
+            <div id="resCap" class="view-cap">🔬 Residuo High-Pass · in attesa</div>
+            <button id="resToggleBtn" class="btn-table-toggle" type="button" title="Espandi l'anteprima del residuo High-Pass" aria-label="Espandi Residuo High-Pass" aria-expanded="false">🔻</button>
+          </div>
+          <div class="view-body">
+            <canvas id="resCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      'use strict';
+
+      const PANZER_BLOCK_SIZE = 64;
+      const PANZER_SUB_SIZE = 4;
+      const PANZER_N_SUB = PANZER_BLOCK_SIZE / PANZER_SUB_SIZE; // 16
+      const PANZER_TOTAL_SUB = PANZER_N_SUB * PANZER_N_SUB; // 256
+      const PANZER_SYNC_SEED = 20261207;
+      const BELL_1D = [0.35, 0.90, 0.90, 0.35];
+
+      const DEFAULT_PA_ID = 'PA';
+      // 🧬 Formato carico (identico al visore): 32 byte = 256 bit sul blocco 64x64.
+      //   b0 [OS(4)|Touch(1)|versione(3)=3] · b1 core · b2..5 DEV-ID · b6..8 SID · b9..12 secondi dal 2020-01-01
+      //   b13 lungPA · b14..21 codice identificativo ente UTF-8 (max 8B) · b22..27 parità ECC (6B) · b28..31 CRC32(b0..27)
+      // 🎯 Soglie adattive iniziali calibrate per il segnale 64×64 del visore (anche su sfondi chiari/documenti PA)
+      let HP_CLIP = 6.5;   // 🎚️ Soglia clipping residuo High-Pass (adattiva per passata)
+      let FLAT_EPS = 0.18; // 🍃 Soglia minima attività locale per escludere zone completamente piatte
+      const PAYLOAD_BYTES = 32;
+      const PAYLOAD_BITS = PAYLOAD_BYTES * 8; // 256
+      const FORMAT_VERSION = 3;
+      const TS_OFFSET = 9;
+      const TS_BYTES = 4;
+      const PA_LEN_OFFSET = TS_OFFSET + TS_BYTES; // 13
+      const PA_OFFSET = PA_LEN_OFFSET + 1; // 14
+      const PA_MAX_BYTES = 8;
+      const ECC_PARITY_BYTES = 6;
+      const ECC_MSG_LEN = 22;
+      const CRC_BYTES = 4;
+      const OS_LABELS = ['OS', 'Android', 'iOS', 'Win', 'Mac', 'ChromeOS', 'Linux'];
+      
+    /**
+     * 🧮 Campo di Galois GF(2^8) con polinomio primitivo 0x11D (x^8 + x^4 + x^3 + x^2 + 1)
+     * e codifica Reed-Solomon RS(28, 22) su 22 byte di messaggio + 6 byte di parità.
+     */
+    const GF_EXP = new Uint8Array(512);
+    const GF_LOG = new Uint8Array(256);
+    (() => {
+        let x = 1;
+        for (let i = 0; i < 255; i++) {
+            GF_EXP[i] = x;
+            GF_LOG[x] = i;
+            x <<= 1;
+            if (x & 0x100) x ^= 0x11D;
+        }
+        for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+    })();
+
+    /**
+     * ✖️ Moltiplica due elementi in GF(2^8).
+     * @param {number} a - Primo operando (0..255).
+     * @param {number} b - Secondo operando (0..255).
+     * @returns {number} Prodotto in GF(2^8).
+     */
+    const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+
+    /**
+     * ➗ Divide due elementi in GF(2^8) con `b !== 0`.
+     * @param {number} a - Dividendo (0..255).
+     * @param {number} b - Divisore non nullo (1..255).
+     * @returns {number} Quoziente in GF(2^8).
+     */
+    const gfDiv = (a, b) => {
+        if (b === 0) throw new Error('GF_DIV_ZERO');
+        if (a === 0) return 0;
+        return GF_EXP[(GF_LOG[a] - GF_LOG[b] + 255) % 255];
+    };
+
+    /**
+     * 🔋 Eleva un elemento di GF(2^8) a potenza intera non negativa.
+     * @param {number} a - Base in GF(2^8).
+     * @param {number} p - Esponente intero >= 0.
+     * @returns {number} Potenza in GF(2^8).
+     */
+    const gfPow = (a, p) => (p === 0) ? 1 : ((a === 0) ? 0 : GF_EXP[(GF_LOG[a] * p) % 255]);
+
+    /**
+     * 🧩 Coefficienti del polinomio generatore RS per 6 simboli di parità.
+     */
+    const RS_GEN = (() => {
+        let poly = [1];
+        for (let i = 0; i < 6; i++) {
+            const root = GF_EXP[i];
+            const next = new Array(poly.length + 1).fill(0);
+            for (let j = 0; j < poly.length; j++) {
+                next[j] ^= poly[j];
+                next[j + 1] ^= gfMul(poly[j], root);
+            }
+            poly = next;
+        }
+        return Uint8Array.from(poly.slice(1));
+    })();
+
+    /**
+     * 🛡️ Calcola i 6 byte di parità ECC sui 22 byte iniziali (byte 0..21) del carico forense.
+     * @param {Uint8Array} msg22 - Buffer dei byte 0..21 del payload.
+     * @returns {Uint8Array} Buffer a 6 byte con la parità ECC.
+     */
+    const computeEccParity6 = (msg22) => {
+        const parity = new Uint8Array(6);
+        for (let i = 0; i < msg22.length; i++) {
+            const factor = msg22[i] ^ parity[0];
+            for (let j = 0; j < 5; j++) {
+                parity[j] = parity[j + 1] ^ gfMul(factor, RS_GEN[j + 1]);
+            }
+            parity[5] = gfMul(factor, RS_GEN[0]);
+        }
+        return parity;
+    };
+    
+      /**
+       * 🧱 Matrice di controllo (28 colonne × 6 byte) ricavata da `computeEccParity6`, cioè dalla
+       * parità che il visore scrive realmente nel carico (non è un Reed-Solomon standard).
+       */
+      const ECC_COLUMNS = Array.from({ length: 28 }, (_, i) => {
+        const unit = new Uint8Array(ECC_MSG_LEN);
+        if (i < ECC_MSG_LEN) { unit[i] = 1; return computeEccParity6(unit); }
+        const col = new Uint8Array(ECC_PARITY_BYTES);
+        col[i - ECC_MSG_LEN] = 1;
+        return col;
+      });
+
+      /**
+       * 🧮 Risolve la sindrome sulle sole posizioni indicate (eliminazione di Gauss in GF(2^8)).
+       * Con al massimo 4 posizioni restano almeno 2 equazioni di controllo.
+       * @param {Uint8Array} syn Sindrome a 6 byte.
+       * @param {number[]} pos Posizioni sospette (byte 0..27).
+       * @returns {?number[]} Valori d'errore per ciascuna posizione, oppure null se incompatibili.
+       */
+      const solveEccAt = (syn, pos) => {
+        const n = pos.length;
+        const rows = [];
+        for (let r = 0; r < ECC_PARITY_BYTES; r++) {
+          const row = pos.map((p) => ECC_COLUMNS[p][r]);
+          row.push(syn[r]);
+          rows.push(row);
+        }
+        for (let c = 0; c < n; c++) {
+          let piv = c;
+          while (piv < ECC_PARITY_BYTES && rows[piv][c] === 0) piv++;
+          if (piv === ECC_PARITY_BYTES) return null;
+          const tmp = rows[c]; rows[c] = rows[piv]; rows[piv] = tmp;
+          const lead = rows[c][c];
+          for (let k = c; k <= n; k++) rows[c][k] = gfDiv(rows[c][k], lead);
+          for (let r = 0; r < ECC_PARITY_BYTES; r++) {
+            const f = rows[r][c];
+            if (r === c || f === 0) continue;
+            for (let k = c; k <= n; k++) rows[r][k] ^= gfMul(f, rows[c][k]);
+          }
+        }
+        for (let r = n; r < ECC_PARITY_BYTES; r++) if (rows[r][n] !== 0) return null;
+        return rows.slice(0, n).map((row) => row[n]);
+      };
+
+      /**
+       * 🔧🛡️ Verifica e corregge il blocco da 28 byte (`byte 0..27`) rispetto alla parità del visore.
+       * Senza `weakBytes` corregge al massimo 1 byte; con `weakBytes` (decodifica profonda) prova anche
+       * 2 byte in posizione ignota e fino a 4 byte scelti tra gli 8 meno affidabili.
+       * @param {Uint8Array} block28 Buffer di 28 byte (22 byte dati + 6 byte parità ECC).
+       * @param {?number[]} [weakBytes=null] Indici dei byte ordinati dal meno affidabile.
+       * @param {?Function} [accept=null] Validatore finale (formato + CRC32) del blocco corretto.
+       * @returns {boolean} `true` se il blocco (eventualmente corretto) supera il validatore.
+       */
+      const recoverBlock28WithEcc = (block28, weakBytes = null, accept = null) => {
+        if (!block28 || block28.length !== 28) return false;
+        const syn = computeEccParity6(block28.subarray(0, ECC_MSG_LEN));
+        let hasError = false;
+        for (let k = 0; k < ECC_PARITY_BYTES; k++) {
+          syn[k] ^= block28[ECC_MSG_LEN + k];
+          if (syn[k] !== 0) hasError = true;
+        }
+        const check = () => (accept ? accept(block28) : true);
+        const tryAt = (pos) => {
+          const err = solveEccAt(syn, pos);
+          if (!err) return false;
+          for (let i = 0; i < pos.length; i++) block28[pos[i]] ^= err[i];
+          if (check()) return true;
+          for (let i = 0; i < pos.length; i++) block28[pos[i]] ^= err[i];
+          return false;
+        };
+        try {
+          if (!hasError) return check();
+          // 1 byte errato: la sindrome deve essere proporzionale a una colonna
+          for (let p = 0; p < 28; p++) {
+            const col = ECC_COLUMNS[p];
+            let r = 0;
+            while (col[r] === 0) r++;
+            const e = gfDiv(syn[r], col[r]);
+            let k = 0;
+            while (k < ECC_PARITY_BYTES && gfMul(col[k], e) === syn[k]) k++;
+            if (k === ECC_PARITY_BYTES) {
+              block28[p] ^= e;
+              if (check()) return true;
+              block28[p] ^= e;
+            }
+          }
+          if (!weakBytes) return false;
+          const w = weakBytes.slice(0, 8);
+          for (let a = 0; a < w.length; a++)
+            for (let b = a + 1; b < w.length; b++)
+              for (let c = b + 1; c < w.length; c++)
+                for (let d = c + 1; d < w.length; d++)
+                  if (tryAt([w[a], w[b], w[c], w[d]])) return true;
+          for (let a = 0; a < 28; a++)
+            for (let b = a + 1; b < 28; b++)
+              if (tryAt([a, b])) return true;
+          return false;
+        } finally {
+          syn.fill(0);
+        }
+      };
+      
+      let loadedImage = null;
+      let loadedObjectUrl = null;
+      let lastFormattedLine = '';
+      let isRunning = false;
+      let isImageLocked = false;
+      let scanToken = 0;
+      let lastGrayBuffer = null;
+      let timerIntervalId = null;
+      let scanStartMs = null;
+      let scanProgressRatio = 0;
+
+      /**
+       * 🛑🧭 Verifica se una scansione associata a un token è stata annullata o arrestata.
+       * @param {number} token Identificatore progressivo della sessione di scansione.
+       * @returns {boolean} True se la scansione non è più valida o attiva.
+       */
+      const isScanCancelled = (token) => token !== scanToken || !isRunning;
+
+      const pageHeading = document.getElementById('pageHeading');
+      const fileInput = document.getElementById('fileInput');
+      const mediaDropBox = document.getElementById('mediaDropBox');
+      const browseLabel = document.getElementById('browseLabel');
+      const fileLabel = document.getElementById('fileLabel');
+      const scanProfileEl = document.getElementById('scanProfile');
+      const runBtn = document.getElementById('runBtn');
+      const copyBtn = document.getElementById('copyBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const statusBox = document.getElementById('statusBox');
+      const scanProgressBarEl = document.getElementById('scanProgressBar');
+      const timerStartEl = document.getElementById('timerStart');
+      const timerElapsedEl = document.getElementById('timerElapsed');
+      const timerEtaEl = document.getElementById('timerEta');
+      const forensicTbody = document.getElementById('forensicTbody');
+      let cellEnte = document.getElementById('cellEnte');
+      let cellDt = document.getElementById('cellDt');
+      let cellDevInfo = document.getElementById('cellDevInfo');
+      let cellDev = document.getElementById('cellDev');
+      let cellSid = document.getElementById('cellSid');
+      const origPreview = document.getElementById('origPreview');
+      const resCap = document.getElementById('resCap');
+      const resCanvas = document.getElementById('resCanvas');
+
+      /**
+       * 🎛️🔒 Blocca o sblocca il menù di selezione del profilo di scansione.
+       * @param {boolean} locked Stato di blocco richiesto.
+       * @returns {void}
+       */
+      const setScanProfileLock = (locked) => {
+        if (!scanProfileEl) return;
+        scanProfileEl.disabled = Boolean(locked);
+        scanProfileEl.setAttribute('aria-disabled', String(Boolean(locked)));
+      };
+
+      /**
+       * 🔘⚙️ Sincronizza lo stato abilitato/disabilitato del pulsante di avvio scansione.
+       * @returns {void}
+       */
+      const syncScanButtonState = () => {
+        if (!runBtn) return;
+        runBtn.disabled = Boolean(isRunning || !loadedImage);
+        if (document.body) document.body.classList.toggle('is-scanning', Boolean(isRunning));
+        if (!isRunning && scanProgressBarEl) scanProgressBarEl.style.transform = 'scaleX(0)';
+      };
+
+      /**
+       * 🏷️🔄 Allinea il titolo dell'intestazione principale al titolo corrente del documento,
+       * andando a capo in corrispondenza del carattere '|'.
+       * @returns {void}
+       */
+      const syncHeadingFromDocumentTitle = () => {
+        if (!pageHeading) return;
+        const liveTitle = (document.title || '').replace(/\s+/g, ' ').trim();
+        const parts = liveTitle.split('|').map((part) => part.trim()).filter(Boolean);
+
+        const nodes = [];
+        parts.forEach((part, index) => {
+          if (index > 0) {
+            nodes.push(document.createElement('br'));
+          }
+          nodes.push(document.createTextNode(part));
+        });
+
+        pageHeading.replaceChildren(...nodes);
+      };
+
+      syncScanButtonState();
+      syncHeadingFromDocumentTitle();
+      window.addEventListener('DOMContentLoaded', syncHeadingFromDocumentTitle);
+      window.addEventListener('load', syncHeadingFromDocumentTitle);
+      const titleTagEl = document.querySelector('title');
+      if (titleTagEl && typeof MutationObserver !== 'undefined') {
+        const titleObserver = new MutationObserver(syncHeadingFromDocumentTitle);
+        titleObserver.observe(titleTagEl, { childList: true, characterData: true, subtree: true });
+      }
+
+      /**
+       * 🔒🖼️ Blocca o sblocca i controlli di selezione, drag-and-drop e incolla delle immagini.
+       * @param {boolean} locked Stato di blocco richiesto.
+       * @returns {void}
+       */
+      const setImageInputLock = (locked) => {
+        isImageLocked = Boolean(locked);
+        fileInput.disabled = isImageLocked;
+        if (browseLabel) {
+          browseLabel.classList.toggle('is-disabled', isImageLocked);
+          browseLabel.setAttribute('aria-disabled', String(isImageLocked));
+        }
+        if (mediaDropBox) {
+          mediaDropBox.classList.toggle('is-locked', isImageLocked);
+          mediaDropBox.setAttribute('aria-disabled', String(isImageLocked));
+          mediaDropBox.setAttribute('tabindex', isImageLocked ? '-1' : '0');
+        }
+      };
+
+      const RESIDUAL_MIN_INTERVAL_MS = 220;
+      let lastResidualRenderMs = 0;
+      let lastResidualSignature = '';
+
+      /**
+       * 📝🔬 Aggiorna la didascalia descrittiva del riquadro del Residuo High-Pass.
+       * @param {string} text Testo della didascalia.
+       * @returns {void}
+       */
+      const setResidualCaption = (text) => {
+        if (resCap) resCap.textContent = text;
+      };
+
+      /**
+       * 🔢🧷 Formatta un numero aggiungendo uno zero iniziale se minore di 10.
+       * @param {number} n Valore numerico da formattare.
+       * @returns {string} Stringa a due cifre.
+       */
+      const pad2 = (n) => String(n).padStart(2, '0');
+
+      /**
+       * 🔠🧬 Converte un byte numerico in stringa esadecimale maiuscola a due caratteri.
+       * @param {number} n Valore di byte (0–255).
+       * @returns {string} Rappresentazione esadecimale a 2 cifre.
+       */
+      const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+
+      /**
+       * 🕒🕰️ Formatta l'orario locale di un oggetto Date nel formato HH:MM:SS.
+       * @param {Date} dateObj Istanza Date da formattare.
+       * @returns {string} Orario formattato.
+       */
+      const formatClockTime = (dateObj) =>
+        `${pad2(dateObj.getHours())}:${pad2(dateObj.getMinutes())}:${pad2(dateObj.getSeconds())}`;
+
+      /**
+       * ⏱️⏳ Converte una durata in secondi in formato MM:SS o HH:MM:SS.
+       * @param {number} totalSec Durata totale in secondi.
+       * @returns {string} Durata formattata.
+       */
+      const formatDuration = (totalSec) => {
+        const s = Math.max(0, Math.round(totalSec));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        if (hrs > 0) return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
+        return `${pad2(mins)}:${pad2(secs)}`;
+      };
+
+      /**
+       * ⏲️📊 Aggiorna a video tempo trascorso e stima residua della scansione in corso.
+       * @param {boolean} [done=false] Indica se la scansione è terminata.
+       * @returns {void}
+       */
+      let lastTimerPaint = 0;
+      const updateTimerDisplay = (done = false) => {
+        const nowMs = performance.now();
+        if (!done && scanStartMs && nowMs - lastTimerPaint < 120) return;
+        lastTimerPaint = nowMs;
+        if (scanProgressBarEl) {
+          const ratio = done ? 1 : Math.max(0.02, Math.min(1, scanProgressRatio || 0));
+          scanProgressBarEl.style.transform = 'scaleX(' + ratio.toFixed(3) + ')';
+        }
+        if (!scanStartMs) {
+          timerElapsedEl.textContent = '00:00';
+          timerEtaEl.textContent = '—';
+          return;
+        }
+        const elapsedSec = Math.max(0, (performance.now() - scanStartMs) / 1000);
+        timerElapsedEl.textContent = formatDuration(elapsedSec);
+        if (done) {
+          timerEtaEl.textContent = '00:00';
+          return;
+        }
+        if (scanProgressRatio > 0.03 && elapsedSec > 0.4) {
+          const clamped = Math.min(0.99, Math.max(0.01, scanProgressRatio));
+          const estTotal = elapsedSec / clamped;
+          const remSec = Math.max(1, estTotal - elapsedSec);
+          timerEtaEl.textContent = `~${formatDuration(remSec)}`;
+        } else {
+          timerEtaEl.textContent = 'calcolo...';
+        }
+      };
+
+      /**
+       * 🚀⏱️ Avvia il cronometro e il timer periodico di avanzamento per una nuova scansione.
+       * @returns {void}
+       */
+      const startScanTimer = () => {
+        if (timerIntervalId) {
+          clearInterval(timerIntervalId);
+          timerIntervalId = null;
+        }
+        scanStartMs = performance.now();
+        scanProgressRatio = 0.01;
+        timerStartEl.textContent = formatClockTime(new Date());
+        updateTimerDisplay(false);
+        timerIntervalId = setInterval(() => {
+          if (isRunning) updateTimerDisplay(false);
+        }, 250);
+      };
+
+      /**
+       * ⏹️⏱️ Arresta il timer periodico di scansione e aggiorna l'indicatore finale.
+       * @param {boolean} [done=true] Indica se la scansione si è completata normalmente.
+       * @returns {void}
+       */
+      const stopScanTimer = (done = true) => {
+        if (timerIntervalId) {
+          clearInterval(timerIntervalId);
+          timerIntervalId = null;
+        }
+        updateTimerDisplay(done);
+      };
+
+      /**
+       * 🎲🔐 Crea un generatore pseudo-casuale deterministico a 32 bit (Mulberry32).
+       * @param {number} seed Seme iniziale per la sincronizzazione.
+       * @returns {() => number} Funzione che restituisce valori in [0, 1).
+       */
+      const createDeterministicRng = (seed) => {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      };
+
+      /**
+       * 🔀🧬 Genera la permutazione deterministica dei 256 sotto-blocchi sul watermark 64×64.
+       * @returns {number[]} Array permutato di indici da 0 a 255.
+       */
+      const buildIndices256 = () => {
+        const indices = Array.from({ length: PANZER_TOTAL_SUB }, (_, k) => k);
+        const rng = createDeterministicRng(PANZER_SYNC_SEED);
+        for (let i = PANZER_TOTAL_SUB - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const tmp = indices[i];
+          indices[i] = indices[j];
+          indices[j] = tmp;
+        }
+        return indices;
+      };
+
+      const INDICES_256 = buildIndices256();
+
+      /**
+       * ✅🧮 Calcola il checksum CRC32 IEEE 802.3 su una sequenza di byte.
+       * @param {Uint8Array} bytes Buffer di byte in ingresso.
+       * @returns {number} Valore CRC32 non segnato a 32 bit.
+       */
+      const crc32Bytes = (bytes) => {
+        let crc = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) {
+          crc ^= bytes[i];
+          for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+        }
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+      };
+
+      /**
+       * 📥🔢 Legge un intero non segnato a 32 bit in formato Big-Endian da un buffer di byte.
+       * @param {Uint8Array} bytes Buffer sorgente.
+       * @param {number} offset Offset iniziale in byte.
+       * @returns {number} Valore intero a 32 bit non segnato.
+       */
+      const readUint32BE = (bytes, offset) =>
+        (((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0);
+
+      /**
+       * 📋🧾 Formatta i campi forensi estratti in una riga separata da tabulazioni.
+       * @param {string} ente Codice identificativo dell'ente PA.
+       * @param {string} dt Data e ora formattate.
+       * @param {string} summary Sintesi hardware/OS del dispositivo.
+       * @param {string} devId Identificativo DEV-ID esadecimale a 8 caratteri.
+       * @param {string} sid Identificativo di sessione esadecimale a 6 caratteri.
+       * @returns {string} Riga formattata pronta per la copia.
+       */
+      const formatTabRow = (ente, dt, summary, devId, sid) =>
+        `🏛️ ${ente}\t🕒 ${dt}\t🖥️ ${summary}\t🪪 DEV-ID:${devId}\t🔖 SID:${sid}`;
+        
+      /**
+       * 📦🔧 Decodifica e valida un payload forense binario da 32 byte applicando la correzione ECC
+       * sui byte 0..27 e verificando versione, struttura del codice ente e CRC32 finale (esatto).
+       * @param {Uint8Array} p - Buffer del payload da 32 byte.
+       * @param {?number[]} [weakBytes=null] - Byte meno affidabili, abilita la decodifica profonda.
+       * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string}} Oggetto con i campi estratti o null se non valido.
+       */
+      const parsePayload32 = (p, weakBytes = null) => {
+        if (!p || p.length !== PAYLOAD_BYTES) return null;
+        const crcOffset = PAYLOAD_BYTES - CRC_BYTES;
+        const block28 = new Uint8Array(p.subarray(0, crcOffset));
+        try {
+          const stored = readUint32BE(p, crcOffset);
+          const isValidBlock = (b) => {
+            if ((b[0] & 0x07) !== FORMAT_VERSION || (b[0] >>> 4) >= OS_LABELS.length) return false;
+            if (b[PA_LEN_OFFSET] > PA_MAX_BYTES) return false;
+            for (let i = PA_OFFSET + b[PA_LEN_OFFSET]; i < ECC_MSG_LEN; i++) if (b[i] !== 0) return false;
+            return (crc32Bytes(b) >>> 0) === stored;
+          };
+          if (!recoverBlock28WithEcc(block28, weakBytes, isValidBlock)) return null;
+          const osIdx = block28[0] >>> 4;
+          if (osIdx >= OS_LABELS.length) return null;
+          const paLen = Math.min(PA_MAX_BYTES, block28[PA_LEN_OFFSET]);
+          let decodedPa = '';
+          if (paLen > 0) {
+            try {
+              decodedPa = new TextDecoder().decode(block28.subarray(PA_OFFSET, PA_OFFSET + paLen)).trim();
+            } catch (_) {
+              decodedPa = '';
+            }
+          }
+          const ente = decodedPa || DEFAULT_PA_ID;
+          const touch = (block28[0] & 0x08) !== 0;
+          const cores = block28[1];
+          const devId = hex2(block28[2]) + hex2(block28[3]) + hex2(block28[4]) + hex2(block28[5]);
+          const sid = hex2(block28[6]) + hex2(block28[7]) + hex2(block28[8]);
+          const secs = readUint32BE(block28, TS_OFFSET);
+          const d = new Date(Date.UTC(2020, 0, 1, 0, 0, 0) + secs * 1000);
+          const dt = pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() +
+            ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
+          const summary = OS_LABELS[osIdx] + ' ' + (touch ? 'Touch' : 'Desktop') + ' ' + (cores > 0 ? cores + 'c' : 'na-c');
+          return {
+            ente,
+            dt,
+            summary,
+            devId,
+            sid,
+            rawLine: formatTabRow(ente, dt, summary, devId, sid)
+          };
+        } finally {
+          block28.fill(0);
+        }
+      };
+
+      /**
+       * 📡🖥️ Aggiorna il box di stato e telemetria con contenuto HTML.
+       * @param {string} html Stringa HTML da visualizzare nel box di stato.
+       * @returns {void}
+       */
+      let pendingStatusHtml = null;
+      let statusFlushScheduled = false;
+      const flushStatus = () => {
+        statusFlushScheduled = false;
+        if (pendingStatusHtml === null) return;
+        const html = pendingStatusHtml;
+        pendingStatusHtml = null;
+        if (statusBox.innerHTML !== html) statusBox.innerHTML = html;
+      };
+      /** Raggruppa gli aggiornamenti di stato in un solo ridisegno per fotogramma (con rete di sicurezza a tempo). */
+      const setStatus = (html) => {
+        pendingStatusHtml = html;
+        if (statusFlushScheduled) return;
+        statusFlushScheduled = true;
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushStatus);
+        setTimeout(flushStatus, 100);
+      };
+      /** Nomi leggibili delle aree analizzate. */
+      const describeRegion = (name) => {
+        const n = String(name || '');
+        let m = n.match(/^parte-(\d)\(4x2\)$/);
+        if (m) return 'Segmento ' + m[1] + '/8';
+        m = n.match(/^griglia·pagina-(\d)$/);
+        if (m) return 'Reticolo · pagina ' + m[1];
+        const map = {
+          'intera': 'Immagine intera', 'centro': 'Centro', 'centro-ampio': 'Centro esteso', 'alto-sx': 'Alto sinistra', 'alto-dx': 'Alto destra',
+          'basso-sx': 'Basso sinistra', 'basso-dx': 'Basso destra', 'meta-superiore': 'Metà superiore', 'meta-inferiore': 'Metà inferiore',
+          'quad-q1': 'Quadrante 1', 'quad-q2': 'Quadrante 2', 'quad-q3': 'Quadrante 3', 'quad-q4': 'Quadrante 4',
+          'documento-schermo': 'Documento a schermo', 'doc-centro': 'Documento (centro)', 'no-barre-h': 'Senza barre orizzontali', 'no-barre-v': 'Senza barre verticali',
+          'auto-bordi': 'Ritaglio automatico', 'schermo-interno-foto': 'Schermo interno (foto)', 'robot-centro': 'Sezione robusta · centro',
+          'robot-q1-alto-sx': 'Sezione robusta · alto sinistra', 'robot-q2-alto-dx': 'Sezione robusta · alto destra',
+          'robot-q3-basso-sx': 'Sezione robusta · basso sinistra', 'robot-q4-basso-dx': 'Sezione robusta · basso destra',
+          'fascia-oriz-centro': 'Fascia orizzontale centrale', 'fascia-vert-centro': 'Fascia verticale centrale', 'incrocio-core': 'Incrocio centrale'
+        };
+        return map[n] || n.replace(/^R\d+:/, '').replace(/-/g, ' ');
+      };
+      /** Nomi leggibili delle fasi di analisi. */
+      const STAGE_LABELS = {
+        'aggancio-griglia': '🧲 Aggancio reticolo', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
+        screenshot: '📱 Acquisizione schermo', adaptive_total: '🧠 Adattiva totale', phone_camera: '📸 Acquisizione fotografica'
+      };
+      const PROFILE_LABELS = {
+        gradual_all: 'Progressiva Completa', robot_profile: 'Robusta', fast: 'Rapida', parts8_zoom: 'Segmentata + Scala',
+        screenshot: 'Acquisizione Schermo/Visore', adaptive_total: 'Adattiva Totale', phone_camera: 'Acquisizione Fotografica'
+      };
+
+      /**
+       * 🧹📋 Ripristina i campi della tabella forense ai valori predefiniti vuoti.
+       * @returns {void}
+       */
+      const syncLatestRowRefs = () => {
+        if (!forensicTbody) return;
+        const rows = forensicTbody.querySelectorAll('tr');
+        const latestRow = rows.length ? rows[rows.length - 1] : null;
+        if (!latestRow) return;
+        const tds = latestRow.querySelectorAll('td');
+        if (tds.length >= 5) {
+          cellEnte = tds[0];
+          cellDt = tds[1];
+          cellDevInfo = tds[2];
+          cellDev = tds[3];
+          cellSid = tds[4];
+          cellEnte.id = 'cellEnte';
+          cellDt.id = 'cellDt';
+          cellDevInfo.id = 'cellDevInfo';
+          cellDev.id = 'cellDev';
+          cellSid.id = 'cellSid';
+          for (let i = 0; i < rows.length - 1; i++) {
+            const prevTds = rows[i].querySelectorAll('td');
+            for (let j = 0; j < prevTds.length; j++) {
+              prevTds[j].removeAttribute('id');
+            }
+          }
+        }
+      };
+
+      const appendForensicRow = (values, isLatest = true) => {
+        if (!forensicTbody) return null;
+        const tr = document.createElement('tr');
+        tr.dataset.latestRow = isLatest ? 'true' : 'false';
+        const tdTexts = [
+          `🏛️ ${values.ente}`,
+          `🕒 ${values.dt}`,
+          `🖥️ ${values.summary}`,
+          values.devText,
+          values.sidText
+        ];
+        tdTexts.forEach((txt) => {
+          const td = document.createElement('td');
+          td.className = 'val-cell';
+          td.textContent = txt;
+          tr.appendChild(td);
+        });
+        forensicTbody.querySelectorAll('tr').forEach((existing) => {
+          existing.dataset.latestRow = 'false';
+        });
+        forensicTbody.appendChild(tr);
+        syncLatestRowRefs();
+        return tr;
+      };
+
+      /** Mostra il rigo segnaposto solo se la tabella è vuota, senza cancellare i riscontri già raccolti. */
+      const ensurePlaceholderRow = () => {
+        if (!forensicTbody) return;
+        if (forensicTbody.querySelector('tr:not([data-placeholder-row="true"])')) return;
+        if (!forensicTbody.querySelector('tr')) setEmptyTable();
+      };
+
+      const setEmptyTable = () => {
+        if (!forensicTbody) return;
+        forensicTbody.replaceChildren();
+        const tr = appendForensicRow({
+          ente: DEFAULT_PA_ID,
+          dt: '—',
+          summary: '—',
+          devText: '🪪 ????????',
+          sidText: '🔖 ??????'
+        }, true);
+        if (tr) tr.dataset.placeholderRow = 'true';
+        lastFormattedLine = '';
+      };
+
+      /**
+       * 🧾✅ Aggiunge un nuovo rigo alla tabella forense con i dati estratti da un payload valido
+       * e aggiorna il riferimento all'ultimo rigo più recente per la copia.
+       * @param {{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine?: string}} item Record forense decodificato.
+       * @returns {void}
+       */
+      const setFoundTable = (item) => {
+        if (!forensicTbody) return;
+        const placeholder = forensicTbody.querySelector('tr[data-placeholder-row="true"]');
+        if (placeholder) placeholder.remove();
+        appendForensicRow({
+          ente: item.ente,
+          dt: item.dt,
+          summary: item.summary,
+          devText: `🪪 DEV-ID:${item.devId}`,
+          sidText: `🔖 SID:${item.sid}`
+        }, true);
+        lastFormattedLine = item.rawLine || formatTabRow(item.ente, item.dt, item.summary, item.devId, item.sid);
+      };
+
+      const getLatestRowFormattedLine = () => {
+        if (!forensicTbody) return lastFormattedLine;
+        const rows = forensicTbody.querySelectorAll('tr:not([data-placeholder-row="true"])');
+        if (!rows.length) return '';
+        const latest = rows[rows.length - 1];
+        const tds = latest.querySelectorAll('td');
+        if (tds.length < 5) return lastFormattedLine;
+        const cleanCell = (s, prefix) => (s || '').replace(prefix, '').trim();
+        const ente = cleanCell(tds[0].textContent, '🏛️');
+        const dt = cleanCell(tds[1].textContent, '🕒');
+        const summary = cleanCell(tds[2].textContent, '🖥️');
+        const devRaw = cleanCell(tds[3].textContent, '🪪');
+        const devId = devRaw.replace(/^DEV-ID:\s*/i, '').trim();
+        const sidRaw = cleanCell(tds[4].textContent, '🔖');
+        const sid = sidRaw.replace(/^SID:\s*/i, '').trim();
+        return formatTabRow(ente, dt, summary, devId, sid);
+      };
+
+      /**
+       * 📋🔐 Copia un testo negli appunti usando Clipboard API con fallback textarea e execCommand.
+       * @async
+       * @param {string} text Testo da copiare negli appunti.
+       * @returns {Promise<boolean>} True se l'operazione di copia è riuscita.
+       */
+      const copyTextWithFallback = async (text) => {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch (_) {}
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        const prevRange = document.getSelection && document.getSelection().rangeCount > 0
+          ? document.getSelection().getRangeAt(0)
+          : null;
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        let ok = false;
+        try {
+          ok = Boolean(document.execCommand('copy'));
+        } catch (_) {
+          ok = false;
+        }
+        document.body.removeChild(ta);
+        if (prevRange && document.getSelection) {
+          const sel = document.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(prevRange);
+        }
+        return ok;
+      };
+
+      /**
+       * ↔️🌫️ Applica un filtro box blur 1D orizzontale su un buffer float con clamping ai bordi.
+       * @param {Float32Array} src Buffer sorgente.
+       * @param {Float32Array} dst Buffer di destinazione.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {number} radius Raggio di sfocatura in pixel.
+       * @returns {void}
+       */
+      const boxBlur1D = (src, dst, w, h, radius) => {
+        const win = radius * 2 + 1;
+        for (let y = 0; y < h; y++) {
+          let sum = 0;
+          const row = y * w;
+          for (let k = -radius; k <= radius; k++) {
+            const x = Math.min(w - 1, Math.max(0, k));
+            sum += src[row + x];
+          }
+          for (let x = 0; x < w; x++) {
+            dst[row + x] = sum / win;
+            const addX = Math.min(w - 1, x + radius + 1);
+            const remX = Math.max(0, x - radius);
+            sum += src[row + addX] - src[row + remX];
+          }
+        }
+      };
+
+      /**
+       * 🌫️🧮 Esegue una sfocatura bidimensionale separabile tramite due passate 1D trasposte.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number} radius Raggio del filtro box blur.
+       * @returns {Float32Array} Buffer sfocato e ripulito dai temporanei.
+       */
+      const boxBlur2D = (gray, w, h, radius) => {
+        const r = Math.max(1, Math.min(radius, Math.floor(Math.min(w, h) / 2)));
+        const tmpH = new Float32Array(w * h);
+        boxBlur1D(gray, tmpH, w, h, r);
+
+        const tmpHT = new Float32Array(w * h);
+        const blurVT = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) {
+          const row = y * w;
+          for (let x = 0; x < w; x++) {
+            tmpHT[x * h + y] = tmpH[row + x];
+          }
+        }
+        boxBlur1D(tmpHT, blurVT, h, w, r);
+
+        const out = new Float32Array(w * h);
+        for (let x = 0; x < w; x++) {
+          const col = x * h;
+          for (let y = 0; y < h; y++) {
+            out[y * w + x] = blurVT[col + y];
+          }
+        }
+        tmpH.fill(0);
+        tmpHT.fill(0);
+        blurVT.fill(0);
+        return out;
+      };
+
+      /**
+       * 🎨⬜ Converte un buffer RGBA in scala di grigi tramite pesi luminanza BT.601.
+       * @param {Uint8ClampedArray|Uint8Array} rgba Buffer pixel RGBA.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @returns {Float32Array} Buffer in scala di grigi.
+       */
+      const toGrayscale = (rgba, w, h) => {
+        const g = new Float32Array(w * h);
+        for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+          g[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+        }
+        return g;
+      };
+
+      /**
+       * 🌈🧪 Estrae un singolo canale cromatico (R, G o B) da un buffer RGBA in un Float32Array.
+       * @param {Uint8ClampedArray|Uint8Array} rgba Buffer pixel RGBA.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {string} channelKey Chiave del canale ('R', 'G' o 'B').
+       * @returns {?Float32Array} Buffer del canale estratto o null se i dati non sono validi.
+       */
+      const extractColorChannelBuffer = (rgba, w, h, channelKey) => {
+        if (!rgba || rgba.length < w * h * 4) return null;
+        const chOffset = channelKey === 'R' ? 0 : (channelKey === 'G' ? 1 : 2);
+        const out = new Float32Array(w * h);
+        for (let i = 0, p = chOffset; i < w * h; i++, p += 4) {
+          out[i] = rgba[p];
+        }
+        return out;
+      };
+
+      /**
+       * 📐🔍 Ridimensiona un buffer float tramite interpolazione bilineare.
+       * @param {Float32Array} src Buffer sorgente.
+       * @param {number} sw Larghezza sorgente.
+       * @param {number} sh Altezza sorgente.
+       * @param {number} dw Larghezza destinazione.
+       * @param {number} dh Altezza destinazione.
+       * @returns {Float32Array} Buffer ridimensionato.
+       */
+      const resizeBilinear = (src, sw, sh, dw, dh) => {
+        const dst = new Float32Array(dw * dh);
+        const xr = sw / dw;
+        const yr = sh / dh;
+        for (let y = 0; y < dh; y++) {
+          const sy = Math.min(sh - 1, Math.max(0, (y + 0.5) * yr - 0.5));
+          const y0 = Math.floor(sy);
+          const y1 = Math.min(sh - 1, y0 + 1);
+          const wy = sy - y0;
+          for (let x = 0; x < dw; x++) {
+            const sx = Math.min(sw - 1, Math.max(0, (x + 0.5) * xr - 0.5));
+            const x0 = Math.floor(sx);
+            const x1 = Math.min(sw - 1, x0 + 1);
+            const wx = sx - x0;
+            const v00 = src[y0 * sw + x0];
+            const v10 = src[y0 * sw + x1];
+            const v01 = src[y1 * sw + x0];
+            const v11 = src[y1 * sw + x1];
+            const top = v00 + (v10 - v00) * wx;
+            const bot = v01 + (v11 - v01) * wx;
+            dst[y * dw + x] = top + (bot - top) * wy;
+          }
+        }
+        return dst;
+      };
+
+      /**
+       * 🔄📐 Ruota un buffer scala di grigi attorno al centro con interpolazione bilineare (utile per foto inclinate).
+       * @param {Float32Array} src Buffer sorgente.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number} angleDeg Angolo in gradi.
+       * @returns {Float32Array} Buffer ruotato.
+       */
+      const rotateBilinear = (src, w, h, angleDeg) => {
+        const rad = (angleDeg * Math.PI) / 180;
+        const cosA = Math.cos(rad);
+        const sinA = Math.sin(rad);
+        const cx = (w - 1) * 0.5;
+        const cy = (h - 1) * 0.5;
+        const dst = new Float32Array(w * h);
+        for (let y = 0; y < h; y++) {
+          const dy = y - cy;
+          const rowOff = y * w;
+          for (let x = 0; x < w; x++) {
+            const dx = x - cx;
+            const sx = cx + cosA * dx + sinA * dy;
+            const sy = cy - sinA * dx + cosA * dy;
+            if (sx < 0 || sx > w - 1 || sy < 0 || sy > h - 1) {
+              dst[rowOff + x] = 0;
+              continue;
+            }
+            const x0 = Math.floor(sx);
+            const y0 = Math.floor(sy);
+            const x1 = Math.min(w - 1, x0 + 1);
+            const y1 = Math.min(h - 1, y0 + 1);
+            const wx = sx - x0;
+            const wy = sy - y0;
+            const v00 = src[y0 * w + x0];
+            const v10 = src[y0 * w + x1];
+            const v01 = src[y1 * w + x0];
+            const v11 = src[y1 * w + x1];
+            const top = v00 + (v10 - v00) * wx;
+            const bot = v01 + (v11 - v01) * wx;
+            dst[rowOff + x] = top + (bot - top) * wy;
+          }
+        }
+        return dst;
+      };
+
+      /**
+       * 💡🔬 Amplifica moderatamente il dettaglio locale rispetto alla media locale per attenuare sfocatura/riflessi da foto.
+       * @param {Float32Array} gray Buffer scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {Float32Array} Buffer contrastato.
+       */
+      const enhanceLocalContrast = (gray, w, h) => {
+        const localMean = boxBlur2D(gray, w, h, 10);
+        const out = new Float32Array(gray.length);
+        for (let i = 0; i < gray.length; i++) {
+          const base = gray[i];
+          const mean = localMean[i];
+          const glareAtten = base > 235 ? (1 - ((base - 235) / 20) * 0.25) : 1.0;
+          const diff = (base * glareAtten) - mean;
+          const v = mean + diff * 1.5;
+          out[i] = v < 0 ? 0 : (v > 255 ? 255 : v);
+        }
+        localMean.fill(0);
+        return out;
+      };
+
+      /**
+       * 🎨🔬 Renderizza la mappa del residuo High-Pass sul canvas di anteprima e aggiorna la didascalia.
+       * @param {Float32Array} hp Buffer del residuo High-Pass.
+       * @param {number} w Larghezza del residuo.
+       * @param {number} h Altezza del residuo.
+       * @param {?{label?: string, region?: string, scale?: number, caption?: string, force?: boolean}} [meta=null] Metadati di rendering e throttling.
+       * @returns {void}
+       */
+      const renderResidual = (hp, w, h, meta = null) => {
+        const now = performance.now();
+        const sig = meta
+          ? `${meta.label || ''}|${meta.region || ''}|${Number(meta.scale || 0).toFixed(3)}|${w}x${h}`
+          : `raw|${w}x${h}`;
+        const force = Boolean(meta && meta.force);
+        if (!force && (now - lastResidualRenderMs) < RESIDUAL_MIN_INTERVAL_MS) {
+          return;
+        }
+        if (!force && sig === lastResidualSignature && (now - lastResidualRenderMs) < RESIDUAL_MIN_INTERVAL_MS * 2) {
+          return;
+        }
+
+        const maxSide = 440;
+        const sc = Math.min(1, maxSide / Math.max(w, h, 1));
+        const cw = Math.max(1, Math.round(w * sc));
+        const ch = Math.max(1, Math.round(h * sc));
+        resCanvas.width = cw;
+        resCanvas.height = ch;
+        const ctx = resCanvas.getContext('2d');
+        if (!ctx) return;
+        const map = (cw === w && ch === h) ? hp : resizeBilinear(hp, w, h, cw, ch);
+        const img = ctx.createImageData(cw, ch);
+        const d = img.data;
+        for (let i = 0, p = 0; i < cw * ch; i++, p += 4) {
+          const v = Math.max(0, Math.min(255, Math.round(128 + map[i] * 32)));
+          d[p] = v;
+          d[p + 1] = v;
+          d[p + 2] = v;
+          d[p + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        if (map !== hp) map.fill(0);
+        lastResidualRenderMs = now;
+        lastResidualSignature = sig;
+
+        if (meta && meta.caption) {
+          setResidualCaption(meta.caption);
+        } else if (meta && (meta.region || meta.scale)) {
+          const regTxt = meta.region ? ` · ${meta.region}` : '';
+          const scTxt = meta.scale ? ` · ${Number(meta.scale).toFixed(2)}×` : '';
+          setResidualCaption(`🔬 Residuo High-Pass${regTxt}${scTxt} (${w}×${h})`);
+        } else {
+          setResidualCaption(`🔬 Residuo High-Pass (${w}×${h})`);
+        }
+      };
+
+      /**
+       * 🧬📐 Ripiega il residuo High-Pass su blocchi 64×64 con multiple soglie di clipping e media adattiva.
+       * @param {Float32Array} hp Buffer del residuo High-Pass.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number} margin Margine da escludere ai bordi se le dimensioni lo consentono.
+       * @returns {Float32Array[]} Array di 6 matrici ripiegate 64×64 (clippate e mantenute).
+       */
+      const foldResidual = (hp, w, h, margin) => {
+        const m = (h - 2 * margin >= PANZER_BLOCK_SIZE && w - 2 * margin >= PANZER_BLOCK_SIZE) ? margin : 0;
+        const T = [HP_CLIP, HP_CLIP / 2, HP_CLIP * 2];
+        const out = [];
+        for (let t = 0; t < T.length; t++) {
+          out.push(new Float32Array(PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE), new Float32Array(PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE));
+        }
+        const sumClip = new Float64Array(T.length);
+        const sumKept = new Float64Array(T.length);
+        const kept = new Int32Array(T.length);
+        for (let ty = 0; ty < PANZER_BLOCK_SIZE; ty++) {
+          const y0 = m + ((ty - m) % PANZER_BLOCK_SIZE + PANZER_BLOCK_SIZE) % PANZER_BLOCK_SIZE;
+          for (let tx = 0; tx < PANZER_BLOCK_SIZE; tx++) {
+            const x0 = m + ((tx - m) % PANZER_BLOCK_SIZE + PANZER_BLOCK_SIZE) % PANZER_BLOCK_SIZE;
+            let n = 0;
+            sumClip.fill(0); sumKept.fill(0); kept.fill(0);
+            for (let y = y0; y < h - m; y += PANZER_BLOCK_SIZE) {
+              const row = y * w;
+              for (let x = x0; x < w - m; x += PANZER_BLOCK_SIZE) {
+                const v = hp[row + x];
+                if (v < FLAT_EPS && v > -FLAT_EPS) continue;
+                n++;
+                for (let t = 0; t < T.length; t++) {
+                  const th = T[t];
+                  if (v > th) { sumClip[t] += th; }
+                  else if (v < -th) { sumClip[t] -= th; }
+                  else { sumClip[t] += v; sumKept[t] += v; kept[t]++; }
+                }
+              }
+            }
+            if (n === 0) continue;
+            const i = ty * PANZER_BLOCK_SIZE + tx;
+            for (let t = 0; t < T.length; t++) {
+              const c = sumClip[t] / n;
+              out[2 * t][i] = c;
+              out[2 * t + 1][i] = (kept[t] >= Math.max(3, n * 0.1)) ? sumKept[t] / kept[t] : c;
+            }
+          }
+        }
+        sumClip.fill(0);
+        sumKept.fill(0);
+        kept.fill(0);
+        return out;
+      };
+
+      const FAST_PHASES = 1024;
+      const DEEP_PHASES = 12;
+      /**
+       * 🖋️🔇 Ripiegamento pesato per documenti: ogni pixel conta in proporzione inversa all'energia
+       * locale, così testo, linee e bordi non sommergono il segnale debole del watermark.
+       * @param {Float32Array} g Buffer in scala di grigi già portato alla scala di analisi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {Float32Array} Matrice ripiegata 64×64.
+       */
+      const foldEdgeWeighted = (g, w, h) => {
+        const mean = boxBlur2D(g, w, h, 2);
+        const energy = new Float32Array(w * h);
+        for (let i = 0; i < energy.length; i++) {
+          const d = g[i] - mean[i];
+          energy[i] = Math.min(400, d * d);
+        }
+        const local = boxBlur2D(energy, w, h, 2);
+        const size = PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE;
+        const sum = new Float64Array(size);
+        const weights = new Float64Array(size);
+        for (let y = 2; y < h - 2; y++) {
+          const row = y * w;
+          for (let x = 2; x < w - 2; x++) {
+            const i = row + x;
+            const v = Math.max(-HP_CLIP, Math.min(HP_CLIP, g[i] - mean[i]));
+            const weight = 1 / (1 + local[i] * local[i]);
+            const c = (y & 63) * PANZER_BLOCK_SIZE + (x & 63);
+            sum[c] += weight * v;
+            weights[c] += weight;
+          }
+        }
+        const out = new Float32Array(size);
+        for (let i = 0; i < size; i++) if (weights[i] > 0) out[i] = sum[i] / weights[i];
+        mean.fill(0);
+        energy.fill(0);
+        local.fill(0);
+        sum.fill(0);
+        weights.fill(0);
+        return out;
+      };
+
+      const BELL_DEN = (() => { let a = 0; for (const v of BELL_1D) a += v * v; return a * a; })();
+
+      /**
+       * 🔔🧮 Costruisce la mappa di correlazione 64×64 filtrando il blocco ripiegato con il kernel a campana 4×4.
+       * @param {Float32Array} F Matrice ripiegata 64×64.
+       * @returns {Float32Array} Mappa di correlazione normalizzata 64×64.
+       */
+      const buildCorrelationMap = (F) => {
+        const N = PANZER_BLOCK_SIZE;
+        const G = new Float32Array(N * N);
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            let a = 0;
+            for (let d = 0; d < PANZER_SUB_SIZE; d++) a += BELL_1D[d] * F[y * N + ((x + d) & 63)];
+            G[y * N + x] = a;
+          }
+        }
+        const H = new Float32Array(N * N);
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            let a = 0;
+            for (let d = 0; d < PANZER_SUB_SIZE; d++) a += BELL_1D[d] * G[((y + d) & 63) * N + x];
+            H[y * N + x] = a / BELL_DEN;
+          }
+        }
+        G.fill(0);
+        return H;
+      };
+
+      /**
+       * 🕵️🔬 Esplora tutte le fasi (ox, oy) su un blocco ripiegato 64×64 per estrarre,
+       * correggere via ECC e validare il payload a 256 bit.
+       * @param {Float32Array} F - Matrice ripiegata 64×64.
+       * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string, confidence: number, phase: number[]}} Miglior match valido trovato o null.
+       */
+      const searchFolded = (F) => {
+        const N = PANZER_BLOCK_SIZE;
+        const H = buildCorrelationMap(F);
+        let best = null;
+        const votes = new Float64Array(PAYLOAD_BITS);
+        const cells = new Float64Array(PANZER_TOTAL_SUB);
+        const payload = new Uint8Array(PAYLOAD_BYTES);
+        const margins = new Float64Array(N * N);
+        // 🗳️ Calcola i voti dei 256 bit per la fase indicata e ne restituisce il margine complessivo
+        const castVotes = (phase) => {
+          const ox = phase % N, oy = (phase / N) | 0;
+          let meanCell = 0;
+          for (let sr = 0; sr < PANZER_N_SUB; sr++) {
+            const row = ((oy + sr * PANZER_SUB_SIZE) & 63) * N;
+            for (let sc = 0; sc < PANZER_N_SUB; sc++) {
+              const v = H[row + ((ox + sc * PANZER_SUB_SIZE) & 63)];
+              cells[sr * PANZER_N_SUB + sc] = v;
+              meanCell += v;
+            }
+          }
+          meanCell /= PANZER_TOTAL_SUB;
+          let margin = 0;
+          for (let c = 0; c < PANZER_TOTAL_SUB; c++) {
+            const v = cells[c] - meanCell;
+            votes[INDICES_256[c]] = v;
+            margin += Math.abs(v);
+          }
+          return margin;
+        };
+        const decodePhase = (phase, deep) => {
+          const margin = castVotes(phase);
+          payload.fill(0);
+          for (let k = 0; k < PAYLOAD_BITS; k++) {
+            if (votes[k] >= 0) payload[k >> 3] |= (0x80 >> (k & 7));
+          }
+          let weak = null;
+          if (deep) {
+            weak = Array.from({ length: PAYLOAD_BYTES - CRC_BYTES }, (_, i) => {
+              let min = Infinity;
+              for (let k = i * 8; k < i * 8 + 8; k++) min = Math.min(min, Math.abs(votes[k]));
+              return { i, min };
+            }).sort((a, b) => a.min - b.min).map((r) => r.i);
+          }
+          const parsed = parsePayload32(payload, weak);
+          if (!parsed) return;
+          const conf = margin / PAYLOAD_BITS;
+          if (!best || conf > best.confidence) best = { ...parsed, confidence: conf, phase: [phase % N, (phase / N) | 0] };
+        };
+        for (let p = 0; p < N * N; p++) margins[p] = castVotes(p);
+        const ranked = Array.from(margins.keys()).sort((a, b) => margins[b] - margins[a]);
+        // ⚡ Passata veloce sulle fasi meglio agganciate, poi 🔬 decodifica profonda sulle primissime
+        for (let n = 0; n < FAST_PHASES; n++) decodePhase(ranked[n], false);
+        for (let n = 0; !best && n < DEEP_PHASES; n++) decodePhase(ranked[n], true);
+        H.fill(0);
+        votes.fill(0);
+        cells.fill(0);
+        payload.fill(0);
+        margins.fill(0);
+        return best;
+      };
+
+      const MAX_PLANE_PIXELS = 9e6;
+      const SWEEP_CAP = 420;
+      const FINE_CAP = 760;
+      /**
+       * ⏳💤 Cedola brevemente il controllo all'event loop tramite macrotask e frame di rendering
+       * per mantenere la UI fluida e reattiva anche durante le scansioni pesanti.
+       * @async
+       * @returns {Promise<void>}
+       */
+      const tickChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+      let lastPaintYield = 0;
+      const tick = () => new Promise((r) => {
+        const now = typeof performance !== 'undefined' ? performance.now() : 0;
+        // Ridisegno reale al massimo ogni ~40 ms; negli altri casi cessione immediata, senza attendere il fotogramma
+        if (typeof requestAnimationFrame === 'function' && now - lastPaintYield >= 40) {
+          lastPaintYield = now;
+          let done = false;
+          const fin = () => { if (!done) { done = true; r(); } };
+          requestAnimationFrame(() => setTimeout(fin, 0));
+          setTimeout(fin, 80);
+          return;
+        }
+        if (tickChannel) {
+          tickChannel.port1.onmessage = () => r();
+          tickChannel.port2.postMessage(0);
+        } else {
+          setTimeout(r, 0);
+        }
+      });
+
+      /**
+       * 🏗️🔬 Calcola il residuo High-Pass alla scala richiesta e restituisce i blocchi ripiegati 64×64.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number} sc Fattore di scala applicato.
+       * @param {number} radius Raggio del filtro box blur per l'estrazione High-Pass.
+       * @param {?{rendered?: boolean, stepLabel?: string, region?: string}} previewState Stato di anteprima grafica del residuo.
+       * @param {?number} cap Limite dimensionale per ritaglio centrale opzionale.
+       * @returns {?Float32Array[]} Matrici ripiegate oppure null se il piano supera il limite di pixel.
+       */
+      const buildFolds = (gray, w, h, sc, radius, previewState, cap) => {
+        let src = gray, sw0 = w, sh0 = h, cropped = false;
+        if (cap) {
+          const ww = Math.min(w, Math.max(PANZER_BLOCK_SIZE, Math.floor(cap / sc)));
+          const hh = Math.min(h, Math.max(PANZER_BLOCK_SIZE, Math.floor(cap / sc)));
+          if (ww < w || hh < h) {
+            const x0 = (w - ww) >> 1, y0 = (h - hh) >> 1;
+            src = new Float32Array(ww * hh);
+            for (let y = 0; y < hh; y++) src.set(gray.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + ww), y * ww);
+            sw0 = ww; sh0 = hh; cropped = true;
+          }
+        }
+        const sw = Math.max(PANZER_BLOCK_SIZE, Math.round(sw0 * sc));
+        const sh = Math.max(PANZER_BLOCK_SIZE, Math.round(sh0 * sc));
+        if (sw * sh > MAX_PLANE_PIXELS) {
+          if (cropped) src.fill(0);
+          return null;
+        }
+        const g = (sw === sw0 && sh === sh0) ? src : resizeBilinear(src, sw0, sh0, sw, sh);
+        // La sweep misura solo l'energia: basta il ripiegamento anti-testo, il più selettivo
+        if (cap === SWEEP_CAP) {
+          const only = [foldEdgeWeighted(g, sw, sh)];
+          if (g !== src) g.fill(0);
+          if (cropped) src.fill(0);
+          return only;
+        }
+        const blur = boxBlur2D(g, sw, sh, radius);
+        const hp = new Float32Array(sw * sh);
+        for (let i = 0; i < hp.length; i++) hp[i] = g[i] - blur[i];
+        if (previewState) {
+          const shouldDraw = !previewState.rendered ||
+            (performance.now() - lastResidualRenderMs) >= RESIDUAL_MIN_INTERVAL_MS;
+          if (shouldDraw) {
+            renderResidual(hp, sw, sh, {
+              label: previewState.stepLabel || '',
+              region: previewState.region || '',
+              scale: sc,
+              force: !previewState.rendered
+            });
+            previewState.rendered = true;
+          }
+        }
+        const out = foldResidual(hp, sw, sh, radius);
+        out.push(foldEdgeWeighted(g, sw, sh));
+        hp.fill(0);
+        blur.fill(0);
+        if (g !== src) g.fill(0);
+        if (cropped) src.fill(0);
+        return out;
+      };
+
+      /**
+       * ⚡📈 Calcola l'energia media quadratica del ripiegamento anti-testo (ultimo) per stimare il segnale.
+       * @param {Float32Array[]} folds Array delle matrici ripiegate.
+       * @returns {number} Energia media del blocco di riferimento.
+       */
+      const foldEnergy = (folds) => {
+        let e = 0;
+        const F = folds[folds.length - 1];
+        for (let i = 0; i < F.length; i++) e += F[i] * F[i];
+        return e / F.length;
+      };
+
+      /**
+       * 📡📏 Stima scale candidate plausibili analizzando la periodicità del residuo High-Pass
+       * su una griglia di lavoro ridotta per velocizzare e focalizzare lo sweep su foto/schermi.
+       * @param {Float32Array} gray Buffer in scala di grigi della regione.
+       * @param {number} w Larghezza della regione.
+       * @param {number} h Altezza della regione.
+       * @param {number} rad Raggio High-Pass.
+       * @param {number} lo Scala minima.
+       * @param {number} hi Scala massima.
+       * @returns {number[]} Scale candidate ordinate per coerenza periodica decrescente.
+       */
+      const estimatePeriodicScaleHints = (gray, w, h, rad, lo, hi) => {
+        if (!gray || w < PANZER_BLOCK_SIZE || h < PANZER_BLOCK_SIZE) return [];
+        const workMax = 384;
+        const workScale = Math.min(1, workMax / Math.max(w, h));
+        const ww = Math.max(PANZER_BLOCK_SIZE, Math.round(w * workScale));
+        const wh = Math.max(PANZER_BLOCK_SIZE, Math.round(h * workScale));
+        const g = (ww === w && wh === h) ? gray : resizeBilinear(gray, w, h, ww, wh);
+        const effRad = Math.max(2, Math.min(rad, Math.round(rad * workScale) || 2));
+        const blur = boxBlur2D(g, ww, wh, effRad);
+        const hp = new Float32Array(ww * wh);
+        for (let i = 0; i < hp.length; i++) {
+          const v = g[i] - blur[i];
+          hp[i] = v > HP_CLIP ? HP_CLIP : (v < -HP_CLIP ? -HP_CLIP : v);
+        }
+
+        // 📊 Profilo proiettato su righe/colonne per rilevare il periodo P (in pixel) del blocco 64×64 scalato
+        const rowProj = new Float64Array(wh);
+        const colProj = new Float64Array(ww);
+        for (let y = 0; y < wh; y++) {
+          const rOff = y * ww;
+          let acc = 0;
+          for (let x = 0; x < ww; x++) {
+            const av = Math.abs(hp[rOff + x]);
+            acc += av;
+            colProj[x] += av;
+          }
+          rowProj[y] = acc / Math.max(1, ww);
+        }
+        for (let x = 0; x < ww; x++) colProj[x] /= Math.max(1, wh);
+
+        const minPeriod = 24;
+        const maxPeriod = Math.min(160, Math.floor(Math.min(ww, wh) * 0.75));
+        const candidates = [];
+        for (let p = minPeriod; p <= maxPeriod; p += 2) {
+          let score = 0;
+          let count = 0;
+          for (let y = 0; y + p < wh; y++) {
+            score += Math.abs(rowProj[y] - rowProj[y + p]);
+            count++;
+          }
+          for (let x = 0; x + p < ww; x++) {
+            score += Math.abs(colProj[x] - colProj[x + p]);
+            count++;
+          }
+          if (count > 0) {
+            // 🎯 Minore differenza assoluta tra campioni distanti p => maggiore periodicità a passo p
+            const periodicity = 1 / (1 + (score / count));
+            const impliedScale = (p / PANZER_BLOCK_SIZE) / Math.max(0.05, workScale);
+            if (impliedScale >= lo && impliedScale <= hi) {
+              candidates.push({ sc: impliedScale, periodicity });
+            }
+          }
+        }
+
+        hp.fill(0);
+        blur.fill(0);
+        if (g !== gray) g.fill(0);
+        rowProj.fill(0);
+        colProj.fill(0);
+
+        candidates.sort((a, b) => b.periodicity - a.periodicity);
+        const hints = [];
+        for (const c of candidates) {
+          if (hints.every((existing) => Math.abs(Math.log(c.sc / existing)) > 0.03)) {
+            hints.push(c.sc);
+          }
+          if (hints.length >= 6) break;
+        }
+        return hints;
+      };
+
+      const VERIFY_WINDOWS = [
+        [0, 0, 1, 1], [0.1, 0.1, 0.9, 0.9], [0, 0, 1, 0.45], [0, 0.275, 1, 0.725], [0, 0.55, 1, 1],
+        [0, 0.15, 1, 0.6], [0, 0.4, 1, 0.85], [0, 0.1, 1, 0.9], [0, 0.2, 1, 0.8], [0.15, 0, 0.85, 1],
+        [0.06, 0.12, 0.94, 0.88], [0.12, 0.06, 0.88, 0.94]
+      ];
+      /**
+       * ✂️📐 Ritaglia una sotto-finestra normalizzata da un buffer in scala di grigi.
+       * @param {Float32Array} gray Buffer sorgente.
+       * @param {number} w Larghezza del buffer sorgente.
+       * @param {number} h Altezza del buffer sorgente.
+       * @param {number[]} win Finestra normalizzata [x0, y0, x1, y1].
+       * @returns {{g: Float32Array, w: number, h: number, owned: boolean}} Buffer ritagliato e flag di proprietà per la bonifica.
+       */
+      const cropGray = (gray, w, h, win) => {
+        const x0 = Math.floor(win[0] * w), x1 = Math.max(x0 + 1, Math.floor(win[2] * w));
+        const y0 = Math.floor(win[1] * h), y1 = Math.max(y0 + 1, Math.floor(win[3] * h));
+        if (x0 === 0 && y0 === 0 && x1 === w && y1 === h) return { g: gray, w, h, owned: false };
+        const cw = x1 - x0, ch = y1 - y0;
+        const out = new Float32Array(cw * ch);
+        for (let y = 0; y < ch; y++) out.set(gray.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + cw), y * cw);
+        return { g: out, w: cw, h: ch, owned: true };
+      };
+
+      /**
+       * 🧹🧨 Azzera in memoria tutti i TypedArray contenuti in un insieme di fold.
+       * @param {?Float32Array[]} folds Array di buffer ripiegati da bonificare.
+       * @returns {void}
+       */
+      const zeroFolds = (folds) => {
+        if (!Array.isArray(folds)) return;
+        for (const F of folds) {
+          if (F && typeof F.fill === 'function') F.fill(0);
+        }
+      };
+
+      /**
+       * 🔍✅ Esegue la ricerca del payload su tutte le matrici ripiegate restituendo il candidato più affidabile.
+       * @param {Float32Array[]} folds Matrici ripiegate da ispezionare.
+       * @returns {?Object} Miglior risultato valido trovato oppure null.
+       */
+      const verifyFolds = (folds) => {
+        let best = null;
+        // Dal fondo: il ripiegamento anti-testo è il più sensibile; al primo CRC32 valido si esce
+        for (let i = folds.length - 1; i >= 0 && !best; i--) best = searchFolded(folds[i]);
+        return best;
+      };
+
+      const EIGHT_PARTS = [
+        { name: 'parte-1(4x2)', win: [0.00, 0.00, 0.28, 0.54] },
+        { name: 'parte-2(4x2)', win: [0.23, 0.00, 0.53, 0.54] },
+        { name: 'parte-3(4x2)', win: [0.47, 0.00, 0.77, 0.54] },
+        { name: 'parte-4(4x2)', win: [0.72, 0.00, 1.00, 0.54] },
+        { name: 'parte-5(4x2)', win: [0.00, 0.46, 0.28, 1.00] },
+        { name: 'parte-6(4x2)', win: [0.23, 0.46, 0.53, 1.00] },
+        { name: 'parte-7(4x2)', win: [0.47, 0.46, 0.77, 1.00] },
+        { name: 'parte-8(4x2)', win: [0.72, 0.46, 1.00, 1.00] }
+      ];
+
+      const REGIONS = [
+        { name: 'intera', win: [0, 0, 1, 1] },
+        { name: 'alto-sx', win: [0, 0, 0.62, 0.62] },
+        { name: 'alto-dx', win: [0.38, 0, 1, 0.62] },
+        { name: 'basso-sx', win: [0, 0.38, 0.62, 1] },
+        { name: 'basso-dx', win: [0.38, 0.38, 1, 1] },
+        { name: 'centro', win: [0.2, 0.2, 0.8, 0.8] }
+      ];
+
+      const ADAPTIVE_EXTRA_REGIONS = [
+        { name: 'auto-bordi', win: 'auto-crop' },
+        { name: 'no-barre-v', win: [0.08, 0.03, 0.92, 0.97] },
+        { name: 'no-barre-h', win: [0.03, 0.10, 0.97, 0.90] },
+        { name: 'centro-ampio', win: [0.12, 0.12, 0.88, 0.88] },
+        { name: 'meta-superiore', win: [0.04, 0.04, 0.96, 0.54] },
+        { name: 'meta-inferiore', win: [0.04, 0.46, 0.96, 0.96] },
+        { name: 'quad-q1', win: [0, 0, 0.54, 0.54] },
+        { name: 'quad-q2', win: [0.46, 0, 1, 0.54] },
+        { name: 'quad-q3', win: [0, 0.46, 0.54, 1] },
+        { name: 'quad-q4', win: [0.46, 0.46, 1, 1] },
+        { name: 'documento-schermo', win: [0.04, 0.16, 0.96, 0.88] },
+        { name: 'doc-centro', win: [0.14, 0.22, 0.86, 0.82] },
+        { name: 'schermo-interno-foto', win: 'photo-screen-crop' }
+      ];
+
+      /**
+       * 📊🌊 Valuta l'attività di dettaglio, varianza e gradiente di una finestra normalizzata
+       * per ordinare le regioni in base alla leggibilità del residuo forense 64×64.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {number[]} win Finestra normalizzata [x0, y0, x1, y1].
+       * @returns {number} Punteggio di attività della finestra.
+       */
+      const scoreWindowActivity = (gray, w, h, win) => {
+        const x0 = Math.max(0, Math.floor(win[0] * w));
+        const x1 = Math.min(w, Math.max(x0 + 1, Math.floor(win[2] * w)));
+        const y0 = Math.max(0, Math.floor(win[1] * h));
+        const y1 = Math.min(h, Math.max(y0 + 1, Math.floor(win[3] * h)));
+        const stepX = Math.max(2, Math.floor((x1 - x0) / 40));
+        const stepY = Math.max(2, Math.floor((y1 - y0) / 40));
+        let sum = 0, sumSq = 0, grad = 0, n = 0, gn = 0;
+        for (let y = y0; y < y1; y += stepY) {
+          const row = y * w;
+          for (let x = x0; x < x1; x += stepX) {
+            const v = gray[row + x];
+            sum += v;
+            sumSq += v * v;
+            n++;
+            if (x + stepX < x1 && y + stepY < y1) {
+              // 📐 Gradiente orizzontale e verticale per rilevare testo, bordi e pattern
+              grad += Math.abs(gray[row + x + stepX] - v) + Math.abs(gray[(y + stepY) * w + x] - v);
+              gn++;
+            }
+          }
+        }
+        const mean = sum / Math.max(1, n);
+        const std = Math.sqrt(Math.max(0, sumSq / Math.max(1, n) - mean * mean));
+        const meanGrad = gn > 0 ? grad / gn : 0;
+        // 💡 Penalizzazione moderata su zone quasi sature (bianco/nero estremo) senza escludere documenti chiari
+        const extremePenalty = (mean > 250 || mean < 8) ? 0.68 : 1.0;
+        return (std * 1.15 + meanGrad * 1.45) * extremePenalty;
+      };
+
+      /**
+       * 🗂️⚡ Ordina un elenco di regioni in base all'attività locale decrescente preservando l'ordine originale a parità di punteggio.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {Array<{name: string, win: number[]|string}>} regions Elenco delle regioni candidate.
+       * @returns {Array<{name: string, win: number[]|string}>} Regioni ordinate per priorità.
+       */
+      const orderRegionsByActivity = (gray, w, h, regions) => {
+        const scored = regions.map((reg, idx) => {
+          const resolvedWin = resolveRegionWindow(gray, w, h, reg);
+          const act = scoreWindowActivity(gray, w, h, resolvedWin);
+          return { reg, idx, act };
+        });
+        scored.sort((a, b) => (b.act - a.act) || (a.idx - b.idx));
+        return scored.map((s) => s.reg);
+      };
+
+      /**
+       * 🖼️✂️ Rileva automaticamente una finestra interna escludendo bordi uniformi o cornici esterne.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @returns {number[]} Coordinate normalizzate [x0, y0, x1, y1] del ritaglio rilevato.
+       */
+      const detectAutoCropWindow = (gray, w, h) => {
+        if (w < 192 || h < 192) return [0, 0, 1, 1];
+        const rowActivity = (y) => {
+          const row = y * w;
+          let sum = 0, sumSq = 0, n = 0;
+          for (let x = 0; x < w; x += 2) {
+            const v = gray[row + x];
+            sum += v; sumSq += v * v; n++;
+          }
+          const mean = sum / Math.max(1, n);
+          const variance = Math.max(0, sumSq / Math.max(1, n) - mean * mean);
+          return Math.sqrt(variance);
+        };
+        const colActivity = (x) => {
+          let sum = 0, sumSq = 0, n = 0;
+          for (let y = 0; y < h; y += 2) {
+            const v = gray[y * w + x];
+            sum += v; sumSq += v * v; n++;
+          }
+          const mean = sum / Math.max(1, n);
+          const variance = Math.max(0, sumSq / Math.max(1, n) - mean * mean);
+          return Math.sqrt(variance);
+        };
+        const maxTop = Math.floor(h * 0.25);
+        const maxBot = Math.floor(h * 0.75);
+        const maxLeft = Math.floor(w * 0.25);
+        const maxRight = Math.floor(w * 0.75);
+        let y0 = 0;
+        while (y0 < maxTop && rowActivity(y0) < 4.0) y0++;
+        let y1 = h;
+        while (y1 > maxBot && rowActivity(y1 - 1) < 4.0) y1--;
+        let x0 = 0;
+        while (x0 < maxLeft && colActivity(x0) < 4.0) x0++;
+        let x1 = w;
+        while (x1 > maxRight && colActivity(x1 - 1) < 4.0) x1--;
+        if (x1 - x0 < MIN_REGION_WIDTH || y1 - y0 < MIN_REGION_HEIGHT) return [0.04, 0.04, 0.96, 0.96];
+        return [x0 / w, y0 / h, x1 / w, y1 / h];
+      };
+
+      /**
+       * 📱✂️ Rileva una finestra interna mirata su foto di schermi per escludere sfondi esterni,
+       * cornici del dispositivo e barre di navigazione/sistema mantenendo l'area attiva del documento.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @returns {number[]} Finestra normalizzata [x0, y0, x1, y1].
+       */
+      const detectPhotoScreenCropWindow = (gray, w, h) => {
+        if (w < 240 || h < 240) return [0.05, 0.05, 0.95, 0.95];
+        const baseCrop = detectAutoCropWindow(gray, w, h);
+        const bx0 = Math.max(0.04, Math.min(0.35, baseCrop[0] + 0.04));
+        const by0 = Math.max(0.08, Math.min(0.35, baseCrop[1] + 0.06));
+        const bx1 = Math.min(0.96, Math.max(0.65, baseCrop[2] - 0.04));
+        const by1 = Math.min(0.92, Math.max(0.65, baseCrop[3] - 0.06));
+        if ((bx1 - bx0) * w < MIN_REGION_WIDTH || (by1 - by0) * h < MIN_REGION_HEIGHT) {
+          return [0.10, 0.14, 0.90, 0.86];
+        }
+        return [bx0, by0, bx1, by1];
+      };
+
+      /**
+       * 🧭📐 Risolve la finestra normalizzata di una regione, calcolando l'auto-crop o il crop foto se richiesto.
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {{name: string, win: number[]|string}} reg Descrittore della regione.
+       * @returns {number[]} Finestra normalizzata [x0, y0, x1, y1].
+       */
+      const resolveRegionWindow = (baseGray, w, h, reg) => {
+        if (!reg) return [0, 0, 1, 1];
+        if (reg.win === 'auto-crop') return detectAutoCropWindow(baseGray, w, h);
+        if (reg.win === 'photo-screen-crop') return detectPhotoScreenCropWindow(baseGray, w, h);
+        return reg.win;
+      };
+
+      /**
+       * ⚙️🎛️ Costruisce la configurazione mirata di regioni, scale, sweep e passate per il profilo di scansione indicato.
+       * @param {string} stageName Nome del profilo/stadio ('fast', 'parts8_zoom', 'screenshot', 'phone_camera', 'adaptive_total').
+       * @param {?Float32Array} [gray=null] Buffer in scala di grigi opzionale per ordinare le regioni per attività.
+       * @param {number} [w=0] Larghezza dell'immagine.
+       * @param {number} [h=0] Altezza dell'immagine.
+       * @returns {{regions: Array, directScales: number[], sweep: ?Object, passes: Array<{rad: number, clip: number, flat: number}>}} Configurazione operativa dello stadio.
+       */
+      const getStageConfig = (stageName, gray = null, w = 0, h = 0) => {
+        const centerAndFourParts = [
+          REGIONS[5],
+          ADAPTIVE_EXTRA_REGIONS[6],
+          ADAPTIVE_EXTRA_REGIONS[7],
+          ADAPTIVE_EXTRA_REGIONS[8],
+          ADAPTIVE_EXTRA_REGIONS[9],
+          REGIONS[1],
+          REGIONS[2],
+          REGIONS[3],
+          REGIONS[4]
+        ];
+        const ordered8 = (gray && w && h) ? orderRegionsByActivity(gray, w, h, EIGHT_PARTS) : EIGHT_PARTS;
+
+        // ⚡ Profilo Rapido: scale più frequenti (1:1 e ±15%/±25%) su centro, porzioni attive e intera
+        if (stageName === 'fast') {
+          return {
+            regions: [REGIONS[5], ...ordered8.slice(0, 4), REGIONS[0]],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25], 4),
+            sweep: null,
+            passes: [{ rad: 8, clip: 6.5, flat: 0.18 }]
+          };
+        }
+
+        // 🧩 Profilo 8 Parti + Zoom: griglia 4×2 ordinata per attività con sweep calibrato su ritagli e zoom
+        if (stageName === 'parts8_zoom') {
+          return {
+            regions: [...ordered8, ADAPTIVE_EXTRA_REGIONS[3], REGIONS[0]],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.65, 1.5, 0.5, 2.0]),
+            sweep: { lo: 0.16, hi: 2.6, coarse: 0.0024 },
+            passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 4.0, flat: 0.12 }]
+          };
+        }
+
+        // 📱 Profilo Schermata / Visore: esclude barre UI/cornici e privilegia finestre documento ad alta attività
+        if (stageName === 'screenshot') {
+          const docParts = (gray && w && h)
+            ? orderRegionsByActivity(gray, w, h, [
+                ADAPTIVE_EXTRA_REGIONS[10],
+                ADAPTIVE_EXTRA_REGIONS[11],
+                ADAPTIVE_EXTRA_REGIONS[1],
+                ADAPTIVE_EXTRA_REGIONS[2],
+                ADAPTIVE_EXTRA_REGIONS[0],
+                ...ordered8.slice(0, 6)
+              ])
+            : [ADAPTIVE_EXTRA_REGIONS[10], ADAPTIVE_EXTRA_REGIONS[11], ADAPTIVE_EXTRA_REGIONS[0], ...EIGHT_PARTS];
+          return {
+            regions: docParts,
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.65, 1.5, 0.5, 2.0]),
+            sweep: { lo: 0.18, hi: 2.4, coarse: 0.0024 },
+            passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 4.0, flat: 0.12 }]
+          };
+        }
+
+        // 📸 Profilo Foto / Riflessi: aree interne più nitide, scale da ripresa smartphone e sweep anti-distanza
+        if (stageName === 'phone_camera') {
+          const camParts = (gray && w && h)
+            ? orderRegionsByActivity(gray, w, h, [
+                ADAPTIVE_EXTRA_REGIONS[12],
+                ADAPTIVE_EXTRA_REGIONS[0],
+                REGIONS[5],
+                ADAPTIVE_EXTRA_REGIONS[11],
+                ADAPTIVE_EXTRA_REGIONS[3],
+                ...ordered8.slice(0, 6)
+              ])
+            : [ADAPTIVE_EXTRA_REGIONS[12], ADAPTIVE_EXTRA_REGIONS[0], REGIONS[5], ADAPTIVE_EXTRA_REGIONS[3], ...EIGHT_PARTS];
+          return {
+            regions: camParts,
+            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 0.45, 1.0, 1.25, 0.35, 1.5, 2.0]),
+            sweep: { lo: 0.16, hi: 2.6, coarse: 0.0022 },
+            passes: [
+              { rad: 8, clip: 6.5, flat: 0.16 },
+              { rad: 6, clip: 3.8, flat: 0.10 },
+              { rad: 12, clip: 12.0, flat: 0.28 }
+            ]
+          };
+        }
+
+        // 🧠 Profilo Adattivo Totale: copertura multi-passata estesa su regioni, auto-crop, scale e sweep
+        return {
+          regions: [
+            ...centerAndFourParts,
+            ...ordered8,
+            ADAPTIVE_EXTRA_REGIONS[12],
+            ADAPTIVE_EXTRA_REGIONS[3],
+            ADAPTIVE_EXTRA_REGIONS[0],
+            ADAPTIVE_EXTRA_REGIONS[1],
+            ADAPTIVE_EXTRA_REGIONS[2],
+            ADAPTIVE_EXTRA_REGIONS[4],
+            ADAPTIVE_EXTRA_REGIONS[5],
+            REGIONS[0]
+          ],
+          directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.5, 1.5, 2.0, 0.35, 2.5]),
+          sweep: { lo: 0.08, hi: 3.2, coarse: 0.0020 },
+          passes: [
+            { rad: 8, clip: 6.5, flat: 0.18 },
+            { rad: 6, clip: 3.8, flat: 0.12 },
+            { rad: 12, clip: 14.0, flat: 0.32 },
+            { rad: 4, clip: 2.2, flat: 0.08 }
+          ]
+        };
+      };
+
+      // 🔎 Inverse esatte degli zoom comuni (110%, 125%, 150%, 175%, 90%, 80%, 67%, 200%, 300%)
+      const ZOOM_SCALES = [1 / 1.25, 1 / 1.5, 1 / 1.1, 1 / 0.9, 1 / 0.8, 1 / 1.75, 1.5, 0.5, 1 / 3];
+
+      /**
+       * ➕🔎 Accoda alle scale di un profilo quelle di zoom esatte non ancora presenti.
+       * @param {number[]} scales Scale proprie del profilo (mantengono la priorità).
+       * @param {number} [limit=ZOOM_SCALES.length] Quanti zoom (i più frequenti per primi) considerare.
+       * @returns {number[]} Elenco esteso senza duplicati.
+       */
+      const withZoomScales = (scales, limit = ZOOM_SCALES.length) => {
+        const out = scales.slice();
+        for (const z of ZOOM_SCALES.slice(0, limit)) if (out.every((s) => Math.abs(s - z) > 0.004)) out.push(z);
+        return out;
+      };
+
+      const MIN_REGION_WIDTH = 96;
+      const MIN_REGION_HEIGHT = 96;
+
+      /**
+       * 🔭🔬 Cerca il watermark all'interno di una regione tramite scale dirette, stima periodica,
+       * sweep energetico e raffinamento fine.
+       * @async
+       * @param {Float32Array} gray Buffer in scala di grigi della regione.
+       * @param {number} w Larghezza della regione.
+       * @param {number} h Altezza della regione.
+       * @param {Object} cfg Configurazione di scale, sweep e passate.
+       * @param {number} rad Raggio High-Pass da utilizzare.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {Function} say Callback per l'aggiornamento testuale del progresso.
+       * @param {string} label Etichetta descrittiva della regione/passata.
+       * @param {boolean} multiWindow Abilita la verifica su finestre multiple per i picchi di energia.
+       * @param {?Function} onStep Callback di avanzamento frazionario [0..1] sullo step corrente.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense arricchito con la scala trovata oppure null.
+       */
+      const searchRegion = async (gray, w, h, cfg, rad, previewState, say, label, multiWindow, onStep, token = scanToken) => {
+        if (isScanCancelled(token)) return null;
+        if (w < MIN_REGION_WIDTH || h < MIN_REGION_HEIGHT) return null;
+
+        const baseDirectScales = Array.isArray(cfg.directScales) && cfg.directScales.length ? cfg.directScales : [1.0];
+        const periodicHints = cfg.sweep
+          ? estimatePeriodicScaleHints(gray, w, h, rad, cfg.sweep.lo, cfg.sweep.hi)
+          : [];
+        const directScales = [];
+        for (const hSc of periodicHints) {
+          if (directScales.every((existing) => Math.abs(hSc - existing) > 0.015)) {
+            directScales.push(hSc);
+          }
+        }
+        for (const dSc of baseDirectScales) {
+          if (directScales.every((existing) => Math.abs(dSc - existing) > 0.01)) {
+            directScales.push(dSc);
+          }
+        }
+
+        for (let di = 0; di < directScales.length; di++) {
+          if (isScanCancelled(token)) return null;
+          const sc = directScales[di];
+          const pState = (di === 0 && previewState)
+            ? { ...previewState, stepLabel: label }
+            : null;
+          const folds = buildFolds(gray, w, h, sc, rad, pState);
+          if (folds) {
+            const hit = verifyFolds(folds);
+            zeroFolds(folds);
+            if (hit) return { ...hit, scale: sc };
+          }
+          if (di > 0 && di % 2 === 0) {
+            await tick();
+            if (isScanCancelled(token)) return null;
+          }
+        }
+        if (isScanCancelled(token)) return null;
+        if (onStep) onStep(0.35);
+        if (!cfg.sweep) return null;
+
+        const { lo, hi, coarse } = cfg.sweep;
+        const grid = [];
+        for (let sc = lo; sc <= hi; sc *= (1 + coarse)) grid.push(sc);
+
+        const energies = new Float64Array(grid.length);
+        for (let i = 0; i < grid.length; i++) {
+          if (isScanCancelled(token)) {
+            energies.fill(0);
+            return null;
+          }
+          const folds = buildFolds(gray, w, h, grid[i], rad, null, SWEEP_CAP);
+          energies[i] = folds ? foldEnergy(folds) : 0;
+          zeroFolds(folds);
+          if (i % 8 === 0) {
+            if (onStep) onStep(0.35 + 0.45 * (i / Math.max(1, grid.length)));
+            say(label + ' · 🔭 stima ingrandimento ' + Math.round((i / grid.length) * 100) + '%');
+            await tick();
+            if (isScanCancelled(token)) {
+              energies.fill(0);
+              return null;
+            }
+          }
+        }
+
+        const prom = new Float64Array(grid.length);
+        for (let i = 0; i < grid.length; i++) {
+          const nb = [];
+          for (let k = Math.max(0, i - 8); k <= Math.min(grid.length - 1, i + 8); k++) if (Math.abs(k - i) > 1) nb.push(energies[k]);
+          nb.sort((x, y) => x - y);
+          const med = nb.length ? nb[nb.length >> 1] : 0;
+          prom[i] = med > 0 ? energies[i] / med : 0;
+        }
+        const order = Array.from(grid.keys()).sort((x, y) => prom[y] - prom[x]);
+        const picked = [];
+        for (const i of order) {
+          if (prom[i] <= 1.15) break;
+          if (picked.every((j) => Math.abs(Math.log(grid[i] / grid[j])) > 0.02)) picked.push(i);
+          if (picked.length >= 12) break;
+        }
+        energies.fill(0);
+        prom.fill(0);
+
+        for (let n = 0; n < picked.length; n++) {
+          if (isScanCancelled(token)) return null;
+          if (onStep) onStep(0.8 + 0.2 * (n / Math.max(1, picked.length)));
+          const c = grid[picked[n]];
+          say(label + ' · 🎯 ipotesi ' + (n + 1) + '/' + picked.length + ' (ingrandimento stimato ' + (1 / c).toFixed(3) + '×)');
+          await tick();
+          if (isScanCancelled(token)) return null;
+          const fine = [];
+          let stepCount = 0;
+          for (let d = -0.0055; d <= 0.0055 + 1e-9; d += 0.0005) {
+            if (isScanCancelled(token)) {
+              for (const f of fine) zeroFolds(f.folds);
+              return null;
+            }
+            const sc = c * (1 + d);
+            const folds = buildFolds(gray, w, h, sc, rad, null, FINE_CAP);
+            if (folds) fine.push({ sc, folds, e: foldEnergy(folds) });
+            stepCount++;
+            if (stepCount % 6 === 0) {
+              await tick();
+              if (isScanCancelled(token)) {
+                for (const f of fine) zeroFolds(f.folds);
+                return null;
+              }
+            }
+          }
+          fine.sort((x, y) => y.e - x.e);
+          let best = null;
+          for (const f of fine.slice(0, 4)) {
+            const hit = verifyFolds(f.folds);
+            if (hit && (!best || hit.confidence > best.confidence)) best = { ...hit, scale: f.sc };
+          }
+          if (best) {
+            for (const f of fine) zeroFolds(f.folds);
+            return best;
+          }
+          if (multiWindow) {
+            for (const f of fine.slice(0, 4)) {
+              for (const win of VERIFY_WINDOWS) {
+                if (isScanCancelled(token)) {
+                  for (const item of fine) zeroFolds(item.folds);
+                  return null;
+                }
+                const cg = cropGray(gray, w, h, win);
+                const wf = buildFolds(cg.g, cg.w, cg.h, f.sc, rad, null);
+                const hitW = wf && verifyFolds(wf);
+                zeroFolds(wf);
+                if (cg.owned) cg.g.fill(0);
+                if (hitW && (!best || hitW.confidence > best.confidence)) best = { ...hitW, scale: f.sc };
+              }
+              await tick();
+              if (isScanCancelled(token)) {
+                for (const item of fine) zeroFolds(item.folds);
+                return null;
+              }
+              if (best) {
+                for (const item of fine) zeroFolds(item.folds);
+                return best;
+              }
+            }
+          }
+          for (const f of fine) zeroFolds(f.folds);
+        }
+        return null;
+      };
+
+      /**
+       * 🧩🔬 Esegue l'estrazione multi-passata e multi-regione su un buffer in scala di grigi.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi di base.
+       * @param {number} w Larghezza del buffer.
+       * @param {number} h Altezza del buffer.
+       * @param {Object} cfg Configurazione di passate, regioni e scale.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {?Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number[]} [stageRange=[0, 1]] Intervallo di progresso globale [inizio, fine] assegnato allo stadio.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense con regione e numero di passata oppure null.
+       */
+      const extractFromGray = async (baseGray, w, h, cfg, previewState, onProgress, stageRange = [0, 1], token = scanToken) => {
+        const say = onProgress || (() => {});
+        const prevClip = HP_CLIP, prevFlat = FLAT_EPS;
+        const [rStart, rEnd] = stageRange;
+        const totalUnits = Math.max(1, cfg.passes.length * cfg.regions.length);
+        try {
+          for (let pi = 0; pi < cfg.passes.length; pi++) {
+            if (isScanCancelled(token)) return null;
+            const ps = cfg.passes[pi];
+            HP_CLIP = ps.clip;
+            FLAT_EPS = ps.flat;
+            for (let ri = 0; ri < cfg.regions.length; ri++) {
+              if (isScanCancelled(token)) return null;
+              const reg = cfg.regions[ri];
+              const doneBefore = pi * cfg.regions.length + ri;
+              const baseFrac = doneBefore / totalUnits;
+              const unitFrac = 1 / totalUnits;
+              scanProgressRatio = rStart + (rEnd - rStart) * baseFrac;
+              updateTimerDisplay(false);
+
+              const label = 'Ciclo ' + (pi + 1) + '/' + cfg.passes.length + ' · ' + describeRegion(reg.name);
+              if (previewState) {
+                previewState.region = reg.name;
+                previewState.stepLabel = label;
+              }
+              say('🧩 ' + label);
+              await tick();
+              if (isScanCancelled(token)) return null;
+              const win = resolveRegionWindow(baseGray, w, h, reg);
+              const cg = cropGray(baseGray, w, h, win);
+              const activePState = previewState
+                ? { ...previewState, region: reg.name, stepLabel: label }
+                : null;
+              const hit = await searchRegion(
+                cg.g,
+                cg.w,
+                cg.h,
+                cfg,
+                ps.rad,
+                activePState,
+                (m) => say('🔎 ' + m),
+                label,
+                reg.name === 'intera' || reg.name === 'schermo-interno-foto' || reg.name === 'auto-bordi',
+                (subFrac) => {
+                  scanProgressRatio = rStart + (rEnd - rStart) * (baseFrac + unitFrac * subFrac);
+                  updateTimerDisplay(false);
+                },
+                token
+              );
+              if (cg.owned) cg.g.fill(0);
+              if (isScanCancelled(token)) return null;
+              if (hit) return { ...hit, region: reg.name, pass: pi + 1, win };
+            }
+          }
+          return null;
+        } finally {
+          HP_CLIP = prevClip;
+          FLAT_EPS = prevFlat;
+        }
+      };
+
+      /**
+       * 📸🔄 Esegue lo stadio dedicato a foto da smartphone, riflessi, contrasto locale e inclinazioni angolari.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number[]} stageRange Intervallo di progresso globale [inizio, fine].
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense trovato oppure null.
+       */
+      const runPhonePhotoStage = async (baseGray, w, h, previewState, onProgress, stageRange, token = scanToken) => {
+        if (isScanCancelled(token)) return null;
+        const [rStart, rEnd] = stageRange;
+        const phoneCfg = getStageConfig('phone_camera', baseGray, w, h);
+
+        // 📱 Ritaglio preliminare sull'area interna dello schermo per ridurre sfondo, cornice e barre
+        const screenCropWin = detectPhotoScreenCropWindow(baseGray, w, h);
+        const screenCrop = cropGray(baseGray, w, h, screenCropWin);
+
+        try {
+          // 💡 Prima passata su immagine con contrasto locale e attenuazione riflessi
+          const enhanced = enhanceLocalContrast(screenCrop.g, screenCrop.w, screenCrop.h);
+          try {
+            const hitEnh = await extractFromGray(
+              enhanced,
+              screenCrop.w,
+              screenCrop.h,
+              phoneCfg,
+              previewState,
+              (m) => onProgress('📸 Anti-riflesso · ' + m),
+              [rStart, rStart + (rEnd - rStart) * 0.42],
+              token
+            );
+            if (isScanCancelled(token)) return null;
+            if (hitEnh) return { ...hitEnh, region: hitEnh.region + '+riflessi/contrasto' };
+          } finally {
+            enhanced.fill(0);
+          }
+
+          // 🔄 Angoli ordinati dalle micro-inclinazioni più comuni alle inclinazioni più marcate
+          const angles = [-1.5, 1.5, -3.0, 3.0, -5.0, 5.0, -7.5, 7.5, -10.0, 10.0];
+          const rotCfg = {
+            ...phoneCfg,
+            regions: phoneCfg.regions.slice(0, 6),
+            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 1.0, 0.45, 1.25]),
+            sweep: null,
+            passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.10 }]
+          };
+          const span = (rEnd - rStart) * 0.58;
+          for (let ai = 0; ai < angles.length; ai++) {
+            if (isScanCancelled(token)) return null;
+            const ang = angles[ai];
+            const s0 = rStart + (rEnd - rStart) * 0.42 + span * (ai / angles.length);
+            const s1 = s0 + span / angles.length;
+            scanProgressRatio = s0;
+            updateTimerDisplay(false);
+            onProgress('📐 Correzione inclinazione ' + (ang > 0 ? '+' : '') + ang + '°');
+            await tick();
+            if (isScanCancelled(token)) return null;
+            const rotated = rotateBilinear(screenCrop.g, screenCrop.w, screenCrop.h, ang);
+            try {
+              const hitRot = await extractFromGray(
+                rotated,
+                screenCrop.w,
+                screenCrop.h,
+                rotCfg,
+                null,
+                (m) => onProgress('📐 Rotazione ' + (ang > 0 ? '+' : '') + ang + '° · ' + m),
+                [s0, s1],
+                token
+              );
+              if (isScanCancelled(token)) return null;
+              if (hitRot) {
+                return { ...hitRot, region: hitRot.region + ' (rot ' + (ang > 0 ? '+' : '') + ang + '°)' };
+              }
+            } finally {
+              rotated.fill(0);
+            }
+          }
+          return null;
+        } finally {
+          if (screenCrop.owned) screenCrop.g.fill(0);
+        }
+      };
+
+      /**
+       * 🤖🔬 Esegue il profilo Robot su 5 sezioni ordinate, mix contrasto/canali RGB e micro-inclinazioni.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {?Uint8ClampedArray|Uint8Array} rgbaBuffer Buffer pixel RGBA originale.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {?Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number[]} [stageRange=[0.02, 0.99]] Intervallo di progresso globale [inizio, fine].
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense trovato oppure null.
+       */
+      const runRobotProfileScan = async (
+        baseGray,
+        rgbaBuffer,
+        w,
+        h,
+        previewState,
+        onProgress,
+        stageRange = [0.02, 0.99],
+        token = scanToken
+      ) => {
+        if (isScanCancelled(token)) return null;
+        const say = onProgress || (() => {});
+        const [rStart, rEnd] = stageRange;
+        /**
+         * 📊🎛️ Aggiorna il progresso complessivo all'interno dell'intervallo assegnato allo stadio Robot.
+         * @param {number} frac Frazione interna [0..1] dello stadio.
+         * @returns {void}
+         */
+        const setBandProgress = (frac) => {
+          scanProgressRatio = rStart + (rEnd - rStart) * Math.max(0, Math.min(1, frac));
+          updateTimerDisplay(false);
+        };
+
+        // 🤖 R1: 5 sezioni sovrapposte (Centro + 4 Quadranti) ordinate per attività locale
+        const fiveSections = [
+          { name: 'robot-centro', win: [0.20, 0.20, 0.80, 0.80] },
+          { name: 'robot-q1-alto-sx', win: [0.00, 0.00, 0.58, 0.58] },
+          { name: 'robot-q2-alto-dx', win: [0.42, 0.00, 1.00, 0.58] },
+          { name: 'robot-q3-basso-sx', win: [0.00, 0.42, 0.58, 1.00] },
+          { name: 'robot-q4-basso-dx', win: [0.42, 0.42, 1.00, 1.00] }
+        ];
+        const ordered5 = orderRegionsByActivity(baseGray, w, h, fiveSections);
+        const r1Cfg = {
+          regions: ordered5,
+          directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.5, 1.5]),
+          sweep: null,
+          passes: [{ rad: 8, clip: 6.5, flat: 0.18 }]
+        };
+        setBandProgress(0.05);
+        const hitR1 = await extractFromGray(
+          baseGray,
+          w,
+          h,
+          r1Cfg,
+          previewState,
+          (m) => say('🤖 R1 5-sezioni · ' + m),
+          [rStart, rStart + (rEnd - rStart) * 0.40],
+          token
+        );
+        if (isScanCancelled(token)) return null;
+        if (hitR1) return { ...hitR1, region: 'R1:' + hitR1.region };
+
+        // R2: Mix mirato sulle top 2 sezioni (contrasto locale + canali G, R, B)
+        const topTwo = ordered5.slice(0, 2);
+        const r2PassBase = rStart + (rEnd - rStart) * 0.40;
+        const r2PassSpan = (rEnd - rStart) * 0.35;
+
+        for (let ti = 0; ti < topTwo.length; ti++) {
+          if (isScanCancelled(token)) return null;
+          const sec = topTwo[ti];
+          const win = resolveRegionWindow(baseGray, w, h, sec);
+          const cg = cropGray(baseGray, w, h, win);
+          const enh = enhanceLocalContrast(cg.g, cg.w, cg.h);
+          // 💡 Mix mirato su contrasto locale a doppia passata per far emergere il pattern su aree complesse
+          const enhCfg = {
+            regions: [{ name: sec.name + '+lc', win: [0, 0, 1, 1] }],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25]),
+            sweep: null,
+            passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.11 }]
+          };
+          const sBase = r2PassBase + r2PassSpan * (ti / Math.max(1, topTwo.length));
+          const sStep = r2PassSpan / Math.max(1, topTwo.length) / 4;
+          setBandProgress((sBase - rStart) / Math.max(1e-6, rEnd - rStart));
+
+          try {
+            const hitLc = await extractFromGray(
+              enh,
+              cg.w,
+              cg.h,
+              enhCfg,
+              previewState,
+              (m) => say('🤖 R2 contrasto · ' + sec.name + ' · ' + m),
+              [sBase, sBase + sStep],
+              token
+            );
+            if (isScanCancelled(token)) return null;
+            if (hitLc) return { ...hitLc, region: 'R2:lc:' + sec.name };
+          } finally {
+            enh.fill(0);
+            if (cg.owned) cg.g.fill(0);
+          }
+
+          if (rgbaBuffer) {
+            const channels = ['G', 'R', 'B'];
+            for (let ci = 0; ci < channels.length; ci++) {
+              if (isScanCancelled(token)) return null;
+              const chKey = channels[ci];
+              const chFull = extractColorChannelBuffer(rgbaBuffer, w, h, chKey);
+              if (!chFull) continue;
+              const chCrop = cropGray(chFull, w, h, win);
+              // 🌈 Ispezione del singolo canale cromatico per isolare eventuali dominanze o artefatti RGB
+              const chCfg = {
+                regions: [{ name: sec.name + ':' + chKey, win: [0, 0, 1, 1] }],
+                directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25]),
+                sweep: null,
+                passes: [{ rad: 8, clip: 6.5, flat: 0.16 }]
+              };
+              const cStart = sBase + sStep * (ci + 1);
+              try {
+                const hitCh = await extractFromGray(
+                  chCrop.g,
+                  chCrop.w,
+                  chCrop.h,
+                  chCfg,
+                  null,
+                  (m) => say('🤖 R2 canale-' + chKey + ' · ' + sec.name + ' · ' + m),
+                  [cStart, Math.min(rEnd, cStart + sStep)],
+                  token
+                );
+                if (isScanCancelled(token)) return null;
+                if (hitCh) return { ...hitCh, region: 'R2:' + chKey + ':' + sec.name };
+              } finally {
+                if (chCrop.owned) chCrop.g.fill(0);
+                chFull.fill(0);
+              }
+            }
+          }
+        }
+
+        // 🧭 R3: Fasce / incrocio centrale + micro-inclinazioni mirate (±1.5°, ±3°, ±5°) senza sweep pesante
+        const r3Base = rStart + (rEnd - rStart) * 0.75;
+        const r3Span = (rEnd - rStart) * 0.24;
+        const bands = [
+          { name: 'fascia-oriz-centro', win: [0.05, 0.32, 0.95, 0.68] },
+          { name: 'fascia-vert-centro', win: [0.30, 0.05, 0.70, 0.95] },
+          { name: 'incrocio-core', win: [0.22, 0.22, 0.78, 0.78] }
+        ];
+        const bandCfg = {
+          regions: bands,
+          directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25]),
+          sweep: null,
+          passes: [{ rad: 8, clip: 6.5, flat: 0.16 }]
+        };
+        const hitBand = await extractFromGray(
+          baseGray,
+          w,
+          h,
+          bandCfg,
+          previewState,
+          (m) => say('🤖 R3 strisce/incrocio · ' + m),
+          [r3Base, r3Base + r3Span * 0.5],
+          token
+        );
+        if (isScanCancelled(token)) return null;
+        if (hitBand) return { ...hitBand, region: 'R3:' + hitBand.region };
+
+        const bestSec = ordered5[0];
+        const bestWin = resolveRegionWindow(baseGray, w, h, bestSec);
+        const bestCrop = cropGray(baseGray, w, h, bestWin);
+        // 🔄 Micro-inclinazioni progressive sulla sezione più attiva
+        const microAngles = [-1.5, 1.5, -3.0, 3.0, -5.0, 5.0];
+        const tiltCfg = {
+          regions: [{ name: bestSec.name, win: [0, 0, 1, 1] }],
+          directScales: withZoomScales([1.0, 0.85, 1.15]),
+          sweep: null,
+          passes: [{ rad: 8, clip: 8, flat: 0.20 }]
+        };
+        try {
+          for (let ai = 0; ai < microAngles.length; ai++) {
+            if (isScanCancelled(token)) return null;
+            const ang = microAngles[ai];
+            const t0 = r3Base + r3Span * (0.5 + 0.5 * (ai / microAngles.length));
+            const t1 = t0 + (r3Span * 0.5) / microAngles.length;
+            setBandProgress((t0 - rStart) / Math.max(1e-6, rEnd - rStart));
+            const tilted = rotateBilinear(bestCrop.g, bestCrop.w, bestCrop.h, ang);
+            try {
+              const hitTilt = await extractFromGray(
+                tilted,
+                bestCrop.w,
+                bestCrop.h,
+                tiltCfg,
+                null,
+                (m) => say('🤖 R3 micro-tilt ' + (ang > 0 ? '+' : '') + ang + '° · ' + m),
+                [t0, t1],
+                token
+              );
+              if (isScanCancelled(token)) return null;
+              if (hitTilt) {
+                return { ...hitTilt, region: 'R3:tilt' + (ang > 0 ? '+' : '') + ang + '°:' + bestSec.name };
+              }
+            } finally {
+              tilted.fill(0);
+            }
+          }
+        } finally {
+          if (bestCrop.owned) bestCrop.g.fill(0);
+        }
+
+        return null;
+      };
+
+      /**
+       * 🐢🪜 Esegue la strategia graduale a 6 livelli crescenti (rapido, robot, 8 parti+zoom, schermata, adattivo, foto).
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {?Uint8ClampedArray|Uint8Array} rgbaBuffer Buffer pixel RGBA originale.
+       * @param {number} w Larghezza dell'immagine.
+       * @param {number} h Altezza dell'immagine.
+       * @param {?Object} previewState Stato di anteprima grafica del residuo.
+       * @param {Function} onProgress Callback per notificare i messaggi di avanzamento.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense con indicazione dello stadio vincente oppure null.
+       */
+      const runGradualAllProfiles = async (baseGray, rgbaBuffer, w, h, previewState, onProgress, token = scanToken) => {
+        if (isScanCancelled(token)) return null;
+        const fastHit = await extractFromGray(
+          baseGray,
+          w,
+          h,
+          getStageConfig('fast', baseGray, w, h),
+          previewState,
+          (m) => onProgress('⚡ Fase 1/6 · Rapida · ' + m),
+          [0.02, 0.12],
+          token
+        );
+        if (isScanCancelled(token)) return null;
+        if (fastHit) return { ...fastHit, stage: 'fast' };
+
+        if (isScanCancelled(token)) return null;
+        const robotHit = await runRobotProfileScan(
+          baseGray,
+          rgbaBuffer,
+          w,
+          h,
+          previewState,
+          (m) => onProgress('🛰️ Fase 2/6 · Robusta · ' + m),
+          [0.12, 0.28],
+          token
+        );
+        if (isScanCancelled(token)) return null;
+        if (robotHit) return { ...robotHit, stage: 'robot_profile' };
+
+        const laterSteps = [
+          { key: 'parts8_zoom', label: '🧩 Fase 3/6 · Segmentata + scala', range: [0.28, 0.44] },
+          { key: 'screenshot', label: '📱 Fase 4/6 · Acquisizione schermo', range: [0.44, 0.58] },
+          { key: 'adaptive_total', label: '🧠 Fase 5/6 · Adattiva totale', range: [0.58, 0.80] }
+        ];
+        for (const st of laterSteps) {
+          if (isScanCancelled(token)) return null;
+          const hit = await extractFromGray(
+            baseGray,
+            w,
+            h,
+            getStageConfig(st.key, baseGray, w, h),
+            previewState,
+            (m) => onProgress(st.label + ' · ' + m),
+            st.range,
+            token
+          );
+          if (isScanCancelled(token)) return null;
+          if (hit) return { ...hit, stage: st.key };
+        }
+        if (isScanCancelled(token)) return null;
+        const phoneHit = await runPhonePhotoStage(
+          baseGray,
+          w,
+          h,
+          previewState,
+          (m) => onProgress('📸 Fase 6/6 · Acquisizione fotografica · ' + m),
+          [0.80, 0.99],
+          token
+        );
+        if (isScanCancelled(token)) return null;
+        if (phoneHit) return { ...phoneHit, stage: 'phone_camera' };
+        return null;
+      };
+
+      const GRID_MIN_PERIOD = 24;
+      const GRID_MAX_PERIOD = 520;
+
+      /**
+       * 🧱📄 Isola le pagine o immagini di uno screenshot, escludendo barre del telefono, barra del visore
+       * e separatori scuri: ogni pagina ha una propria griglia e non va mescolata con le altre.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {Array<{x0: number, y0: number, x1: number, y1: number}>} Riquadri in pixel, dal più grande.
+       */
+      const detectPageBoxes = (gray, w, h) => {
+        const isDarkLine = (start, step, count) => {
+          let dark = 0;
+          for (let k = 0; k < count; k += 2) if (gray[start + k * step] < 60) dark++;
+          return dark > 0.4 * count;
+        };
+        const boxes = [];
+        let y = 0;
+        while (y < h) {
+          if (isDarkLine(y * w, 1, w)) { y++; continue; }
+          let end = y;
+          while (end < h && !isDarkLine(end * w, 1, w)) end++;
+          if (end - y >= 192) {
+            let x0 = 0, x1 = w;
+            while (x0 < w - 1 && isDarkLine(y * w + x0, w, end - y)) x0++;
+            while (x1 > x0 + 1 && isDarkLine(y * w + x1 - 1, w, end - y)) x1--;
+            if (x1 - x0 >= 192) boxes.push({ x0, y0: y, x1, y1: end });
+          }
+          y = end;
+        }
+        boxes.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0));
+        return boxes.length ? boxes : [{ x0: 0, y0: 0, x1: w, y1: h }];
+      };
+
+      /**
+       * 🌀 FFT radix-2 complessa in-place (lunghezza potenza di 2).
+       * @param {Float64Array} re Parte reale.
+       * @param {Float64Array} im Parte immaginaria.
+       * @returns {void}
+       */
+      const fftInPlace = (re, im) => {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) {
+            let t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+          }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const wr = Math.cos(-2 * Math.PI / len), wi = Math.sin(-2 * Math.PI / len);
+          for (let i = 0; i < n; i += len) {
+            let cr = 1, ci = 0;
+            for (let k = i; k < i + (len >> 1); k++) {
+              const m = k + (len >> 1);
+              const vr = re[m] * cr - im[m] * ci, vi = re[m] * ci + im[m] * cr;
+              re[m] = re[k] - vr; im[m] = im[k] - vi;
+              re[k] += vr; im[k] += vi;
+              const next = cr * wr - ci * wi;
+              ci = cr * wi + ci * wr;
+              cr = next;
+            }
+          }
+        }
+      };
+
+      /**
+       * 📏🧲 Misura il passo (in pixel) della griglia 64×64 con l'autocorrelazione del residuo,
+       * pesato per attenuare testo e bordi, lungo righe e colonne.
+       * @param {Float32Array} g Riquadro in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {number[]} Passi candidati (con decimali) dal più probabile.
+       */
+      const estimateGridPeriods = (g, w, h) => {
+        const mean = boxBlur2D(g, w, h, 2);
+        const res = new Float32Array(w * h);
+        for (let i = 0; i < res.length; i++) res[i] = Math.min(400, (g[i] - mean[i]) ** 2);
+        const local = boxBlur2D(res, w, h, 2);
+        for (let i = 0; i < res.length; i++) {
+          res[i] = Math.max(-4, Math.min(4, g[i] - mean[i])) / (1 + local[i] * local[i]);
+        }
+        const maxLag = Math.min(GRID_MAX_PERIOD, Math.floor(Math.min(w, h) * 0.6));
+        const total = new Float64Array(maxLag + 2);
+        for (const horizontal of [true, false]) {
+          const len = horizontal ? w : h, lines = horizontal ? h : w;
+          let size = 1;
+          while (size < len + maxLag + 2) size <<= 1;
+          const re = new Float64Array(size), im = new Float64Array(size), power = new Float64Array(size);
+          for (let l = 0; l < lines; l += 2) {
+            re.fill(0); im.fill(0);
+            for (let k = 0; k < len; k++) re[k] = res[horizontal ? l * w + k : k * w + l];
+            fftInPlace(re, im);
+            for (let k = 0; k < size; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+          }
+          im.fill(0);
+          fftInPlace(power, im);
+          const norm = power[0] || 1;
+          for (let lag = 0; lag < total.length; lag++) total[lag] += power[lag] / norm / (1 - lag / len);
+        }
+        const score = new Float64Array(maxLag + 1);
+        for (let lag = GRID_MIN_PERIOD; lag <= maxLag; lag++) {
+          let sum = 0, n = 0;
+          for (let k = Math.max(8, lag - 20); k <= Math.min(maxLag + 1, lag + 20); k++) { sum += total[k]; n++; }
+          score[lag] = total[lag] - sum / n;
+        }
+        // Posizione (con decimali) del picco più alto entro ±tol dal ritardo atteso
+        const peakNear = (lag, tol) => {
+          let best = 0;
+          for (let k = Math.max(GRID_MIN_PERIOD + 1, Math.round(lag - tol)); k <= Math.min(maxLag - 1, Math.round(lag + tol)); k++) {
+            if (score[k] > 0 && score[k] >= score[k - 1] && score[k] > score[k + 1] && (!best || score[k] > score[best])) best = k;
+          }
+          if (!best) return null;
+          const bend = score[best - 1] - 2 * score[best] + score[best + 1];
+          return { p: best + (bend ? 0.5 * (score[best - 1] - score[best + 1]) / bend : 0), s: score[best] };
+        };
+        const seeds = [];
+        for (let lag = GRID_MIN_PERIOD + 1; lag < maxLag; lag++) {
+          if (score[lag] > 0 && score[lag] >= score[lag - 1] && score[lag] > score[lag + 1]) seeds.push(lag);
+        }
+        seeds.sort((a, z) => score[z] - score[a]);
+        // 🎼 Ogni picco (o suo sottomultiplo) è valutato sull'insieme delle armoniche, che affinano il passo
+        const found = [];
+        for (const seed of seeds.slice(0, 8)) {
+          for (let div = 1; div <= 6 && seed / div >= GRID_MIN_PERIOD; div++) {
+            let period = seed / div, lead = 0, count = 0, num = 0, den = 0;
+            for (let k = 1; k * period <= maxLag; k++) {
+              if (k <= 3) count++;
+              const hit = peakNear(k * period, Math.max(2, 0.02 * period));
+              if (!hit) continue;
+              if (k <= 3) lead += hit.s;
+              num += hit.s * hit.p * k;
+              den += hit.s * k * k;
+              period = num / den;
+            }
+            if (den) found.push({ p: period, s: lead / Math.max(2, count) });
+          }
+        }
+        found.sort((a, z) => z.s - a.s);
+        const periods = [];
+        for (const f of found) {
+          if (periods.every((p) => Math.abs(Math.log(f.p / p)) > 0.01)) periods.push(f.p);
+          if (periods.length >= 5) break;
+        }
+        res.fill(0);
+        mean.fill(0);
+        local.fill(0);
+        return periods;
+      };
+
+      /**
+       * 🧲⚡ Aggancio griglia: per ogni pagina rilevata misura il passo e verifica solo le scale vicine.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Function} onProgress Callback di avanzamento testuale.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense oppure null.
+       */
+      const runGridLock = async (baseGray, w, h, onProgress, token = scanToken) => {
+        const boxes = detectPageBoxes(baseGray, w, h).slice(0, 3);
+        for (let b = 0; b < boxes.length; b++) {
+          if (isScanCancelled(token)) return null;
+          const box = boxes[b];
+          onProgress('🧲 Aggancio reticolo · pagina ' + (b + 1) + '/' + boxes.length);
+          await tick();
+          if (isScanCancelled(token)) return null;
+          const cg = cropGray(baseGray, w, h, [(box.x0 + 0.25) / w, (box.y0 + 0.25) / h, (box.x1 + 0.25) / w, (box.y1 + 0.25) / h]);
+          try {
+            const periods = estimateGridPeriods(cg.g, cg.w, cg.h);
+            for (let c = 0; c < periods.length; c++) {
+              const base = PANZER_BLOCK_SIZE / periods[c];
+              onProgress('🧲 Pagina ' + (b + 1) + ' · periodo reticolo ' + periods[c].toFixed(1) + ' px');
+              // Ordina le scale vicine per energia del segnale, poi affina intorno alla migliore
+              const near = [];
+              const probe = (sc) => {
+                const sw = Math.round(cg.w * sc), sh = Math.round(cg.h * sc);
+                if (sw < 96 || sh < 96 || sw * sh > MAX_PLANE_PIXELS) return;
+                const small = resizeBilinear(cg.g, cg.w, cg.h, sw, sh);
+                const F = foldEdgeWeighted(small, sw, sh);
+                small.fill(0);
+                near.push({ sc, F, e: foldEnergy([F]) });
+              };
+              for (let k = -6; k <= 6; k++) probe(base * (1 + k * 0.0016));
+              for (const delta of [0.0008, 0.0004]) {
+                near.sort((a, z) => z.e - a.e);
+                if (!near.length) break;
+                const peak = near[0].sc;
+                probe(peak * (1 - delta));
+                probe(peak * (1 + delta));
+              }
+              near.sort((a, z) => z.e - a.e);
+              let found = null;
+              for (let i = 0; i < Math.min(4, near.length) && !found; i++) {
+                const hit = searchFolded(near[i].F);
+                if (hit) found = { ...hit, scale: near[i].sc };
+              }
+              for (const item of near) item.F.fill(0);
+              for (let i = 0; i < Math.min(1, near.length) && !found; i++) {
+                const folds = buildFolds(cg.g, cg.w, cg.h, near[i].sc, 8, null);
+                const hit = folds && verifyFolds(folds);
+                zeroFolds(folds);
+                if (hit) found = { ...hit, scale: near[i].sc };
+              }
+              if (found) return { ...found, region: 'griglia·pagina-' + (b + 1), pass: 1, win: [(box.x0 + 0.25) / w, (box.y0 + 0.25) / h, (box.x1 + 0.25) / w, (box.y1 + 0.25) / h] };
+              await tick();
+              if (isScanCancelled(token)) return null;
+            }
+          } finally {
+            if (cg.owned) cg.g.fill(0);
+          }
+        }
+        return null;
+      };
+
+      /**
+       * 🔬🎯 Mostra nel riquadro High-Pass il residuo dell'area in cui è stato trovato il watermark,
+       * alla scala vincente, indipendentemente da quanto è già stato disegnato durante la ricerca.
+       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Object} top Risultato forense vincente.
+       * @param {string} caption Didascalia da mostrare.
+       * @returns {void}
+       */
+      const showFoundResidual = (baseGray, w, h, top, caption) => {
+        let cg = null;
+        try {
+          const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
+          cg = cropGray(baseGray, w, h, win);
+          let sc = Number(top.scale) > 0 ? Number(top.scale) : 1;
+          // Limita il piano di lavoro: l'anteprima è comunque ridotta a ~440 px
+          const maxPlane = Math.min(MAX_PLANE_PIXELS, 1500000);
+          if (cg.w * sc * cg.h * sc > maxPlane) sc = Math.sqrt(maxPlane / (cg.w * cg.h));
+          const sw = Math.max(8, Math.round(cg.w * sc)), sh = Math.max(8, Math.round(cg.h * sc));
+          const plane = (sw === cg.w && sh === cg.h) ? cg.g : resizeBilinear(cg.g, cg.w, cg.h, sw, sh);
+          const blur = boxBlur2D(plane, sw, sh, 8);
+          const hp = new Float32Array(sw * sh);
+          for (let i = 0; i < hp.length; i++) hp[i] = plane[i] - blur[i];
+          renderResidual(hp, sw, sh, { force: true, caption });
+          hp.fill(0);
+          blur.fill(0);
+          if (plane !== cg.g) plane.fill(0);
+        } catch (_) {
+          setResidualCaption(caption);
+        } finally {
+          if (cg && cg.owned) cg.g.fill(0);
+        }
+      };
+
+      /**
+       * 🔬🚀 Orchestra l'intero ciclo di estrazione forense sull'immagine caricata e bonifica i buffer temporanei.
+       * @async
+       * @returns {Promise<void>}
+       */
+      const runExtraction = async () => {
+        if (isRunning) return;
+        if (!loadedImage) {
+          syncScanButtonState();
+          setStatus('<span class="warn">⚠️ Avviso:</span> nessuna immagine caricata.');
+          return;
+        }
+
+        const currentToken = ++scanToken;
+        isRunning = true;
+        setImageInputLock(true);
+        setScanProfileLock(true);
+        syncScanButtonState();
+        startScanTimer();
+        setStatus('⏳ Analisi in corso · inizializzazione...');
+
+        const off = document.createElement('canvas');
+        let baseGray = null;
+        let rgbaBuffer = null;
+        try {
+          const w = loadedImage.naturalWidth || loadedImage.width;
+          const h = loadedImage.naturalHeight || loadedImage.height;
+          off.width = w;
+          off.height = h;
+          const ctx = off.getContext('2d', { willReadFrequently: true });
+          if (!ctx) throw new Error('Canvas 2D non disponibile.');
+          ctx.drawImage(loadedImage, 0, 0, w, h);
+          const imgData = ctx.getImageData(0, 0, w, h);
+          rgbaBuffer = new Uint8ClampedArray(imgData.data);
+          baseGray = toGrayscale(imgData.data, w, h);
+          imgData.data.fill(0);
+          ctx.clearRect(0, 0, w, h);
+          if (lastGrayBuffer) lastGrayBuffer.fill(0);
+          lastGrayBuffer = baseGray;
+
+          const profile = scanProfileEl.value;
+          if (typeof window.__paAppendAuditLog === 'function') {
+            window.__paAppendAuditLog(`🚀 Avvio analisi · ${PROFILE_LABELS[profile] || profile} · ${w}×${h} px`, false);
+          }
+          const previewState = { rendered: false };
+          let top = null;
+
+          // 🧲 Prima l'aggancio diretto della griglia; il profilo scelto parte solo se non basta
+          top = await runGridLock(baseGray, w, h, (m) => {
+            if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+          }, currentToken);
+          if (isScanCancelled(currentToken)) return;
+
+          if (top) {
+            top.stage = 'aggancio-griglia';
+          } else if (profile === 'gradual_all') {
+            top = await runGradualAllProfiles(baseGray, rgbaBuffer, w, h, previewState, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, currentToken);
+          } else if (profile === 'robot_profile') {
+            top = await runRobotProfileScan(baseGray, rgbaBuffer, w, h, previewState, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, [0.02, 0.99], currentToken);
+          } else if (profile === 'phone_camera') {
+            top = await runPhonePhotoStage(baseGray, w, h, previewState, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, [0.02, 0.99], currentToken);
+          } else {
+            top = await extractFromGray(
+              baseGray,
+              w,
+              h,
+              getStageConfig(profile, baseGray, w, h),
+              previewState,
+              (m) => {
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+              },
+              [0.02, 0.99],
+              currentToken
+            );
+          }
+
+          if (isScanCancelled(currentToken)) return;
+
+          scanProgressRatio = 1;
+          stopScanTimer(true);
+
+          if (!top) {
+            ensurePlaceholderRow();
+            setStatus('<span class="warn">⚠️ Esito:</span> nessun watermark forense con CRC32 valido (' + w + '×' + h + '). Suggerimento: inquadra meglio l\'immagine riducendo riflessi, moiré o inclinazione eccessiva.');
+            if (typeof window.__paAppendAuditLog === 'function') {
+              window.__paAppendAuditLog(`🚫 Nessun watermark valido (CRC32) · ${w}×${h} · profilo ${PROFILE_LABELS[profile] || profile}`, false);
+            }
+          } else {
+            setFoundTable(top);
+            const stageInfo = top.stage ? ' · 🧭 fase: ' + (STAGE_LABELS[top.stage] || top.stage) : '';
+            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×)`);
+            setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + (1 / top.scale).toFixed(3) + '× · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
+            if (typeof window.__paAppendAuditLog === 'function') {
+              window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (×${(1 / top.scale).toFixed(2)}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
+            }
+          }
+        } catch (err) {
+          if (isScanCancelled(currentToken)) return;
+          stopScanTimer(true);
+          ensurePlaceholderRow();
+          setStatus(`<span class="err">❌ Errore:</span> ${String(err && err.message ? err.message : err)}`);
+        } finally {
+          if (rgbaBuffer) rgbaBuffer.fill(0);
+          if (baseGray) baseGray.fill(0);
+          if (lastGrayBuffer === baseGray) lastGrayBuffer = null;
+          off.width = 0;
+          off.height = 0;
+          if (currentToken === scanToken) {
+            isRunning = false;
+            // 🔓 Fine analisi: riabilita subito nuova immagine e cambio profilo
+            setImageInputLock(false);
+            setScanProfileLock(false);
+            syncScanButtonState();
+          }
+        }
+      };
+
+      /**
+       * 🖼️✅ Verifica che il blob/file fornito sia un formato immagine supportato ed esclude SVG.
+       * @param {?Blob} blob Oggetto Blob o File da controllare.
+       * @returns {boolean} True se il file è un'immagine supportata.
+       */
+      const isSupportedImageBlob = (blob) => {
+        if (!blob) return false;
+        const mime = typeof blob.type === 'string' ? blob.type.trim().toLowerCase() : '';
+        const name = typeof blob.name === 'string' ? blob.name.trim().toLowerCase() : '';
+        if (mime === 'image/svg+xml' || /\.svg$/i.test(name)) return false;
+        if (mime.startsWith('image/')) return true;
+        if (/\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tif|tiff|jfif|pjpeg|pjp)$/i.test(name)) return true;
+        return !mime;
+      };
+
+      /**
+       * 📥🖼️ Carica e decodifica un Blob o File immagine tramite ObjectURL con fallback FileReader DataURL.
+       * @param {Blob} blob Immagine caricata, trascinata o incollata.
+       * @returns {void}
+       */
+      const loadImageBlob = (blob) => {
+        if (isRunning || isImageLocked) {
+          setStatus('<span class="warn">⚠️ Avviso:</span> acquisizione immagine bloccata. Premi "🧯 Interrompi e bonifica" per sbloccarla.');
+          return;
+        }
+        if (!isSupportedImageBlob(blob)) {
+          fileInput.value = '';
+          setStatus('<span class="warn">⚠️ Avviso:</span> il file selezionato non è un\'immagine.');
+          return;
+        }
+        setImageInputLock(true);
+        syncScanButtonState();
+        fileLabel.textContent = `📄 ${blob.name || 'immagine-incollata'}`;
+        if (loadedObjectUrl) {
+          try { URL.revokeObjectURL(loadedObjectUrl); } catch (_) {}
+          loadedObjectUrl = null;
+        }
+
+        /**
+         * 🔗🖼️ Istanzia un elemento Image da una sorgente URL o DataURL gestendo fallback di decodifica.
+         * @param {string} srcStr URL oggetto o stringa DataURL.
+         * @param {boolean} isObjectUrl Indica se srcStr è un Object URL da revocare.
+         * @returns {void}
+         */
+        const decodeFromSrc = (srcStr, isObjectUrl) => {
+          loadedObjectUrl = isObjectUrl ? srcStr : null;
+          const img = new Image();
+          img.onload = () => {
+            loadedImage = img;
+            origPreview.src = srcStr;
+            setImageInputLock(true);
+            syncScanButtonState();
+            setStatus(`🖼️ Immagine acquisita (${img.naturalWidth}×${img.naturalHeight}) · Premi "🔬 Avvia analisi" per procedere.`);
+          };
+          img.onerror = () => {
+            if (isObjectUrl && typeof FileReader !== 'undefined') {
+              try { URL.revokeObjectURL(srcStr); } catch (_) {}
+              loadedObjectUrl = null;
+              const fr = new FileReader();
+              fr.onload = () => {
+                if (typeof fr.result === 'string' && fr.result) {
+                  decodeFromSrc(fr.result, false);
+                } else {
+                  loadedImage = null;
+                  fileInput.value = '';
+                  setImageInputLock(false);
+                  syncScanButtonState();
+                  setStatus('<span class="err">❌ Errore:</span> decodifica immagine fallita.');
+                }
+              };
+              fr.onerror = () => {
+                loadedImage = null;
+                fileInput.value = '';
+                setImageInputLock(false);
+                syncScanButtonState();
+                setStatus('<span class="err">❌ Errore:</span> decodifica immagine fallita.');
+              };
+              try { fr.readAsDataURL(blob); return; } catch (_) {}
+            }
+            loadedImage = null;
+            if (isObjectUrl && loadedObjectUrl === srcStr) {
+              try { URL.revokeObjectURL(srcStr); } catch (_) {}
+              loadedObjectUrl = null;
+            }
+            fileInput.value = '';
+            setImageInputLock(false);
+            syncScanButtonState();
+            setStatus('<span class="err">❌ Errore:</span> decodifica immagine fallita.');
+          };
+          img.src = srcStr;
+        };
+
+        try {
+          const url = URL.createObjectURL(blob);
+          decodeFromSrc(url, true);
+        } catch (_) {
+          if (typeof FileReader !== 'undefined') {
+            const fr = new FileReader();
+            fr.onload = () => {
+              if (typeof fr.result === 'string' && fr.result) {
+                decodeFromSrc(fr.result, false);
+              } else {
+                setImageInputLock(false);
+                syncScanButtonState();
+                setStatus('<span class="err">❌ Errore:</span> decodifica immagine fallita.');
+              }
+            };
+            fr.onerror = () => {
+              setImageInputLock(false);
+              syncScanButtonState();
+              setStatus('<span class="err">❌ Errore:</span> decodifica immagine fallita.');
+            };
+            try { fr.readAsDataURL(blob); return; } catch (_) {}
+          }
+          setImageInputLock(false);
+          syncScanButtonState();
+          setStatus('<span class="err">❌ Errore:</span> decodifica immagine fallita.');
+        }
+      };
+
+      /**
+       * 🧨🧹 Interrompe eventuali scansioni attive e bonifica URL oggetto, riferimenti immagine, canvas e buffer in RAM.
+       * @returns {void}
+       */
+      const wipeRam = () => {
+        const hadActiveScan = isRunning;
+        scanToken++;
+        isRunning = false;
+        stopScanTimer(false);
+        scanStartMs = null;
+        scanProgressRatio = 0;
+        timerStartEl.textContent = '—';
+        timerElapsedEl.textContent = '00:00';
+        timerEtaEl.textContent = '—';
+        if (loadedObjectUrl) {
+          URL.revokeObjectURL(loadedObjectUrl);
+          loadedObjectUrl = null;
+        }
+        if (lastGrayBuffer) {
+          lastGrayBuffer.fill(0);
+          lastGrayBuffer = null;
+        }
+        loadedImage = null;
+        fileInput.value = '';
+        setImageInputLock(false);
+        setScanProfileLock(false);
+        syncScanButtonState();
+        fileLabel.textContent = '📄 Nessun file acquisito';
+        origPreview.removeAttribute('src');
+        const ctx = resCanvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, resCanvas.width, resCanvas.height);
+        resCanvas.width = 0;
+        resCanvas.height = 0;
+        lastResidualRenderMs = 0;
+        lastResidualSignature = '';
+        setResidualCaption('🔬 Residuo High-Pass · in attesa');
+        setEmptyTable();
+        setStatus(
+          hadActiveScan
+            ? '🧯 Analisi interrotta · buffer di memoria bonificati.'
+            : '🧯 Buffer di memoria bonificati.'
+        );
+      };
+
+      fileInput.addEventListener('change', (e) => {
+        const f = e.target && e.target.files && e.target.files[0];
+        fileInput.value = '';
+        if (f) loadImageBlob(f);
+      });
+      if (browseLabel) {
+        browseLabel.addEventListener('click', (e) => {
+          if (isImageLocked || isRunning) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          e.stopPropagation();
+        });
+      }
+      mediaDropBox.addEventListener('click', (e) => {
+        if (isImageLocked || isRunning) return;
+        if (browseLabel && (e.target === browseLabel || browseLabel.contains(e.target))) return;
+        fileInput.click();
+      });
+      mediaDropBox.addEventListener('keydown', (e) => {
+        if (isImageLocked || isRunning) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput.click();
+        }
+      });
+      mediaDropBox.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (isImageLocked || isRunning) {
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+          return;
+        }
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        mediaDropBox.classList.add('dragover');
+      });
+      mediaDropBox.addEventListener('dragleave', () => mediaDropBox.classList.remove('dragover'));
+      mediaDropBox.addEventListener('drop', (e) => {
+        e.preventDefault();
+        mediaDropBox.classList.remove('dragover');
+        if (isImageLocked || isRunning) return;
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) loadImageBlob(f);
+      });
+      window.addEventListener('paste', (e) => {
+        if (isImageLocked || isRunning) return;
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (it && it.type && it.type.startsWith('image/')) {
+            const blob = it.getAsFile();
+            if (blob) {
+              loadImageBlob(blob);
+              break;
+            }
+          }
+        }
+      });
+
+      runBtn.addEventListener('click', () => void runExtraction());
+      clearBtn.addEventListener('click', () => wipeRam());
+      copyBtn.addEventListener('click', async () => {
+        const lineToCopy = getLatestRowFormattedLine() || lastFormattedLine;
+        if (!lineToCopy) {
+          setStatus('<span class="warn">⚠️ Avviso:</span> nessun esito forense da copiare.');
+          return;
+        }
+        const copied = await copyTextWithFallback(lineToCopy);
+        if (copied) {
+          setStatus('<span class="ok">📋 Copia:</span> esito forense copiato negli appunti.');
+        } else {
+          setStatus('<span class="warn">⚠️ Avviso:</span> copia automatica non riuscita, copia manualmente.');
+        }
+      });
+    })();
+  </script>
+  <div id="pa-audit-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pa-audit-modal-title">
+  <section id="pa-audit-breakglass-panel">
+  <button type="button" id="pa-audit-close-btn" aria-label="Chiudi" title="Chiude la finestra di verifica Break-Glass">✖️</button>
+  <div class="pa-audit-top">
+    <h3 id="pa-audit-modal-title" class="pa-audit-title">🔐 Audit Forense<br><span class="pa-audit-sub1">* Verifica Break-Glass:</span><br><span class="pa-audit-sub2">* ( PIN + Postazione )</span></h3>
+  </div>
+  <div class="pa-audit-pin-wrap">
+    <label for="pa-audit-pin" class="pa-audit-pin-label">🔑 PIN Setup Break-Glass (16–32 caratteri)</label>
+    <div class="pa-audit-pin-row">
+      <input type="password" id="pa-audit-pin" class="pa-audit-pin-input" placeholder="Inserisci PIN Break-Glass..." autocomplete="off" spellcheck="false">
+      <div class="pa-audit-pin-actions">
+        <button type="button" id="pa-audit-autofill-btn" title="Rileva automaticamente i parametri hardware di questa postazione" aria-label="Rileva da questo PC">🖥️ Rileva PC</button>
+        <button type="button" id="pa-audit-eye-btn" title="Mostra o nasconde il PIN digitato" aria-label="Mostra o nascondi PIN">👁️</button>
+        <button type="button" id="pa-audit-wipe-btn" title="Cancella il PIN dalla memoria e dal campo" aria-label="Bonifica PIN">🧯</button>
+      </div>
+    </div>
+  </div>
+  <div class="pa-audit-grid">
+    <div class="pa-audit-field"><label for="pa-audit-platform">🖥️ Dispositivo / OS</label><select id="pa-audit-platform"><option value="WINDOWS" selected>WINDOWS</option><option value="ANDROID">ANDROID</option><option value="ChromeOS">ChromeOS</option><option value="IOS">IOS</option><option value="MAC">MAC</option><option value="LINUX">LINUX</option><option value="na">na</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-cores">⚙️ Core CPU</label><select id="pa-audit-cores"><option value="2">2</option><option value="4">4</option><option value="6">6</option><option value="8" selected>8</option><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option><option value="20">20</option><option value="24">24</option><option value="32">32</option><option value="na">na</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-ram">💾 RAM (Profilo)</label><select id="pa-audit-ram"><option value="Bassa">Bassa</option><option value="Media" selected>Media</option><option value="Alta">Alta</option><option value="na">na</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-touch">👆 Touch Points</label><select id="pa-audit-touch"><option value="0" selected>0 (Desktop)</option><option value="1">1</option><option value="5">5</option><option value="10">10</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-screen">📐 Schermo</label><select id="pa-audit-screen"><option value="1920x1080" selected>1920x1080</option><option value="1366x768">1366x768</option><option value="1536x864">1536x864</option><option value="1280x720">1280x720</option><option value="2560x1440">2560x1440</option><option value="3840x2160">3840x2160</option><option value="1440x900">1440x900</option><option value="390x844">390x844</option><option value="412x915">412x915</option><option value="0x0">0x0</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-depth">🎨 Color Depth</label><select id="pa-audit-depth"><option value="24" selected>24</option><option value="30">30</option><option value="32">32</option><option value="na">na</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-tz">🕰️ Fuso orario</label><select id="pa-audit-tz"><option value="Europe/Rome" selected>Europe/Rome</option><option value="UTC">UTC</option></select></div>
+  </div>
+  <div class="pa-audit-footer">
+    <button type="button" id="pa-audit-verify-btn" title="Calcola il DEV-ID da PIN e postazione e lo confronta con quello estratto dall'immagine">🧮 Calcola e Verifica DEV-ID</button>
+    <div id="pa-audit-result-box" class="pa-audit-result" data-expected-dev-id="">Inserisci il PIN e premi Calcola e Verifica DEV-ID.</div>
+  </div>
+</section>
+  <script>
+window.addEventListener('DOMContentLoaded', () => {
+    /**
+     * 🔎🧩 Scorciatoia per recuperare un elemento DOM tramite ID.
+     * @param {string} id Identificatore univoco dell'elemento HTML.
+     * @returns {?HTMLElement} Elemento trovato oppure null.
+     */
+    const $ = (id) => document.getElementById(id);
+    const pinInp = $('pa-audit-pin');
+    const eyeBtn = $('pa-audit-eye-btn');
+    const wipeBtn = $('pa-audit-wipe-btn');
+    const autofillBtn = $('pa-audit-autofill-btn');
+    const verifyBtn = $('pa-audit-verify-btn');
+    const resultBox = $('pa-audit-result-box');
+    if (!pinInp || !verifyBtn || !resultBox) return;
+
+    /**
+     * 🔠🧬 Converte un buffer di byte in stringa esadecimale maiuscola continua.
+     * @param {ArrayBuffer|Uint8Array|Uint8ClampedArray} buf Buffer binario da convertire.
+     * @returns {string} Stringa esadecimale maiuscola.
+     */
+    const toHex = (buf) => Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+
+    const STANDARD_OS_LIST = ['WINDOWS', 'ANDROID', 'ChromeOS', 'IOS', 'MAC', 'LINUX'];
+
+    /**
+     * 💻🔍 Rileva e normalizza il sistema operativo della postazione corrente rispetto allo standard Panzer.
+     * @returns {string} Etichetta normalizzata del sistema operativo oppure 'na'.
+     */
+    const normalizeStandardOs = () => {
+        const plat = (typeof navigator !== 'undefined' && navigator.platform) ? String(navigator.platform) : '';
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? String(navigator.userAgent) : '';
+        const combined = `${plat} ${ua}`.toLowerCase();
+
+        if (combined.includes('cros') || combined.includes('chromeos')) return 'ChromeOS';
+        if (combined.includes('android')) return 'ANDROID';
+        if (/iphone|ipad|ipod/.test(combined)) return 'IOS';
+        if (/mac|darwin/.test(combined)) return 'MAC';
+        if (/win32|win64|windows|wince/.test(combined) && !combined.includes('darwin')) return 'WINDOWS';
+        if (combined.includes('linux')) return 'LINUX';
+        return 'na';
+    };
+
+    /**
+     * 💾📊 Classifica un valore numerico o testuale di RAM nel profilo standard ('Bassa', 'Media', 'Alta', 'na').
+     * @param {*} rawVal Valore grezzo della RAM (GB o etichetta di profilo).
+     * @returns {string} Profilo RAM normalizzato.
+     */
+    const normalizeRamProfile = (rawVal) => {
+        if (rawVal === undefined || rawVal === null) return 'na';
+        const s = String(rawVal).trim();
+        if (!s || s.toLowerCase() === 'na') return 'na';
+        if (s === 'Bassa' || s === 'Media' || s === 'Alta') return s;
+        const gb = Number(s);
+        if (Number.isFinite(gb) && gb > 0) {
+            if (gb <= 2) return 'Bassa';
+            if (gb <= 8) return 'Media';
+            return 'Alta';
+        }
+        return 'na';
+    };
+
+    /**
+     * 🖥️🔍 Legge la stringa grezza di navigator.platform oppure restituisce 'na'.
+     * @returns {string} Piattaforma rilevata o 'na'.
+     */
+    const detectRawPlatform = () => {
+        const plat = (navigator.platform || '').trim();
+        return plat || 'na';
+    };
+
+    /**
+     * 💾🔢 Normalizza un valore grezzo di memoria RAM in stringa numerica o testuale valida.
+     * @param {*} rawVal Valore grezzo della memoria.
+     * @returns {string} Valore normalizzato oppure 'na'.
+     */
+    const normalizeRawRam = (rawVal) => {
+        if (rawVal === undefined || rawVal === null) return 'na';
+        const s = String(rawVal).trim();
+        if (!s || s.toLowerCase() === 'na') return 'na';
+        const num = Number(s);
+        if (Number.isFinite(num) && num > 0) return String(num);
+        return s;
+    };
+
+    /**
+     * 🧨🧹 Sovrascrive, azzera e reimposta il campo di input del PIN Break-Glass e lo stato visibilità.
+     * @returns {void}
+     */
+    const wipePin = () => {
+        const len = pinInp.value.length || 32;
+        pinInp.value = '0'.repeat(len);
+        pinInp.value = '';
+        pinInp.type = 'password';
+        warnedOnNewPin = false;
+        if (eyeBtn) eyeBtn.textContent = '👁️';
+        updateVerifyBtnState();
+    };
+
+    /**
+     * 🫆🔍 Recupera l'eventuale DEV-ID esadecimale a 8 caratteri attualmente estratto nella UI.
+     * @returns {string} DEV-ID estratto in maiuscolo oppure stringa vuota.
+     */
+    const getExtractedDevId = () => {
+        const tbody = $('forensicTbody');
+        const rows = tbody ? tbody.querySelectorAll('tr:not([data-placeholder-row="true"])') : null;
+        const latestRow = rows && rows.length ? rows[rows.length - 1] : null;
+        const latestDevTd = latestRow ? latestRow.querySelectorAll('td')[3] : null;
+        const cellDev = latestDevTd || $('cellDev');
+        const cellText = cellDev ? (cellDev.textContent || '') : '';
+        const mCell = cellText.match(/(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})\b/);
+        if (mCell && !/^[?]{8}$/.test(mCell[1])) {
+            return mCell[1].toUpperCase();
+        }
+        if (latestRow) return '';
+        const mBody = (document.body ? document.body.innerText : '').match(/(?:🪪|🫆👤)\s*(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})\b/i);
+        return mBody ? mBody[1].toUpperCase() : '';
+    };
+
+    let hasComputedDevId = false;
+    let warnedOnNewPin = false;
+
+    /**
+     * 🔘🔐 Aggiorna l'abilitazione del pulsante di calcolo e verifica in base alla presenza di PIN e DEV-ID calcolato.
+     * @returns {void}
+     */
+    const updateVerifyBtnState = () => {
+        const hasPin = Boolean(pinInp.value && pinInp.value.length > 0);
+        if (!hasComputedDevId) {
+            verifyBtn.disabled = false;
+            return;
+        }
+        verifyBtn.disabled = !hasPin;
+    };
+
+    /**
+     * ⚠️🔐 Mostra un avviso prima di sostituire un DEV-ID Break-Glass già calcolato in memoria.
+     * @returns {void}
+     */
+    const showNewPinWarningAlert = () => {
+        const msg = '⚠️🔐 Attenzione: hai già un DEV-ID calcolato in memoria! Se inserisci un nuovo PIN valido e avvii il calcolo, il DEV-ID calcolato attualmente mostrato andrà perso e verrà sostituito (se il PIN non è valido non succede nulla).';
+        if (typeof alert === 'function') {
+            alert(msg);
+        }
+        resultBox.textContent = `${msg} · 🆔 DEV-ID Calcolato attuale: ${resultBox.dataset.expectedDevId}`;
+        resultBox.style.borderColor = '#f59e0b';
+    };
+
+    /**
+     * 🔄✅ Confronta il DEV-ID calcolato tramite Break-Glass con l'eventuale DEV-ID estratto dall'immagine.
+     * @param {string} [computedOverride=''] Valore DEV-ID calcolato da sincronizzare in priorità.
+     * @returns {void}
+     */
+    const syncAuditWithExtracted = (computedOverride = '') => {
+        const computed = (computedOverride || resultBox.dataset.expectedDevId || '').toUpperCase();
+        if (!computed) return;
+        hasComputedDevId = true;
+        updateVerifyBtnState();
+        const extracted = getExtractedDevId();
+        if (!extracted) {
+            resultBox.textContent = `🆔 DEV-ID Calcolato: ${computed} (nessun DEV-ID ancora estratto dall'immagine — aggiornamento automatico attivo anche a popup chiuso)`;
+            resultBox.style.borderColor = '#38bdf8';
+        } else if (extracted === computed) {
+            resultBox.textContent = `✅ CORRISPONDENZA CONFERMATA! Estratto: ${extracted} = Calcolato: ${computed}`;
+            resultBox.style.borderColor = '#4ade80';
+        } else {
+            resultBox.textContent = `❌ NON CORRISPONDE — Estratto: ${extracted} ≠ Calcolato: ${computed}`;
+            resultBox.style.borderColor = '#f87171';
+        }
+    };
+
+    pinInp.addEventListener('input', () => {
+        const curLen = pinInp.value.length;
+        if (hasComputedDevId && curLen > 0 && !warnedOnNewPin) {
+            warnedOnNewPin = true;
+            showNewPinWarningAlert();
+        } else if (curLen === 0) {
+            warnedOnNewPin = false;
+        }
+        updateVerifyBtnState();
+    });
+
+    updateVerifyBtnState();
+
+    document.querySelectorAll('button').forEach((b) => {
+        if ((b.textContent || '').includes('Bonifica')) {
+            b.addEventListener('click', () => {
+                wipePin();
+                const hasComputed = Boolean(resultBox.dataset.expectedDevId);
+                resultBox.textContent = hasComputed
+                    ? `🧯 PIN bonificato dalla RAM · 🆔 DEV-ID Calcolato mantenuto: ${resultBox.dataset.expectedDevId}`
+                    : '🧯 PIN bonificato dalla RAM.';
+                resultBox.style.borderColor = hasComputed ? '#38bdf8' : '#334155';
+            });
+        }
+    });
+
+    if (eyeBtn) {
+        eyeBtn.addEventListener('click', () => {
+            const h = pinInp.type === 'password';
+            pinInp.type = h ? 'text' : 'password';
+            eyeBtn.textContent = h ? '🙈' : '👁️';
+        });
+    }
+
+    if (wipeBtn) {
+        wipeBtn.addEventListener('click', () => {
+            wipePin();
+            const hasComputed = Boolean(resultBox.dataset.expectedDevId);
+            resultBox.textContent = hasComputed
+                ? `🧯 Campo PIN bonificato · 🆔 DEV-ID Calcolato mantenuto: ${resultBox.dataset.expectedDevId}`
+                : '🧯 Campo PIN bonificato.';
+            resultBox.style.borderColor = hasComputed ? '#38bdf8' : '#334155';
+        });
+    }
+
+    /**
+     * 🎛️📥 Imposta il valore di una select di audit, aggiungendo dinamicamente l'opzione se non presente.
+     * @param {string} id ID dell'elemento select.
+     * @param {*} val Valore da impostare.
+     * @returns {void}
+     */
+    const setSelect = (id, val) => {
+        const el = $(id);
+        if (!el) return;
+        const s = id === 'pa-audit-ram' ? normalizeRamProfile(val) : String(val);
+        if (!Array.from(el.options).some((o) => o.value === s)) {
+            const o = document.createElement('option');
+            o.value = s;
+            o.textContent = `${s} (Rilevato)`;
+            el.appendChild(o);
+        }
+        el.value = s;
+    };
+
+    if (autofillBtn) {
+        autofillBtn.addEventListener('click', () => {
+            setSelect('pa-audit-platform', normalizeStandardOs());
+            setSelect('pa-audit-cores', typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 'na');
+            setSelect('pa-audit-ram', normalizeRamProfile(typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 'na'));
+            setSelect('pa-audit-touch', typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0);
+            setSelect('pa-audit-screen', typeof screen !== 'undefined' && screen ? `${screen.width}x${screen.height}` : '0x0');
+            setSelect('pa-audit-depth', typeof screen !== 'undefined' && screen && typeof screen.colorDepth === 'number' ? screen.colorDepth : 'na');
+            let tz = 'UTC';
+            try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
+            setSelect('pa-audit-tz', tz);
+            resultBox.textContent = '🖥️ Parametri hardware della postazione corrente caricati.';
+            resultBox.style.borderColor = '#38bdf8';
+        });
+    }
+
+    /**
+     * 🔑🛡️ Calcola il DEV-ID atteso a 8 caratteri hex tramite HMAC-SHA256 e SHA-256 azzerando i buffer in finally.
+     * @async
+     * @param {string} pinStr PIN Break-Glass (16–32 caratteri).
+     * @returns {Promise<string>} DEV-ID calcolato in esadecimale maiuscolo a 8 caratteri.
+     */
+    const computeExpectedDevId = async (pinStr) => {
+        const enc = new TextEncoder();
+        const pinBytes = enc.encode(pinStr);
+        const domainBytes = enc.encode('PANZER_PA_FORENSIC_WATERMARK_HMAC_V1');
+        let sigRaw = null, anchorBytes = null, hwBytes = null, hashRaw = null, devBytes = null;
+        try {
+            const key = await crypto.subtle.importKey('raw', domainBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+            sigRaw = await crypto.subtle.sign('HMAC', key, pinBytes);
+            anchorBytes = new Uint8Array(sigRaw, 0, 8);
+            const selectedOs = $('pa-audit-platform').value;
+            const normalizedOs = STANDARD_OS_LIST.includes(selectedOs) ? selectedOs : 'na';
+            const payload = [
+                toHex(anchorBytes),
+                $('pa-audit-cores').value,
+                normalizeRamProfile($('pa-audit-ram').value),
+                $('pa-audit-touch').value,
+                $('pa-audit-screen').value,
+                $('pa-audit-depth').value,
+                normalizedOs,
+                $('pa-audit-tz').value
+            ].join('|');
+            hwBytes = enc.encode(payload);
+            hashRaw = await crypto.subtle.digest('SHA-256', hwBytes);
+            devBytes = new Uint8Array(hashRaw, 0, 4);
+            return toHex(devBytes);
+        } finally {
+            pinBytes.fill(0);
+            domainBytes.fill(0);
+            if (anchorBytes) anchorBytes.fill(0);
+            if (hwBytes) hwBytes.fill(0);
+            if (devBytes) devBytes.fill(0);
+            if (sigRaw) { try { new Uint8Array(sigRaw).fill(0); } catch (_) {} }
+            if (hashRaw) { try { new Uint8Array(hashRaw).fill(0); } catch (_) {} }
+        }
+    };
+
+    verifyBtn.addEventListener('click', async () => {
+        const pinVal = pinInp.value;
+        if (!pinVal || pinVal.length < 16 || pinVal.length > 32) {
+            resultBox.textContent = '⚠️ Inserisci un PIN valido (16–32 caratteri).';
+            resultBox.style.borderColor = '#f59e0b';
+            pinInp.focus();
+            updateVerifyBtnState();
+            return;
+        }
+        const expected = await computeExpectedDevId(pinVal);
+        wipePin();
+        resultBox.dataset.expectedDevId = expected;
+        syncAuditWithExtracted(expected);
+    });
+
+    const tableWrap = $('tableWrap');
+    const expandBtn = $('tableExpandBtn');
+    let isTableExpanded = false;
+    /**
+     * 📐↕️ Applica lo stato di espansione verticale al contenitore della tabella forense.
+     * @returns {void}
+     */
+    const applyTableExpand = () => {
+        if (!tableWrap) return;
+        tableWrap.classList.toggle('is-expanded', isTableExpanded);
+        if (expandBtn) {
+            expandBtn.textContent = isTableExpanded ? '🔺' : '🔻';
+            expandBtn.setAttribute('aria-expanded', String(isTableExpanded));
+            const label = isTableExpanded ? 'Comprimi verso l’alto' : 'Espandi verso il basso';
+            expandBtn.setAttribute('title', label);
+            expandBtn.setAttribute('aria-label', label);
+        }
+    };
+    if (expandBtn) {
+        expandBtn.addEventListener('click', () => {
+            isTableExpanded = !isTableExpanded;
+            applyTableExpand();
+        });
+    }
+
+    /**
+     * 🖼️🎛️ Collega il toggle di espansione/compressione a un riquadro di anteprima (Origine o Residuo).
+     * @param {string} boxId ID del contenitore del riquadro.
+     * @param {string} btnId ID del pulsante toggle.
+     * @param {string} titleName Etichetta leggibile del riquadro per gli attributi ARIA.
+     * @returns {void}
+     */
+    const bindViewToggle = (boxId, btnId, titleName) => {
+        const box = $(boxId);
+        const btn = $(btnId);
+        if (!box || !btn) return;
+        let expanded = !box.classList.contains('is-collapsed');
+        /**
+         * 🔄🖼️ Aggiorna classi CSS, icona e attributi ARIA del riquadro di anteprima.
+         * @returns {void}
+         */
+        const applyState = () => {
+            box.classList.toggle('is-collapsed', !expanded);
+            btn.textContent = expanded ? '🔺' : '🔻';
+            btn.setAttribute('aria-expanded', String(expanded));
+            const label = expanded ? `Comprimi ${titleName}` : `Espandi ${titleName}`;
+            btn.setAttribute('title', label);
+            btn.setAttribute('aria-label', label);
+        };
+        applyState();
+        btn.addEventListener('click', () => {
+            expanded = !expanded;
+            applyState();
+        });
+    };
+    bindViewToggle('origViewBox', 'origToggleBtn', 'Origine');
+    bindViewToggle('resViewBox', 'resToggleBtn', 'Residuo High-Pass');
+
+    const openBtn = $('pa-audit-open-btn');
+    const closeBtn = $('pa-audit-close-btn');
+    const backdrop = $('pa-audit-modal-backdrop');
+    /**
+     * 🪟🔍 Verifica se la modale Break-Glass è attualmente aperta.
+     * @returns {boolean} True se la modale è visibile.
+     */
+    const isModalOpen = () => Boolean(backdrop && backdrop.classList.contains('is-open'));
+    /**
+     * 🪟🔓 Apre la modale di audit Break-Glass bloccando lo scrolling di sfondo e focalizzando il PIN.
+     * @returns {void}
+     */
+    const openModal = () => {
+        if (!backdrop) return;
+        backdrop.classList.add('is-open');
+        document.body.classList.add('pa-modal-open');
+        if (pinInp) pinInp.focus();
+    };
+    /**
+     * 🪟🔒 Chiude la modale di audit Break-Glass ripristinando lo scrolling e il focus sul pulsante di apertura.
+     * @returns {void}
+     */
+    const closeModal = () => {
+        if (!backdrop) return;
+        backdrop.classList.remove('is-open');
+        document.body.classList.remove('pa-modal-open');
+        if (openBtn) openBtn.focus();
+    };
+    if (openBtn) openBtn.addEventListener('click', openModal);
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    if (backdrop) {
+        backdrop.addEventListener('click', (e) => {
+            if (e.target === backdrop) closeModal();
+        });
+        backdrop.addEventListener('wheel', (e) => {
+            if (!isModalOpen()) return;
+            const atTop = backdrop.scrollTop <= 0 && e.deltaY < 0;
+            const atBottom = backdrop.scrollTop + backdrop.clientHeight >= backdrop.scrollHeight - 1 && e.deltaY > 0;
+            if (atTop || atBottom) e.preventDefault();
+        }, { passive: false });
+    }
+    window.addEventListener('wheel', (e) => {
+        if (isModalOpen() && backdrop && !backdrop.contains(e.target)) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+    window.addEventListener('touchmove', (e) => {
+        if (isModalOpen() && backdrop && !backdrop.contains(e.target)) {
+            e.preventDefault();
+        }
+    }, { passive: false });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isModalOpen()) {
+            closeModal();
+        }
+    });
+
+    const auditLogEntries = $('auditLogEntries');
+    const toggleValidOnlyBtn = $('toggleValidOnlyBtn');
+    const clearLogBtn = $('clearLogBtn');
+    let validOnlyFilter = false;
+
+    const refreshAuditLogFilter = () => {
+        if (!auditLogEntries) return;
+        Array.from(auditLogEntries.children).forEach((row) => {
+            const isValid = row.dataset.validHit === 'true';
+            row.style.display = (!validOnlyFilter || isValid) ? '' : 'none';
+        });
+        if (toggleValidOnlyBtn) {
+            toggleValidOnlyBtn.setAttribute('aria-pressed', String(validOnlyFilter));
+            toggleValidOnlyBtn.textContent = validOnlyFilter ? '🔏 Solo verificati' : '🗂️ Tutti';
+        }
+    };
+
+    window.__paAppendAuditLog = (message, isValidHit = false) => {
+        if (!auditLogEntries) return;
+        const item = document.createElement('div');
+        item.dataset.validHit = String(Boolean(isValidHit));
+        const ts = new Date().toLocaleTimeString('it-IT', { hour12: false });
+        item.textContent = `[${ts}] ${message}`;
+        if (isValidHit) item.style.color = '#4ade80';
+        auditLogEntries.prepend(item);
+        refreshAuditLogFilter();
+    };
+
+    if (toggleValidOnlyBtn) {
+        toggleValidOnlyBtn.addEventListener('click', () => {
+            validOnlyFilter = !validOnlyFilter;
+            refreshAuditLogFilter();
+        });
+    }
+
+    const copyLogBtn = $('copyLogBtn');
+    if (copyLogBtn && auditLogEntries) {
+        let copyLogTimer = 0;
+        const flashCopyLog = (txt) => {
+            copyLogBtn.textContent = txt;
+            clearTimeout(copyLogTimer);
+            copyLogTimer = setTimeout(() => { copyLogBtn.textContent = '📋 Copia'; }, 1600);
+        };
+        copyLogBtn.addEventListener('click', async () => {
+            // Ordine cronologico (le righe nuove sono in testa), solo righe visibili
+            const lines = Array.from(auditLogEntries.children)
+                .filter((row) => row.style.display !== 'none')
+                .map((row) => row.textContent.trim())
+                .filter(Boolean)
+                .reverse();
+            if (!lines.length) { flashCopyLog('⚠️ Vuoto'); return; }
+            const text = lines.join('\n');
+            let ok = false;
+            try {
+                if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; }
+            } catch (e) { ok = false; }
+            if (!ok) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+                document.body.appendChild(ta);
+                ta.select();
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                ta.remove();
+            }
+            flashCopyLog(ok ? '✅ Copiato' : '⚠️ Errore');
+        });
+    }
+
+    if (clearLogBtn && auditLogEntries) {
+        clearLogBtn.addEventListener('click', () => {
+            auditLogEntries.replaceChildren();
+            const resetItem = document.createElement('div');
+            resetItem.dataset.validHit = 'false';
+            resetItem.textContent = '🧹 Registro di audit azzerato.';
+            auditLogEntries.appendChild(resetItem);
+            refreshAuditLogFilter();
+        });
+    }
+
+    const forensicTbodyEl = $('forensicTbody');
+    if (forensicTbodyEl && typeof MutationObserver !== 'undefined') {
+        const obs = new MutationObserver(() => {
+            syncAuditWithExtracted();
+        });
+        obs.observe(forensicTbodyEl, { childList: true, characterData: true, subtree: true });
+    }
+});
+</script>
+  </div>
+</body>
+</html>
