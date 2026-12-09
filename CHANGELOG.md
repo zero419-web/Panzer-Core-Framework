@@ -408,6 +408,8 @@
 <br>
 
 - 🪳🫆🔐 **Supporto Esteso Derivazione `DEV-ID` (`deriveProfileDevIdFromPin`):** <br> Affiancato al `deviceSalt` già precalcolato il supporto alla derivazione diretta da oggetto `{ pin, profile }` tramite **HMAC-SHA256** (`PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) con azzeramento dei buffer sensibili nel blocco `finally`.
+ 
+- 🪳💧🫆 **Watermark Forense Strategico a Blocchi 64×64 & Carico 32 Byte (`js/sandbox_viewer.js` `v1.6.3.0`):** <br> Aggiunta l'impressione del watermark forense (`bakeForensicWatermark` / `bakeImageBufferWithWatermark`) su immagini e pagine PDF rasterizzate tramite matrice ripetitiva 64×64 (`256` sub-celle 4×4 con peso a campana e ordinamento `Mulberry32`) modulata per blocco (luminanza, varianza, gradiente e prossimità al centro), con payload compatto da **32 byte** protetto da **CRC32 + Reed-Solomon ECC** (`versione 3`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 8 byte, `CRC32` big-endian e **6 byte** di parità `Reed-Solomon`) e zeroization del pattern in `finally`.
 
 </details>
 <br>
