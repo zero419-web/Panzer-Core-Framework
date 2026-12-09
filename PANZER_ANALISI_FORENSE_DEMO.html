@@ -1,12 +1,13 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE - DEMO ( PANZER_ANALISI_FORENSE_DEMO.html )
-  v2.0
+  🔬🧬 PANZER ANALISI FORENSE DEMO
+  ( PANZER_ANALISI_FORENSE_DEMO.html )
+  v3.0
   
   ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
 ================================================================================
-  📦 ECOSISTEMA:    ⚙️🪖 Panzer-Core-Framework ( v7.9.60+ | SDK v2.3.9.3 | Viewer v1.6.2.3 )
-  👤 AUTORE:        Valentino Aglianò (Perito Industriale Informatico / Istruttore Idoneo ASMEL 2025 )
+  📦 ECOSISTEMA:    ⚙️🪖 Panzer-Core-Framework ( v7.9.60+ | SDK v2.3.9.3 | Viewer v1.6.3.0 )
+  👤 AUTORE:        Valentino Aglianò (Perito Industriale Informatico 2013 / Istruttore Idoneo ASMEL 2025 )
   ⚖️ LICENZA:       🇪🇺 EUPL v1.2 — Riuso PA conforme alle Linee Guida AgID (Art. 68-69 CAD)
   🌐 REPOSITORY:    https://github.com/zero419-web/Panzer-Core-Framework
   🏛️ TARGET:        Pubblica Amministrazione
@@ -65,7 +66,7 @@
   ">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE - DEMO | Audit & Verifica</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -238,6 +239,10 @@
       cursor: pointer;
       min-height: 38px;
     }
+    .btn { transition: background-color .15s ease, border-color .15s ease, transform .08s ease, opacity .15s ease; }
+    .btn:hover:not(:disabled), .btn-table-toggle:hover { border-color: var(--accent); }
+    .btn:active:not(:disabled), .btn-table-toggle:active { transform: scale(0.97); }
+    .btn:focus-visible, .btn-table-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary {
       background: #0284c7;
@@ -262,6 +267,21 @@
       color: var(--text);
       font-weight: 600;
     }
+    /* Barra di avanzamento: usa solo transform/opacity, quindi continua a muoversi anche durante i calcoli pesanti */
+    .scan-progress { position: relative; height: 5px; margin-top: 8px; border-radius: 4px; background: #0b111c; border: 1px solid var(--border); overflow: hidden; opacity: 0; transition: opacity .25s ease; }
+    .is-scanning .scan-progress { opacity: 1; }
+    .scan-progress .bar { position: absolute; inset: 0; background: #0ea5e9; transform: scaleX(0); transform-origin: left center; transition: transform .35s ease-out; will-change: transform; }
+    .scan-progress .glow { position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); transform: translateX(-100%); will-change: transform; }
+    .is-scanning .scan-progress .glow { animation: scanSweep 1.2s linear infinite; }
+    @keyframes scanSweep { to { transform: translateX(300%); } }
+    .is-scanning .telemetry::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .5em; vertical-align: -0.1em; border-radius: 50%; border: 2px solid var(--muted); border-top-color: #0ea5e9; animation: scanSpin .8s linear infinite; }
+    @keyframes scanSpin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .is-scanning .scan-progress .glow, .is-scanning .telemetry::before { animation: none; }
+      .btn, .scan-progress .bar { transition: none; }
+    }
+    .timer-item strong { display: inline-block; min-width: 4.5ch; font-variant-numeric: tabular-nums; }
+    .telemetry { min-height: 4.6em; }
     .telemetry {
       margin-top: 8px;
       padding: 9px 11px;
@@ -600,72 +620,86 @@
         <h1 id="pageHeading" class="hdr-title"></h1>
       </div>
       <input id="fileInput" class="sr-file" type="file" accept="image/*" />
-      <div id="mediaDropBox" class="media-box" tabindex="0" role="button" aria-label="Carica, trascina o incolla immagine">
+      <div id="mediaDropBox" class="media-box" title="Trascina, incolla (Ctrl+V) o seleziona un'immagine da analizzare" tabindex="0" role="button" aria-label="Carica, trascina o incolla immagine">
         <div class="drop-main">
-          <span class="drop-title">📥 Trascina un'immagine qui oppure incolla (Ctrl+V / Cmd+V)</span>
-          <label id="browseLabel" for="fileInput" class="btn btn-browse">🖼️ Seleziona immagine</label>
+          <span class="drop-title">📥 Trascina qui l'immagine da analizzare oppure incollala (Ctrl+V / Cmd+V)</span>
+          <label id="browseLabel" for="fileInput" class="btn btn-browse" title="Apre il selettore file per scegliere l'immagine da analizzare">🗂️ Seleziona immagine</label>
         </div>
-        <div id="fileLabel" class="media-file-name">📁 Nessun file selezionato</div>
+        <div id="fileLabel" class="media-file-name">📄 Nessun file acquisito</div>
       </div>
       <div class="controls">
         <div class="field">
-          <label for="scanProfile">🎛️ Profilo Scansione</label>
-          <select id="scanProfile">
-            <option value="gradual_all" selected>🐢 Graduale Completo ( ⚡ rapido → 🤖 Robot → 🧩 8 parti → 📱 schermata →  🧠 adattivo → 📸 foto/riflessi)</option>
-            <option value="robot_profile">🤖 Robot (5 sezioni + mix mirato CRC32)</option>
-            <option value="fast">⚡ Rapido (controllo veloce su centro, 8 parti e intera)</option>
-            <option value="parts8_zoom">🧩 8 Parti + Zoom (griglia 4×2 ordinata per dettaglio + scale/sweep)</option>
-            <option value="screenshot">📱 Schermata / Visore (esclude barre UI + 8 parti documento)</option>
-            <option value="adaptive_total">🧠 Adattivo Totale (regioni, 8 parti, auto-crop, scale/sweep e multi-passata)</option>
-            <option value="phone_camera">📸 Foto / Riflessi (contrasto anti-riflesso, 8 parti, zoom e inclinazioni)</option>
+          <label for="scanProfile" title="Strategia di ricerca del watermark forense">🎛️ Profilo di analisi</label>
+          <select id="scanProfile" title="Scegli la strategia di ricerca del watermark: più è completa, più richiede tempo">
+            <option value="gradual_all" selected title="Esegue in sequenza tutte le strategie, dalla più rapida alla più approfondita, fermandosi al primo riscontro">🧭 Progressiva Completa (reticolo → rapida → robusta → segmentata → schermo → adattiva → fotografica)</option>
+            <option value="robot_profile" title="Analizza 5 sezioni dell'immagine con correlazione mirata e verifica CRC32">🛰️ Robusta (5 sezioni + correlazione mirata CRC32)</option>
+            <option value="fast" title="Controllo veloce su centro, 8 segmenti e immagine intera">⚡ Rapida (centro, 8 segmenti, immagine intera)</option>
+            <option value="parts8_zoom" title="Griglia 4×2 ordinata per dettaglio con ricerca dell'ingrandimento">🧩 Segmentata + Scala (griglia 4×2, ricerca ingrandimento)</option>
+            <option value="screenshot" title="Per screenshot del visore: esclude le barre dell'interfaccia e analizza il documento a segmenti">📱 Acquisizione Schermo / Visore (esclude barre UI, 8 segmenti)</option>
+            <option value="adaptive_total" title="Regioni multiple, ritaglio automatico, ricerca scala e più passate">🧠 Adattiva Totale (regioni, ritaglio automatico, scala, multi-ciclo)</option>
+            <option value="phone_camera" title="Per foto da fotocamera: attenua i riflessi, gestisce zoom e inclinazione">📸 Acquisizione Fotografica (anti-riflesso, zoom, inclinazione)</option>
           </select>
         </div>
       </div>
       <div class="actions">
-        <button id="runBtn" class="btn btn-primary" type="button" disabled>🔬 Avvia scansione</button>
-        <button id="copyBtn" class="btn" type="button">📋 Copia esito</button>
-        <button id="pa-audit-open-btn" class="btn" type="button">🛡️ Verifica Break-Glass</button>
-        <button id="clearBtn" class="btn" type="button">🧨 Bonifica e stop</button>
+        <button id="runBtn" class="btn btn-primary" type="button" disabled title="Avvia la ricerca del watermark forense nell'immagine caricata">🔬 Avvia analisi</button>
+        <button id="copyBtn" class="btn" type="button" title="Copia negli appunti l'esito forense estratto (campi separati da tabulazione)">📋 Copia esito</button>
+        <button id="pa-audit-open-btn" class="btn" type="button" title="Apre la verifica Break-Glass: confronta il DEV-ID estratto con quello calcolato da PIN e postazione">🔐 Verifica Break-Glass</button>
+        <button id="clearBtn" class="btn" type="button" title="Interrompe l'analisi e azzera immagine, buffer e risultati dalla memoria">🧯 Interrompi e bonifica</button>
       </div>
       <div id="timerBar" class="timer-bar" aria-live="polite">
-        <span class="timer-item">🕒 Avvio: <strong id="timerStart">—</strong></span>
-        <span class="timer-item">⏱️ Trascorso: <strong id="timerElapsed">00:00</strong></span>
-        <span class="timer-item">⏳ Stima residua: <strong id="timerEta">—</strong></span>
+        <span class="timer-item" title="Ora di avvio dell'analisi">🕒 Avvio: <strong id="timerStart">—</strong></span>
+        <span class="timer-item" title="Tempo trascorso dall'avvio">⏱️ Trascorso: <strong id="timerElapsed">00:00</strong></span>
+        <span class="timer-item" title="Tempo residuo stimato in base all'avanzamento">⏳ Residuo stimato: <strong id="timerEta">—</strong></span>
       </div>
-      <div id="statusBox" class="telemetry">🟢 Stato: pronto. Seleziona o incolla un'immagine, poi premi "🔬 Avvia scansione".</div>
+      <div class="scan-progress" id="scanProgress" aria-hidden="true" title="Avanzamento dell'analisi"><div class="bar" id="scanProgressBar"></div><div class="glow"></div></div>
+      <div id="statusBox" class="telemetry">🟢 Sistema pronto · Carica o incolla un'immagine, poi premi "🔬 Avvia analisi".</div>
     </section>
     <section class="panel">
       <div class="table-hdr">
-        <strong>🧾 Esito Forense Estratto</strong>
+        <strong>🧬 Esito Forense Estratto</strong>
         <button id="tableExpandBtn" class="btn-table-toggle" type="button" title="Espandi verso il basso" aria-label="Espandi verso il basso" aria-expanded="false">🔻</button>
       </div>
       <div id="tableWrap" class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>🏛️ PA ENTE CODE</th>
-              <th>⌚ DATA TIME</th>
-              <th>💻 DISPOSITIVO</th>
-              <th>🫆👤 DEV-ID</th>
-              <th>🆔📄 SID (TMP NONCE 👁️🔒)</th>
+              <th title="Codice dell'ente della Pubblica Amministrazione">🏛️ ENTE (PA)</th>
+              <th title="Data e ora di acquisizione impresse dal visore">🕒 DATA E ORA</th>
+              <th title="Sistema operativo e profilo hardware della postazione">🖥️ POSTAZIONE</th>
+              <th title="Identificativo del dispositivo (4 byte, 8 caratteri esadecimali)">🪪 DEV-ID</th>
+              <th title="Identificativo temporaneo della sessione del visore">🔖 SID (sessione)</th>
             </tr>
           </thead>
           <tbody id="forensicTbody">
             <tr data-placeholder-row="true">
               <td id="cellEnte" class="val-cell">🏛️ PA ...</td>
-              <td id="cellDt" class="val-cell">⌚ dd/mm/hhhh 00:00:00</td>
-              <td id="cellDevInfo" class="val-cell">💻 ?</td>
-              <td id="cellDev" class="val-cell">🫆👤 xxxxxxxx</td>
-              <td id="cellSid" class="val-cell">🆔📄 xxxxxx</td>
+              <td id="cellDt" class="val-cell">🕒 gg/mm/aaaa 00:00:00</td>
+              <td id="cellDevInfo" class="val-cell">🖥️ ?</td>
+              <td id="cellDev" class="val-cell">🪪 xxxxxxxx</td>
+              <td id="cellSid" class="val-cell">🔖 xxxxxx</td>
             </tr>
           </tbody>
         </table>
       </div>
+      <div id="auditLogPanel" class="audit-log-box" aria-live="polite" style="margin-top:10px;padding:9px 11px;border-radius:7px;background:#0b111c;border:1px solid var(--border);font-family:var(--mono);font-size:0.76rem;color:var(--muted);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <strong style="color:var(--text);">🗂️ Registro di Audit Forense · Riscontri di Sessione</strong>
+          <div style="display:flex;gap:6px;">
+            <button id="copyLogBtn" class="btn-table-toggle" type="button" title="Copia negli appunti il registro di audit (solo le righe visibili)" aria-label="Copia registro di audit">📋 Copia</button>
+            <button id="toggleValidOnlyBtn" class="btn-table-toggle" type="button" title="Alterna tra tutti i riscontri e i soli watermark verificati" aria-pressed="false">🗂️ Tutti</button>
+            <button id="clearLogBtn" class="btn-table-toggle" type="button" title="Svuota il registro di audit">🧹 Svuota</button>
+          </div>
+        </div>
+        <div id="auditLogEntries" style="max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;">
+          <div>🟢 Sessione avviata · In attesa di un'immagine da analizzare o di una verifica Break-Glass.</div>
+        </div>
+      </div>
       <div class="views">
         <div id="origViewBox" class="view-box is-collapsed">
           <div class="view-hdr">
-            <div class="view-cap">🖼️ Origine</div>
-            <button id="origToggleBtn" class="btn-table-toggle" type="button" title="Espandi Origine" aria-label="Espandi Origine" aria-expanded="false">🔻</button>
+            <div class="view-cap">🖼️ Immagine di origine</div>
+            <button id="origToggleBtn" class="btn-table-toggle" type="button" title="Espandi l'anteprima dell'immagine di origine" aria-label="Espandi Origine" aria-expanded="false">🔻</button>
           </div>
           <div class="view-body">
             <img id="origPreview" alt="Origine" />
@@ -674,7 +708,7 @@
         <div id="resViewBox" class="view-box is-collapsed">
           <div class="view-hdr">
             <div id="resCap" class="view-cap">🔬 Residuo High-Pass · in attesa</div>
-            <button id="resToggleBtn" class="btn-table-toggle" type="button" title="Espandi Residuo High-Pass" aria-label="Espandi Residuo High-Pass" aria-expanded="false">🔻</button>
+            <button id="resToggleBtn" class="btn-table-toggle" type="button" title="Espandi l'anteprima del residuo High-Pass" aria-label="Espandi Residuo High-Pass" aria-expanded="false">🔻</button>
           </div>
           <div class="view-body">
             <canvas id="resCanvas"></canvas>
@@ -794,119 +828,102 @@
     };
     
       /**
-       * 🔧🛡️ Tenta di rilevare e correggere fino a 3 byte errati su un blocco da 28 byte (`byte 0..27`)
-       * tramite sindromi RS, algoritmo di Berlekamp-Massey, ricerca radici e formula di Forney.
-       * @param {Uint8Array} block28 - Buffer di 28 byte (22 byte dati + 6 byte parità ECC).
-       * @returns {boolean} `true` se il blocco è valido o corretto entro la capacità ECC, `false` se non recuperabile.
+       * 🧱 Matrice di controllo (28 colonne × 6 byte) ricavata da `computeEccParity6`, cioè dalla
+       * parità che il visore scrive realmente nel carico (non è un Reed-Solomon standard).
        */
-      const recoverBlock28WithEcc = (block28) => {
+      const ECC_COLUMNS = Array.from({ length: 28 }, (_, i) => {
+        const unit = new Uint8Array(ECC_MSG_LEN);
+        if (i < ECC_MSG_LEN) { unit[i] = 1; return computeEccParity6(unit); }
+        const col = new Uint8Array(ECC_PARITY_BYTES);
+        col[i - ECC_MSG_LEN] = 1;
+        return col;
+      });
+
+      /**
+       * 🧮 Risolve la sindrome sulle sole posizioni indicate (eliminazione di Gauss in GF(2^8)).
+       * Con al massimo 4 posizioni restano almeno 2 equazioni di controllo.
+       * @param {Uint8Array} syn Sindrome a 6 byte.
+       * @param {number[]} pos Posizioni sospette (byte 0..27).
+       * @returns {?number[]} Valori d'errore per ciascuna posizione, oppure null se incompatibili.
+       */
+      const solveEccAt = (syn, pos) => {
+        const n = pos.length;
+        const rows = [];
+        for (let r = 0; r < ECC_PARITY_BYTES; r++) {
+          const row = pos.map((p) => ECC_COLUMNS[p][r]);
+          row.push(syn[r]);
+          rows.push(row);
+        }
+        for (let c = 0; c < n; c++) {
+          let piv = c;
+          while (piv < ECC_PARITY_BYTES && rows[piv][c] === 0) piv++;
+          if (piv === ECC_PARITY_BYTES) return null;
+          const tmp = rows[c]; rows[c] = rows[piv]; rows[piv] = tmp;
+          const lead = rows[c][c];
+          for (let k = c; k <= n; k++) rows[c][k] = gfDiv(rows[c][k], lead);
+          for (let r = 0; r < ECC_PARITY_BYTES; r++) {
+            const f = rows[r][c];
+            if (r === c || f === 0) continue;
+            for (let k = c; k <= n; k++) rows[r][k] ^= gfMul(f, rows[c][k]);
+          }
+        }
+        for (let r = n; r < ECC_PARITY_BYTES; r++) if (rows[r][n] !== 0) return null;
+        return rows.slice(0, n).map((row) => row[n]);
+      };
+
+      /**
+       * 🔧🛡️ Verifica e corregge il blocco da 28 byte (`byte 0..27`) rispetto alla parità del visore.
+       * Senza `weakBytes` corregge al massimo 1 byte; con `weakBytes` (decodifica profonda) prova anche
+       * 2 byte in posizione ignota e fino a 4 byte scelti tra gli 8 meno affidabili.
+       * @param {Uint8Array} block28 Buffer di 28 byte (22 byte dati + 6 byte parità ECC).
+       * @param {?number[]} [weakBytes=null] Indici dei byte ordinati dal meno affidabile.
+       * @param {?Function} [accept=null] Validatore finale (formato + CRC32) del blocco corretto.
+       * @returns {boolean} `true` se il blocco (eventualmente corretto) supera il validatore.
+       */
+      const recoverBlock28WithEcc = (block28, weakBytes = null, accept = null) => {
         if (!block28 || block28.length !== 28) return false;
-        const syn = new Uint8Array(6);
+        const syn = computeEccParity6(block28.subarray(0, ECC_MSG_LEN));
         let hasError = false;
+        for (let k = 0; k < ECC_PARITY_BYTES; k++) {
+          syn[k] ^= block28[ECC_MSG_LEN + k];
+          if (syn[k] !== 0) hasError = true;
+        }
+        const check = () => (accept ? accept(block28) : true);
+        const tryAt = (pos) => {
+          const err = solveEccAt(syn, pos);
+          if (!err) return false;
+          for (let i = 0; i < pos.length; i++) block28[pos[i]] ^= err[i];
+          if (check()) return true;
+          for (let i = 0; i < pos.length; i++) block28[pos[i]] ^= err[i];
+          return false;
+        };
         try {
-          for (let k = 1; k <= 6; k++) {
-            let acc = 0;
-            const alphaK = GF_EXP[k];
-            let powX = 1;
-            for (let i = 0; i < 28; i++) {
-              acc ^= gfMul(block28[i], powX);
-              powX = gfMul(powX, alphaK);
-            }
-            syn[k - 1] = acc;
-            if (acc !== 0) hasError = true;
-          }
-          if (!hasError) return true;
-
-          // Berlekamp-Massey su 6 sindromi (capacità massima t = 3 errori)
-          let sigma = [1];
-          let prev = [1];
-          let L = 0;
-          let m = 1;
-          let b = 1;
-          for (let n = 0; n < 6; n++) {
-            let d = syn[n];
-            for (let j = 1; j <= L; j++) {
-              d ^= gfMul(sigma[j], syn[n - j]);
-            }
-            if (d === 0) {
-              m++;
-            } else {
-              const corr = new Array(prev.length + m).fill(0);
-              const scale = gfDiv(d, b);
-              for (let j = 0; j < prev.length; j++) {
-                corr[j + m] = gfMul(prev[j], scale);
-              }
-              const maxLen = Math.max(sigma.length, corr.length);
-              const nextSigma = new Array(maxLen).fill(0);
-              for (let j = 0; j < maxLen; j++) {
-                nextSigma[j] = (sigma[j] || 0) ^ (corr[j] || 0);
-              }
-              if (2 * L <= n) {
-                L = n + 1 - L;
-                prev = sigma.slice();
-                b = d;
-                m = 1;
-              } else {
-                m++;
-              }
-              sigma = nextSigma;
+          if (!hasError) return check();
+          // 1 byte errato: la sindrome deve essere proporzionale a una colonna
+          for (let p = 0; p < 28; p++) {
+            const col = ECC_COLUMNS[p];
+            let r = 0;
+            while (col[r] === 0) r++;
+            const e = gfDiv(syn[r], col[r]);
+            let k = 0;
+            while (k < ECC_PARITY_BYTES && gfMul(col[k], e) === syn[k]) k++;
+            if (k === ECC_PARITY_BYTES) {
+              block28[p] ^= e;
+              if (check()) return true;
+              block28[p] ^= e;
             }
           }
-
-          if (L === 0 || L > 3 || sigma.length - 1 !== L) return false;
-
-          // Ricerca posizioni errore su indici byte 0..27 (X_l = alpha^pos)
-          const errPos = [];
-          const errLocInv = [];
-          for (let pos = 0; pos < 28; pos++) {
-            const xInv = gfPow(GF_EXP[pos], 254); // alpha^(-pos)
-            let evalSigma = 1;
-            let xPow = xInv;
-            for (let j = 1; j <= L; j++) {
-              evalSigma ^= gfMul(sigma[j], xPow);
-              xPow = gfMul(xPow, xInv);
-            }
-            if (evalSigma === 0) {
-              errPos.push(pos);
-              errLocInv.push(xInv);
-            }
-          }
-          if (errPos.length !== L) return false;
-
-          // Derivata formale di sigma(z) in GF(2^8): solo termini di grado dispari
-          const sigmaDeriv = new Array(Math.max(1, L)).fill(0);
-          for (let j = 1; j <= L; j += 2) {
-            sigmaDeriv[j - 1] = sigma[j];
-          }
-
-          // Omega(z) = S(z) * sigma(z) mod z^6
-          const omega = new Array(6).fill(0);
-          for (let i = 0; i < 6; i++) {
-            for (let j = 0; j < sigma.length && i + j < 6; j++) {
-              omega[i + j] ^= gfMul(syn[i], sigma[j]);
-            }
-          }
-
-          // Formula di Forney per calcolare il valore di errore su ciascuna posizione
-          for (let idx = 0; idx < L; idx++) {
-            const xInv = errLocInv[idx];
-            let num = 0;
-            let zPow = 1;
-            for (let j = 0; j < 6; j++) {
-              num ^= gfMul(omega[j], zPow);
-              zPow = gfMul(zPow, xInv);
-            }
-            let den = 0;
-            let z2Pow = 1;
-            for (let j = 0; j < sigmaDeriv.length; j++) {
-              den ^= gfMul(sigmaDeriv[j], z2Pow);
-              z2Pow = gfMul(gfMul(z2Pow, xInv), xInv);
-            }
-            if (den === 0) return false;
-            const mag = gfMul(gfPow(GF_EXP[errPos[idx]], 1), gfDiv(num, den));
-            block28[errPos[idx]] ^= mag;
-          }
-          return true;
+          if (!weakBytes) return false;
+          const w = weakBytes.slice(0, 8);
+          for (let a = 0; a < w.length; a++)
+            for (let b = a + 1; b < w.length; b++)
+              for (let c = b + 1; c < w.length; c++)
+                for (let d = c + 1; d < w.length; d++)
+                  if (tryAt([w[a], w[b], w[c], w[d]])) return true;
+          for (let a = 0; a < 28; a++)
+            for (let b = a + 1; b < 28; b++)
+              if (tryAt([a, b])) return true;
+          return false;
         } finally {
           syn.fill(0);
         }
@@ -940,6 +957,7 @@
       const copyBtn = document.getElementById('copyBtn');
       const clearBtn = document.getElementById('clearBtn');
       const statusBox = document.getElementById('statusBox');
+      const scanProgressBarEl = document.getElementById('scanProgressBar');
       const timerStartEl = document.getElementById('timerStart');
       const timerElapsedEl = document.getElementById('timerElapsed');
       const timerEtaEl = document.getElementById('timerEta');
@@ -971,6 +989,8 @@
       const syncScanButtonState = () => {
         if (!runBtn) return;
         runBtn.disabled = Boolean(isRunning || !loadedImage);
+        if (document.body) document.body.classList.toggle('is-scanning', Boolean(isRunning));
+        if (!isRunning && scanProgressBarEl) scanProgressBarEl.style.transform = 'scaleX(0)';
       };
 
       /**
@@ -1077,7 +1097,15 @@
        * @param {boolean} [done=false] Indica se la scansione è terminata.
        * @returns {void}
        */
+      let lastTimerPaint = 0;
       const updateTimerDisplay = (done = false) => {
+        const nowMs = performance.now();
+        if (!done && scanStartMs && nowMs - lastTimerPaint < 120) return;
+        lastTimerPaint = nowMs;
+        if (scanProgressBarEl) {
+          const ratio = done ? 1 : Math.max(0.02, Math.min(1, scanProgressRatio || 0));
+          scanProgressBarEl.style.transform = 'scaleX(' + ratio.toFixed(3) + ')';
+        }
         if (!scanStartMs) {
           timerElapsedEl.textContent = '00:00';
           timerEtaEl.textContent = '—';
@@ -1197,24 +1225,28 @@
        * @returns {string} Riga formattata pronta per la copia.
        */
       const formatTabRow = (ente, dt, summary, devId, sid) =>
-        `🏛️ ${ente}\t⌚ ${dt}\t💻 ${summary}\t🫆👤 DEV-ID:${devId}\t🆔📄 SID:${sid}`;
+        `🏛️ ${ente}\t🕒 ${dt}\t🖥️ ${summary}\t🪪 DEV-ID:${devId}\t🔖 SID:${sid}`;
         
       /**
        * 📦🔧 Decodifica e valida un payload forense binario da 32 byte applicando la correzione ECC
-       * fino a 3 byte sui byte 0..27 e verificando versione e CRC32 finale.
+       * sui byte 0..27 e verificando versione, struttura del codice ente e CRC32 finale (esatto).
        * @param {Uint8Array} p - Buffer del payload da 32 byte.
+       * @param {?number[]} [weakBytes=null] - Byte meno affidabili, abilita la decodifica profonda.
        * @returns {?{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine: string}} Oggetto con i campi estratti o null se non valido.
        */
-      const parsePayload32 = (p) => {
+      const parsePayload32 = (p, weakBytes = null) => {
         if (!p || p.length !== PAYLOAD_BYTES) return null;
         const crcOffset = PAYLOAD_BYTES - CRC_BYTES;
         const block28 = new Uint8Array(p.subarray(0, crcOffset));
         try {
-          if (!recoverBlock28WithEcc(block28)) return null;
-          if ((block28[0] & 0x07) !== FORMAT_VERSION) return null;
-          const crc = crc32Bytes(block28) >>> 0;
           const stored = readUint32BE(p, crcOffset);
-          if (crc !== stored) return null;
+          const isValidBlock = (b) => {
+            if ((b[0] & 0x07) !== FORMAT_VERSION || (b[0] >>> 4) >= OS_LABELS.length) return false;
+            if (b[PA_LEN_OFFSET] > PA_MAX_BYTES) return false;
+            for (let i = PA_OFFSET + b[PA_LEN_OFFSET]; i < ECC_MSG_LEN; i++) if (b[i] !== 0) return false;
+            return (crc32Bytes(b) >>> 0) === stored;
+          };
+          if (!recoverBlock28WithEcc(block28, weakBytes, isValidBlock)) return null;
           const osIdx = block28[0] >>> 4;
           if (osIdx >= OS_LABELS.length) return null;
           const paLen = Math.min(PA_MAX_BYTES, block28[PA_LEN_OFFSET]);
@@ -1254,8 +1286,50 @@
        * @param {string} html Stringa HTML da visualizzare nel box di stato.
        * @returns {void}
        */
+      let pendingStatusHtml = null;
+      let statusFlushScheduled = false;
+      const flushStatus = () => {
+        statusFlushScheduled = false;
+        if (pendingStatusHtml === null) return;
+        const html = pendingStatusHtml;
+        pendingStatusHtml = null;
+        if (statusBox.innerHTML !== html) statusBox.innerHTML = html;
+      };
+      /** Raggruppa gli aggiornamenti di stato in un solo ridisegno per fotogramma (con rete di sicurezza a tempo). */
       const setStatus = (html) => {
-        statusBox.innerHTML = html;
+        pendingStatusHtml = html;
+        if (statusFlushScheduled) return;
+        statusFlushScheduled = true;
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushStatus);
+        setTimeout(flushStatus, 100);
+      };
+      /** Nomi leggibili delle aree analizzate. */
+      const describeRegion = (name) => {
+        const n = String(name || '');
+        let m = n.match(/^parte-(\d)\(4x2\)$/);
+        if (m) return 'Segmento ' + m[1] + '/8';
+        m = n.match(/^griglia·pagina-(\d)$/);
+        if (m) return 'Reticolo · pagina ' + m[1];
+        const map = {
+          'intera': 'Immagine intera', 'centro': 'Centro', 'centro-ampio': 'Centro esteso', 'alto-sx': 'Alto sinistra', 'alto-dx': 'Alto destra',
+          'basso-sx': 'Basso sinistra', 'basso-dx': 'Basso destra', 'meta-superiore': 'Metà superiore', 'meta-inferiore': 'Metà inferiore',
+          'quad-q1': 'Quadrante 1', 'quad-q2': 'Quadrante 2', 'quad-q3': 'Quadrante 3', 'quad-q4': 'Quadrante 4',
+          'documento-schermo': 'Documento a schermo', 'doc-centro': 'Documento (centro)', 'no-barre-h': 'Senza barre orizzontali', 'no-barre-v': 'Senza barre verticali',
+          'auto-bordi': 'Ritaglio automatico', 'schermo-interno-foto': 'Schermo interno (foto)', 'robot-centro': 'Sezione robusta · centro',
+          'robot-q1-alto-sx': 'Sezione robusta · alto sinistra', 'robot-q2-alto-dx': 'Sezione robusta · alto destra',
+          'robot-q3-basso-sx': 'Sezione robusta · basso sinistra', 'robot-q4-basso-dx': 'Sezione robusta · basso destra',
+          'fascia-oriz-centro': 'Fascia orizzontale centrale', 'fascia-vert-centro': 'Fascia verticale centrale', 'incrocio-core': 'Incrocio centrale'
+        };
+        return map[n] || n.replace(/^R\d+:/, '').replace(/-/g, ' ');
+      };
+      /** Nomi leggibili delle fasi di analisi. */
+      const STAGE_LABELS = {
+        'aggancio-griglia': '🧲 Aggancio reticolo', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
+        screenshot: '📱 Acquisizione schermo', adaptive_total: '🧠 Adattiva totale', phone_camera: '📸 Acquisizione fotografica'
+      };
+      const PROFILE_LABELS = {
+        gradual_all: 'Progressiva Completa', robot_profile: 'Robusta', fast: 'Rapida', parts8_zoom: 'Segmentata + Scala',
+        screenshot: 'Acquisizione Schermo/Visore', adaptive_total: 'Adattiva Totale', phone_camera: 'Acquisizione Fotografica'
       };
 
       /**
@@ -1294,8 +1368,8 @@
         tr.dataset.latestRow = isLatest ? 'true' : 'false';
         const tdTexts = [
           `🏛️ ${values.ente}`,
-          `⌚ ${values.dt}`,
-          `💻 ${values.summary}`,
+          `🕒 ${values.dt}`,
+          `🖥️ ${values.summary}`,
           values.devText,
           values.sidText
         ];
@@ -1313,6 +1387,13 @@
         return tr;
       };
 
+      /** Mostra il rigo segnaposto solo se la tabella è vuota, senza cancellare i riscontri già raccolti. */
+      const ensurePlaceholderRow = () => {
+        if (!forensicTbody) return;
+        if (forensicTbody.querySelector('tr:not([data-placeholder-row="true"])')) return;
+        if (!forensicTbody.querySelector('tr')) setEmptyTable();
+      };
+
       const setEmptyTable = () => {
         if (!forensicTbody) return;
         forensicTbody.replaceChildren();
@@ -1320,8 +1401,8 @@
           ente: DEFAULT_PA_ID,
           dt: '—',
           summary: '—',
-          devText: '🫆👤 ????????',
-          sidText: '🆔📄 ??????'
+          devText: '🪪 ????????',
+          sidText: '🔖 ??????'
         }, true);
         if (tr) tr.dataset.placeholderRow = 'true';
         lastFormattedLine = '';
@@ -1341,8 +1422,8 @@
           ente: item.ente,
           dt: item.dt,
           summary: item.summary,
-          devText: `🫆👤 DEV-ID:${item.devId}`,
-          sidText: `🆔📄 SID:${item.sid}`
+          devText: `🪪 DEV-ID:${item.devId}`,
+          sidText: `🔖 SID:${item.sid}`
         }, true);
         lastFormattedLine = item.rawLine || formatTabRow(item.ente, item.dt, item.summary, item.devId, item.sid);
       };
@@ -1356,11 +1437,11 @@
         if (tds.length < 5) return lastFormattedLine;
         const cleanCell = (s, prefix) => (s || '').replace(prefix, '').trim();
         const ente = cleanCell(tds[0].textContent, '🏛️');
-        const dt = cleanCell(tds[1].textContent, '⌚');
-        const summary = cleanCell(tds[2].textContent, '💻');
-        const devRaw = cleanCell(tds[3].textContent, '🫆👤');
+        const dt = cleanCell(tds[1].textContent, '🕒');
+        const summary = cleanCell(tds[2].textContent, '🖥️');
+        const devRaw = cleanCell(tds[3].textContent, '🪪');
         const devId = devRaw.replace(/^DEV-ID:\s*/i, '').trim();
-        const sidRaw = cleanCell(tds[4].textContent, '🆔📄');
+        const sidRaw = cleanCell(tds[4].textContent, '🔖');
         const sid = sidRaw.replace(/^SID:\s*/i, '').trim();
         return formatTabRow(ente, dt, summary, devId, sid);
       };
@@ -1711,6 +1792,48 @@
         return out;
       };
 
+      const FAST_PHASES = 1024;
+      const DEEP_PHASES = 12;
+      /**
+       * 🖋️🔇 Ripiegamento pesato per documenti: ogni pixel conta in proporzione inversa all'energia
+       * locale, così testo, linee e bordi non sommergono il segnale debole del watermark.
+       * @param {Float32Array} g Buffer in scala di grigi già portato alla scala di analisi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {Float32Array} Matrice ripiegata 64×64.
+       */
+      const foldEdgeWeighted = (g, w, h) => {
+        const mean = boxBlur2D(g, w, h, 2);
+        const energy = new Float32Array(w * h);
+        for (let i = 0; i < energy.length; i++) {
+          const d = g[i] - mean[i];
+          energy[i] = Math.min(400, d * d);
+        }
+        const local = boxBlur2D(energy, w, h, 2);
+        const size = PANZER_BLOCK_SIZE * PANZER_BLOCK_SIZE;
+        const sum = new Float64Array(size);
+        const weights = new Float64Array(size);
+        for (let y = 2; y < h - 2; y++) {
+          const row = y * w;
+          for (let x = 2; x < w - 2; x++) {
+            const i = row + x;
+            const v = Math.max(-HP_CLIP, Math.min(HP_CLIP, g[i] - mean[i]));
+            const weight = 1 / (1 + local[i] * local[i]);
+            const c = (y & 63) * PANZER_BLOCK_SIZE + (x & 63);
+            sum[c] += weight * v;
+            weights[c] += weight;
+          }
+        }
+        const out = new Float32Array(size);
+        for (let i = 0; i < size; i++) if (weights[i] > 0) out[i] = sum[i] / weights[i];
+        mean.fill(0);
+        energy.fill(0);
+        local.fill(0);
+        sum.fill(0);
+        weights.fill(0);
+        return out;
+      };
+
       const BELL_DEN = (() => { let a = 0; for (const v of BELL_1D) a += v * v; return a * a; })();
 
       /**
@@ -1753,39 +1876,57 @@
         const votes = new Float64Array(PAYLOAD_BITS);
         const cells = new Float64Array(PANZER_TOTAL_SUB);
         const payload = new Uint8Array(PAYLOAD_BYTES);
-        for (let oy = 0; oy < N; oy++) {
-          for (let ox = 0; ox < N; ox++) {
-            let meanCell = 0;
-            for (let sr = 0; sr < PANZER_N_SUB; sr++) {
-              const row = ((oy + sr * PANZER_SUB_SIZE) & 63) * N;
-              for (let sc = 0; sc < PANZER_N_SUB; sc++) {
-                const v = H[row + ((ox + sc * PANZER_SUB_SIZE) & 63)];
-                cells[sr * PANZER_N_SUB + sc] = v;
-                meanCell += v;
-              }
-            }
-            meanCell /= PANZER_TOTAL_SUB;
-            votes.fill(0);
-            for (let c = 0; c < PANZER_TOTAL_SUB; c++) {
-              votes[INDICES_256[c] % PAYLOAD_BITS] += cells[c] - meanCell;
-            }
-            payload.fill(0);
-            let margin = 0;
-            for (let k = 0; k < PAYLOAD_BITS; k++) {
-              if (votes[k] >= 0) payload[k >> 3] |= (0x80 >> (k & 7));
-              margin += Math.abs(votes[k]);
-            }
-            const parsed = parsePayload32(payload);
-            if (parsed) {
-              const conf = margin / PAYLOAD_BITS;
-              if (!best || conf > best.confidence) best = { ...parsed, confidence: conf, phase: [ox, oy] };
+        const margins = new Float64Array(N * N);
+        // 🗳️ Calcola i voti dei 256 bit per la fase indicata e ne restituisce il margine complessivo
+        const castVotes = (phase) => {
+          const ox = phase % N, oy = (phase / N) | 0;
+          let meanCell = 0;
+          for (let sr = 0; sr < PANZER_N_SUB; sr++) {
+            const row = ((oy + sr * PANZER_SUB_SIZE) & 63) * N;
+            for (let sc = 0; sc < PANZER_N_SUB; sc++) {
+              const v = H[row + ((ox + sc * PANZER_SUB_SIZE) & 63)];
+              cells[sr * PANZER_N_SUB + sc] = v;
+              meanCell += v;
             }
           }
-        }
+          meanCell /= PANZER_TOTAL_SUB;
+          let margin = 0;
+          for (let c = 0; c < PANZER_TOTAL_SUB; c++) {
+            const v = cells[c] - meanCell;
+            votes[INDICES_256[c]] = v;
+            margin += Math.abs(v);
+          }
+          return margin;
+        };
+        const decodePhase = (phase, deep) => {
+          const margin = castVotes(phase);
+          payload.fill(0);
+          for (let k = 0; k < PAYLOAD_BITS; k++) {
+            if (votes[k] >= 0) payload[k >> 3] |= (0x80 >> (k & 7));
+          }
+          let weak = null;
+          if (deep) {
+            weak = Array.from({ length: PAYLOAD_BYTES - CRC_BYTES }, (_, i) => {
+              let min = Infinity;
+              for (let k = i * 8; k < i * 8 + 8; k++) min = Math.min(min, Math.abs(votes[k]));
+              return { i, min };
+            }).sort((a, b) => a.min - b.min).map((r) => r.i);
+          }
+          const parsed = parsePayload32(payload, weak);
+          if (!parsed) return;
+          const conf = margin / PAYLOAD_BITS;
+          if (!best || conf > best.confidence) best = { ...parsed, confidence: conf, phase: [phase % N, (phase / N) | 0] };
+        };
+        for (let p = 0; p < N * N; p++) margins[p] = castVotes(p);
+        const ranked = Array.from(margins.keys()).sort((a, b) => margins[b] - margins[a]);
+        // ⚡ Passata veloce sulle fasi meglio agganciate, poi 🔬 decodifica profonda sulle primissime
+        for (let n = 0; n < FAST_PHASES; n++) decodePhase(ranked[n], false);
+        for (let n = 0; !best && n < DEEP_PHASES; n++) decodePhase(ranked[n], true);
         H.fill(0);
         votes.fill(0);
         cells.fill(0);
         payload.fill(0);
+        margins.fill(0);
         return best;
       };
 
@@ -1798,9 +1939,22 @@
        * @async
        * @returns {Promise<void>}
        */
+      const tickChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+      let lastPaintYield = 0;
       const tick = () => new Promise((r) => {
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => setTimeout(r, 0));
+        const now = typeof performance !== 'undefined' ? performance.now() : 0;
+        // Ridisegno reale al massimo ogni ~40 ms; negli altri casi cessione immediata, senza attendere il fotogramma
+        if (typeof requestAnimationFrame === 'function' && now - lastPaintYield >= 40) {
+          lastPaintYield = now;
+          let done = false;
+          const fin = () => { if (!done) { done = true; r(); } };
+          requestAnimationFrame(() => setTimeout(fin, 0));
+          setTimeout(fin, 80);
+          return;
+        }
+        if (tickChannel) {
+          tickChannel.port1.onmessage = () => r();
+          tickChannel.port2.postMessage(0);
         } else {
           setTimeout(r, 0);
         }
@@ -1836,6 +1990,13 @@
           return null;
         }
         const g = (sw === sw0 && sh === sh0) ? src : resizeBilinear(src, sw0, sh0, sw, sh);
+        // La sweep misura solo l'energia: basta il ripiegamento anti-testo, il più selettivo
+        if (cap === SWEEP_CAP) {
+          const only = [foldEdgeWeighted(g, sw, sh)];
+          if (g !== src) g.fill(0);
+          if (cropped) src.fill(0);
+          return only;
+        }
         const blur = boxBlur2D(g, sw, sh, radius);
         const hp = new Float32Array(sw * sh);
         for (let i = 0; i < hp.length; i++) hp[i] = g[i] - blur[i];
@@ -1853,6 +2014,7 @@
           }
         }
         const out = foldResidual(hp, sw, sh, radius);
+        out.push(foldEdgeWeighted(g, sw, sh));
         hp.fill(0);
         blur.fill(0);
         if (g !== src) g.fill(0);
@@ -1861,13 +2023,13 @@
       };
 
       /**
-       * ⚡📈 Calcola l'energia media quadratica del secondo blocco ripiegato per stimare il segnale.
+       * ⚡📈 Calcola l'energia media quadratica del ripiegamento anti-testo (ultimo) per stimare il segnale.
        * @param {Float32Array[]} folds Array delle matrici ripiegate.
        * @returns {number} Energia media del blocco di riferimento.
        */
       const foldEnergy = (folds) => {
         let e = 0;
-        const F = folds[1];
+        const F = folds[folds.length - 1];
         for (let i = 0; i < F.length; i++) e += F[i] * F[i];
         return e / F.length;
       };
@@ -1996,10 +2158,8 @@
        */
       const verifyFolds = (folds) => {
         let best = null;
-        for (const F of folds) {
-          const hit = searchFolded(F);
-          if (hit && (!best || hit.confidence > best.confidence)) best = hit;
-        }
+        // Dal fondo: il ripiegamento anti-testo è il più sensibile; al primo CRC32 valido si esce
+        for (let i = folds.length - 1; i >= 0 && !best; i--) best = searchFolded(folds[i]);
         return best;
       };
 
@@ -2204,7 +2364,7 @@
         if (stageName === 'fast') {
           return {
             regions: [REGIONS[5], ...ordered8.slice(0, 4), REGIONS[0]],
-            directScales: [1.0, 0.85, 1.15, 0.75, 1.25],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25], 4),
             sweep: null,
             passes: [{ rad: 8, clip: 6.5, flat: 0.18 }]
           };
@@ -2214,7 +2374,7 @@
         if (stageName === 'parts8_zoom') {
           return {
             regions: [...ordered8, ADAPTIVE_EXTRA_REGIONS[3], REGIONS[0]],
-            directScales: [1.0, 0.85, 1.15, 0.75, 1.25, 0.65, 1.5, 0.5, 2.0],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.65, 1.5, 0.5, 2.0]),
             sweep: { lo: 0.16, hi: 2.6, coarse: 0.0024 },
             passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 4.0, flat: 0.12 }]
           };
@@ -2234,7 +2394,7 @@
             : [ADAPTIVE_EXTRA_REGIONS[10], ADAPTIVE_EXTRA_REGIONS[11], ADAPTIVE_EXTRA_REGIONS[0], ...EIGHT_PARTS];
           return {
             regions: docParts,
-            directScales: [1.0, 0.85, 1.15, 0.75, 1.25, 0.65, 1.5, 0.5, 2.0],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.65, 1.5, 0.5, 2.0]),
             sweep: { lo: 0.18, hi: 2.4, coarse: 0.0024 },
             passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 4.0, flat: 0.12 }]
           };
@@ -2254,7 +2414,7 @@
             : [ADAPTIVE_EXTRA_REGIONS[12], ADAPTIVE_EXTRA_REGIONS[0], REGIONS[5], ADAPTIVE_EXTRA_REGIONS[3], ...EIGHT_PARTS];
           return {
             regions: camParts,
-            directScales: [0.75, 0.65, 0.85, 0.55, 0.45, 1.0, 1.25, 0.35, 1.5, 2.0],
+            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 0.45, 1.0, 1.25, 0.35, 1.5, 2.0]),
             sweep: { lo: 0.16, hi: 2.6, coarse: 0.0022 },
             passes: [
               { rad: 8, clip: 6.5, flat: 0.16 },
@@ -2278,7 +2438,7 @@
             ADAPTIVE_EXTRA_REGIONS[5],
             REGIONS[0]
           ],
-          directScales: [1.0, 0.85, 1.15, 0.75, 1.25, 0.5, 1.5, 2.0, 0.35, 2.5],
+          directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.5, 1.5, 2.0, 0.35, 2.5]),
           sweep: { lo: 0.08, hi: 3.2, coarse: 0.0020 },
           passes: [
             { rad: 8, clip: 6.5, flat: 0.18 },
@@ -2287,6 +2447,21 @@
             { rad: 4, clip: 2.2, flat: 0.08 }
           ]
         };
+      };
+
+      // 🔎 Inverse esatte degli zoom comuni (110%, 125%, 150%, 175%, 90%, 80%, 67%, 200%, 300%)
+      const ZOOM_SCALES = [1 / 1.25, 1 / 1.5, 1 / 1.1, 1 / 0.9, 1 / 0.8, 1 / 1.75, 1.5, 0.5, 1 / 3];
+
+      /**
+       * ➕🔎 Accoda alle scale di un profilo quelle di zoom esatte non ancora presenti.
+       * @param {number[]} scales Scale proprie del profilo (mantengono la priorità).
+       * @param {number} [limit=ZOOM_SCALES.length] Quanti zoom (i più frequenti per primi) considerare.
+       * @returns {number[]} Elenco esteso senza duplicati.
+       */
+      const withZoomScales = (scales, limit = ZOOM_SCALES.length) => {
+        const out = scales.slice();
+        for (const z of ZOOM_SCALES.slice(0, limit)) if (out.every((s) => Math.abs(s - z) > 0.004)) out.push(z);
+        return out;
       };
 
       const MIN_REGION_WIDTH = 96;
@@ -2365,7 +2540,7 @@
           zeroFolds(folds);
           if (i % 8 === 0) {
             if (onStep) onStep(0.35 + 0.45 * (i / Math.max(1, grid.length)));
-            say(label + ' · ricerca scala ' + Math.round((i / grid.length) * 100) + '%');
+            say(label + ' · 🔭 stima ingrandimento ' + Math.round((i / grid.length) * 100) + '%');
             await tick();
             if (isScanCancelled(token)) {
               energies.fill(0);
@@ -2396,7 +2571,7 @@
           if (isScanCancelled(token)) return null;
           if (onStep) onStep(0.8 + 0.2 * (n / Math.max(1, picked.length)));
           const c = grid[picked[n]];
-          say(label + ' · candidato ' + (n + 1) + '/' + picked.length + ' (zoom stimato ' + (1 / c).toFixed(3) + '×)');
+          say(label + ' · 🎯 ipotesi ' + (n + 1) + '/' + picked.length + ' (ingrandimento stimato ' + (1 / c).toFixed(3) + '×)');
           await tick();
           if (isScanCancelled(token)) return null;
           const fine = [];
@@ -2491,7 +2666,7 @@
               scanProgressRatio = rStart + (rEnd - rStart) * baseFrac;
               updateTimerDisplay(false);
 
-              const label = 'passata ' + (pi + 1) + '/' + cfg.passes.length + ' · ' + reg.name;
+              const label = 'Ciclo ' + (pi + 1) + '/' + cfg.passes.length + ' · ' + describeRegion(reg.name);
               if (previewState) {
                 previewState.region = reg.name;
                 previewState.stepLabel = label;
@@ -2511,7 +2686,7 @@
                 cfg,
                 ps.rad,
                 activePState,
-                (m) => say('🔭 ' + m),
+                (m) => say('🔎 ' + m),
                 label,
                 reg.name === 'intera' || reg.name === 'schermo-interno-foto' || reg.name === 'auto-bordi',
                 (subFrac) => {
@@ -2522,7 +2697,7 @@
               );
               if (cg.owned) cg.g.fill(0);
               if (isScanCancelled(token)) return null;
-              if (hit) return { ...hit, region: reg.name, pass: pi + 1 };
+              if (hit) return { ...hit, region: reg.name, pass: pi + 1, win };
             }
           }
           return null;
@@ -2563,7 +2738,7 @@
               screenCrop.h,
               phoneCfg,
               previewState,
-              (m) => onProgress('📸 riflessi/contrasto · ' + m),
+              (m) => onProgress('📸 Anti-riflesso · ' + m),
               [rStart, rStart + (rEnd - rStart) * 0.42],
               token
             );
@@ -2578,7 +2753,7 @@
           const rotCfg = {
             ...phoneCfg,
             regions: phoneCfg.regions.slice(0, 6),
-            directScales: [0.75, 0.65, 0.85, 0.55, 1.0, 0.45, 1.25],
+            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 1.0, 0.45, 1.25]),
             sweep: null,
             passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.10 }]
           };
@@ -2590,7 +2765,7 @@
             const s1 = s0 + span / angles.length;
             scanProgressRatio = s0;
             updateTimerDisplay(false);
-            onProgress('📸 inclinazione ' + (ang > 0 ? '+' : '') + ang + '°');
+            onProgress('📐 Correzione inclinazione ' + (ang > 0 ? '+' : '') + ang + '°');
             await tick();
             if (isScanCancelled(token)) return null;
             const rotated = rotateBilinear(screenCrop.g, screenCrop.w, screenCrop.h, ang);
@@ -2601,7 +2776,7 @@
                 screenCrop.h,
                 rotCfg,
                 null,
-                (m) => onProgress('📸 rot ' + (ang > 0 ? '+' : '') + ang + '° · ' + m),
+                (m) => onProgress('📐 Rotazione ' + (ang > 0 ? '+' : '') + ang + '° · ' + m),
                 [s0, s1],
                 token
               );
@@ -2666,7 +2841,7 @@
         const ordered5 = orderRegionsByActivity(baseGray, w, h, fiveSections);
         const r1Cfg = {
           regions: ordered5,
-          directScales: [1.0, 0.85, 1.15, 0.75, 1.25, 0.5, 1.5],
+          directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25, 0.5, 1.5]),
           sweep: null,
           passes: [{ rad: 8, clip: 6.5, flat: 0.18 }]
         };
@@ -2698,7 +2873,7 @@
           // 💡 Mix mirato su contrasto locale a doppia passata per far emergere il pattern su aree complesse
           const enhCfg = {
             regions: [{ name: sec.name + '+lc', win: [0, 0, 1, 1] }],
-            directScales: [1.0, 0.85, 1.15, 0.75, 1.25],
+            directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25]),
             sweep: null,
             passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.11 }]
           };
@@ -2735,7 +2910,7 @@
               // 🌈 Ispezione del singolo canale cromatico per isolare eventuali dominanze o artefatti RGB
               const chCfg = {
                 regions: [{ name: sec.name + ':' + chKey, win: [0, 0, 1, 1] }],
-                directScales: [1.0, 0.85, 1.15, 0.75, 1.25],
+                directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25]),
                 sweep: null,
                 passes: [{ rad: 8, clip: 6.5, flat: 0.16 }]
               };
@@ -2771,7 +2946,7 @@
         ];
         const bandCfg = {
           regions: bands,
-          directScales: [1.0, 0.85, 1.15, 0.75, 1.25],
+          directScales: withZoomScales([1.0, 0.85, 1.15, 0.75, 1.25]),
           sweep: null,
           passes: [{ rad: 8, clip: 6.5, flat: 0.16 }]
         };
@@ -2795,7 +2970,7 @@
         const microAngles = [-1.5, 1.5, -3.0, 3.0, -5.0, 5.0];
         const tiltCfg = {
           regions: [{ name: bestSec.name, win: [0, 0, 1, 1] }],
-          directScales: [1.0, 0.85, 1.15],
+          directScales: withZoomScales([1.0, 0.85, 1.15]),
           sweep: null,
           passes: [{ rad: 8, clip: 8, flat: 0.20 }]
         };
@@ -2853,7 +3028,7 @@
           h,
           getStageConfig('fast', baseGray, w, h),
           previewState,
-          (m) => onProgress('⚡ 1/6 rapido · ' + m),
+          (m) => onProgress('⚡ Fase 1/6 · Rapida · ' + m),
           [0.02, 0.12],
           token
         );
@@ -2867,7 +3042,7 @@
           w,
           h,
           previewState,
-          (m) => onProgress('🤖 2/6 robot · ' + m),
+          (m) => onProgress('🛰️ Fase 2/6 · Robusta · ' + m),
           [0.12, 0.28],
           token
         );
@@ -2875,9 +3050,9 @@
         if (robotHit) return { ...robotHit, stage: 'robot_profile' };
 
         const laterSteps = [
-          { key: 'parts8_zoom', label: '🧩 3/6 8-parti+zoom', range: [0.28, 0.44] },
-          { key: 'screenshot', label: '📱 4/6 schermata/visore', range: [0.44, 0.58] },
-          { key: 'adaptive_total', label: '🧠 5/6 adattivo-totale', range: [0.58, 0.80] }
+          { key: 'parts8_zoom', label: '🧩 Fase 3/6 · Segmentata + scala', range: [0.28, 0.44] },
+          { key: 'screenshot', label: '📱 Fase 4/6 · Acquisizione schermo', range: [0.44, 0.58] },
+          { key: 'adaptive_total', label: '🧠 Fase 5/6 · Adattiva totale', range: [0.58, 0.80] }
         ];
         for (const st of laterSteps) {
           if (isScanCancelled(token)) return null;
@@ -2900,13 +3075,267 @@
           w,
           h,
           previewState,
-          (m) => onProgress('📸 6/6 foto/riflessi · ' + m),
+          (m) => onProgress('📸 Fase 6/6 · Acquisizione fotografica · ' + m),
           [0.80, 0.99],
           token
         );
         if (isScanCancelled(token)) return null;
         if (phoneHit) return { ...phoneHit, stage: 'phone_camera' };
         return null;
+      };
+
+      const GRID_MIN_PERIOD = 24;
+      const GRID_MAX_PERIOD = 520;
+
+      /**
+       * 🧱📄 Isola le pagine o immagini di uno screenshot, escludendo barre del telefono, barra del visore
+       * e separatori scuri: ogni pagina ha una propria griglia e non va mescolata con le altre.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {Array<{x0: number, y0: number, x1: number, y1: number}>} Riquadri in pixel, dal più grande.
+       */
+      const detectPageBoxes = (gray, w, h) => {
+        const isDarkLine = (start, step, count) => {
+          let dark = 0;
+          for (let k = 0; k < count; k += 2) if (gray[start + k * step] < 60) dark++;
+          return dark > 0.4 * count;
+        };
+        const boxes = [];
+        let y = 0;
+        while (y < h) {
+          if (isDarkLine(y * w, 1, w)) { y++; continue; }
+          let end = y;
+          while (end < h && !isDarkLine(end * w, 1, w)) end++;
+          if (end - y >= 192) {
+            let x0 = 0, x1 = w;
+            while (x0 < w - 1 && isDarkLine(y * w + x0, w, end - y)) x0++;
+            while (x1 > x0 + 1 && isDarkLine(y * w + x1 - 1, w, end - y)) x1--;
+            if (x1 - x0 >= 192) boxes.push({ x0, y0: y, x1, y1: end });
+          }
+          y = end;
+        }
+        boxes.sort((a, b) => (b.x1 - b.x0) * (b.y1 - b.y0) - (a.x1 - a.x0) * (a.y1 - a.y0));
+        return boxes.length ? boxes : [{ x0: 0, y0: 0, x1: w, y1: h }];
+      };
+
+      /**
+       * 🌀 FFT radix-2 complessa in-place (lunghezza potenza di 2).
+       * @param {Float64Array} re Parte reale.
+       * @param {Float64Array} im Parte immaginaria.
+       * @returns {void}
+       */
+      const fftInPlace = (re, im) => {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) {
+            let t = re[i]; re[i] = re[j]; re[j] = t;
+            t = im[i]; im[i] = im[j]; im[j] = t;
+          }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const wr = Math.cos(-2 * Math.PI / len), wi = Math.sin(-2 * Math.PI / len);
+          for (let i = 0; i < n; i += len) {
+            let cr = 1, ci = 0;
+            for (let k = i; k < i + (len >> 1); k++) {
+              const m = k + (len >> 1);
+              const vr = re[m] * cr - im[m] * ci, vi = re[m] * ci + im[m] * cr;
+              re[m] = re[k] - vr; im[m] = im[k] - vi;
+              re[k] += vr; im[k] += vi;
+              const next = cr * wr - ci * wi;
+              ci = cr * wi + ci * wr;
+              cr = next;
+            }
+          }
+        }
+      };
+
+      /**
+       * 📏🧲 Misura il passo (in pixel) della griglia 64×64 con l'autocorrelazione del residuo,
+       * pesato per attenuare testo e bordi, lungo righe e colonne.
+       * @param {Float32Array} g Riquadro in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {number[]} Passi candidati (con decimali) dal più probabile.
+       */
+      const estimateGridPeriods = (g, w, h) => {
+        const mean = boxBlur2D(g, w, h, 2);
+        const res = new Float32Array(w * h);
+        for (let i = 0; i < res.length; i++) res[i] = Math.min(400, (g[i] - mean[i]) ** 2);
+        const local = boxBlur2D(res, w, h, 2);
+        for (let i = 0; i < res.length; i++) {
+          res[i] = Math.max(-4, Math.min(4, g[i] - mean[i])) / (1 + local[i] * local[i]);
+        }
+        const maxLag = Math.min(GRID_MAX_PERIOD, Math.floor(Math.min(w, h) * 0.6));
+        const total = new Float64Array(maxLag + 2);
+        for (const horizontal of [true, false]) {
+          const len = horizontal ? w : h, lines = horizontal ? h : w;
+          let size = 1;
+          while (size < len + maxLag + 2) size <<= 1;
+          const re = new Float64Array(size), im = new Float64Array(size), power = new Float64Array(size);
+          for (let l = 0; l < lines; l += 2) {
+            re.fill(0); im.fill(0);
+            for (let k = 0; k < len; k++) re[k] = res[horizontal ? l * w + k : k * w + l];
+            fftInPlace(re, im);
+            for (let k = 0; k < size; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+          }
+          im.fill(0);
+          fftInPlace(power, im);
+          const norm = power[0] || 1;
+          for (let lag = 0; lag < total.length; lag++) total[lag] += power[lag] / norm / (1 - lag / len);
+        }
+        const score = new Float64Array(maxLag + 1);
+        for (let lag = GRID_MIN_PERIOD; lag <= maxLag; lag++) {
+          let sum = 0, n = 0;
+          for (let k = Math.max(8, lag - 20); k <= Math.min(maxLag + 1, lag + 20); k++) { sum += total[k]; n++; }
+          score[lag] = total[lag] - sum / n;
+        }
+        // Posizione (con decimali) del picco più alto entro ±tol dal ritardo atteso
+        const peakNear = (lag, tol) => {
+          let best = 0;
+          for (let k = Math.max(GRID_MIN_PERIOD + 1, Math.round(lag - tol)); k <= Math.min(maxLag - 1, Math.round(lag + tol)); k++) {
+            if (score[k] > 0 && score[k] >= score[k - 1] && score[k] > score[k + 1] && (!best || score[k] > score[best])) best = k;
+          }
+          if (!best) return null;
+          const bend = score[best - 1] - 2 * score[best] + score[best + 1];
+          return { p: best + (bend ? 0.5 * (score[best - 1] - score[best + 1]) / bend : 0), s: score[best] };
+        };
+        const seeds = [];
+        for (let lag = GRID_MIN_PERIOD + 1; lag < maxLag; lag++) {
+          if (score[lag] > 0 && score[lag] >= score[lag - 1] && score[lag] > score[lag + 1]) seeds.push(lag);
+        }
+        seeds.sort((a, z) => score[z] - score[a]);
+        // 🎼 Ogni picco (o suo sottomultiplo) è valutato sull'insieme delle armoniche, che affinano il passo
+        const found = [];
+        for (const seed of seeds.slice(0, 8)) {
+          for (let div = 1; div <= 6 && seed / div >= GRID_MIN_PERIOD; div++) {
+            let period = seed / div, lead = 0, count = 0, num = 0, den = 0;
+            for (let k = 1; k * period <= maxLag; k++) {
+              if (k <= 3) count++;
+              const hit = peakNear(k * period, Math.max(2, 0.02 * period));
+              if (!hit) continue;
+              if (k <= 3) lead += hit.s;
+              num += hit.s * hit.p * k;
+              den += hit.s * k * k;
+              period = num / den;
+            }
+            if (den) found.push({ p: period, s: lead / Math.max(2, count) });
+          }
+        }
+        found.sort((a, z) => z.s - a.s);
+        const periods = [];
+        for (const f of found) {
+          if (periods.every((p) => Math.abs(Math.log(f.p / p)) > 0.01)) periods.push(f.p);
+          if (periods.length >= 5) break;
+        }
+        res.fill(0);
+        mean.fill(0);
+        local.fill(0);
+        return periods;
+      };
+
+      /**
+       * 🧲⚡ Aggancio griglia: per ogni pagina rilevata misura il passo e verifica solo le scale vicine.
+       * @async
+       * @param {Float32Array} baseGray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Function} onProgress Callback di avanzamento testuale.
+       * @param {number} [token=scanToken] Token della scansione attiva.
+       * @returns {Promise<?Object>} Risultato forense oppure null.
+       */
+      const runGridLock = async (baseGray, w, h, onProgress, token = scanToken) => {
+        const boxes = detectPageBoxes(baseGray, w, h).slice(0, 3);
+        for (let b = 0; b < boxes.length; b++) {
+          if (isScanCancelled(token)) return null;
+          const box = boxes[b];
+          onProgress('🧲 Aggancio reticolo · pagina ' + (b + 1) + '/' + boxes.length);
+          await tick();
+          if (isScanCancelled(token)) return null;
+          const cg = cropGray(baseGray, w, h, [(box.x0 + 0.25) / w, (box.y0 + 0.25) / h, (box.x1 + 0.25) / w, (box.y1 + 0.25) / h]);
+          try {
+            const periods = estimateGridPeriods(cg.g, cg.w, cg.h);
+            for (let c = 0; c < periods.length; c++) {
+              const base = PANZER_BLOCK_SIZE / periods[c];
+              onProgress('🧲 Pagina ' + (b + 1) + ' · periodo reticolo ' + periods[c].toFixed(1) + ' px');
+              // Ordina le scale vicine per energia del segnale, poi affina intorno alla migliore
+              const near = [];
+              const probe = (sc) => {
+                const sw = Math.round(cg.w * sc), sh = Math.round(cg.h * sc);
+                if (sw < 96 || sh < 96 || sw * sh > MAX_PLANE_PIXELS) return;
+                const small = resizeBilinear(cg.g, cg.w, cg.h, sw, sh);
+                const F = foldEdgeWeighted(small, sw, sh);
+                small.fill(0);
+                near.push({ sc, F, e: foldEnergy([F]) });
+              };
+              for (let k = -6; k <= 6; k++) probe(base * (1 + k * 0.0016));
+              for (const delta of [0.0008, 0.0004]) {
+                near.sort((a, z) => z.e - a.e);
+                if (!near.length) break;
+                const peak = near[0].sc;
+                probe(peak * (1 - delta));
+                probe(peak * (1 + delta));
+              }
+              near.sort((a, z) => z.e - a.e);
+              let found = null;
+              for (let i = 0; i < Math.min(4, near.length) && !found; i++) {
+                const hit = searchFolded(near[i].F);
+                if (hit) found = { ...hit, scale: near[i].sc };
+              }
+              for (const item of near) item.F.fill(0);
+              for (let i = 0; i < Math.min(1, near.length) && !found; i++) {
+                const folds = buildFolds(cg.g, cg.w, cg.h, near[i].sc, 8, null);
+                const hit = folds && verifyFolds(folds);
+                zeroFolds(folds);
+                if (hit) found = { ...hit, scale: near[i].sc };
+              }
+              if (found) return { ...found, region: 'griglia·pagina-' + (b + 1), pass: 1, win: [(box.x0 + 0.25) / w, (box.y0 + 0.25) / h, (box.x1 + 0.25) / w, (box.y1 + 0.25) / h] };
+              await tick();
+              if (isScanCancelled(token)) return null;
+            }
+          } finally {
+            if (cg.owned) cg.g.fill(0);
+          }
+        }
+        return null;
+      };
+
+      /**
+       * 🔬🎯 Mostra nel riquadro High-Pass il residuo dell'area in cui è stato trovato il watermark,
+       * alla scala vincente, indipendentemente da quanto è già stato disegnato durante la ricerca.
+       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Object} top Risultato forense vincente.
+       * @param {string} caption Didascalia da mostrare.
+       * @returns {void}
+       */
+      const showFoundResidual = (baseGray, w, h, top, caption) => {
+        let cg = null;
+        try {
+          const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
+          cg = cropGray(baseGray, w, h, win);
+          let sc = Number(top.scale) > 0 ? Number(top.scale) : 1;
+          // Limita il piano di lavoro: l'anteprima è comunque ridotta a ~440 px
+          const maxPlane = Math.min(MAX_PLANE_PIXELS, 1500000);
+          if (cg.w * sc * cg.h * sc > maxPlane) sc = Math.sqrt(maxPlane / (cg.w * cg.h));
+          const sw = Math.max(8, Math.round(cg.w * sc)), sh = Math.max(8, Math.round(cg.h * sc));
+          const plane = (sw === cg.w && sh === cg.h) ? cg.g : resizeBilinear(cg.g, cg.w, cg.h, sw, sh);
+          const blur = boxBlur2D(plane, sw, sh, 8);
+          const hp = new Float32Array(sw * sh);
+          for (let i = 0; i < hp.length; i++) hp[i] = plane[i] - blur[i];
+          renderResidual(hp, sw, sh, { force: true, caption });
+          hp.fill(0);
+          blur.fill(0);
+          if (plane !== cg.g) plane.fill(0);
+        } catch (_) {
+          setResidualCaption(caption);
+        } finally {
+          if (cg && cg.owned) cg.g.fill(0);
+        }
       };
 
       /**
@@ -2918,7 +3347,7 @@
         if (isRunning) return;
         if (!loadedImage) {
           syncScanButtonState();
-          setStatus('<span class="warn">⚠️ Stato:</span> nessuna immagine caricata.');
+          setStatus('<span class="warn">⚠️ Avviso:</span> nessuna immagine caricata.');
           return;
         }
 
@@ -2928,7 +3357,7 @@
         setScanProfileLock(true);
         syncScanButtonState();
         startScanTimer();
-        setStatus('⏳ Stato: scansione carico forense in corso...');
+        setStatus('⏳ Analisi in corso · inizializzazione...');
 
         const off = document.createElement('canvas');
         let baseGray = null;
@@ -2950,20 +3379,31 @@
           lastGrayBuffer = baseGray;
 
           const profile = scanProfileEl.value;
+          if (typeof window.__paAppendAuditLog === 'function') {
+            window.__paAppendAuditLog(`🚀 Avvio analisi · ${PROFILE_LABELS[profile] || profile} · ${w}×${h} px`, false);
+          }
           const previewState = { rendered: false };
           let top = null;
 
-          if (profile === 'gradual_all') {
+          // 🧲 Prima l'aggancio diretto della griglia; il profilo scelto parte solo se non basta
+          top = await runGridLock(baseGray, w, h, (m) => {
+            if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+          }, currentToken);
+          if (isScanCancelled(currentToken)) return;
+
+          if (top) {
+            top.stage = 'aggancio-griglia';
+          } else if (profile === 'gradual_all') {
             top = await runGradualAllProfiles(baseGray, rgbaBuffer, w, h, previewState, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Stato: ' + m);
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
             }, currentToken);
           } else if (profile === 'robot_profile') {
             top = await runRobotProfileScan(baseGray, rgbaBuffer, w, h, previewState, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Stato: ' + m);
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
             }, [0.02, 0.99], currentToken);
           } else if (profile === 'phone_camera') {
             top = await runPhonePhotoStage(baseGray, w, h, previewState, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Stato: ' + m);
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
             }, [0.02, 0.99], currentToken);
           } else {
             top = await extractFromGray(
@@ -2973,7 +3413,7 @@
               getStageConfig(profile, baseGray, w, h),
               previewState,
               (m) => {
-                if (!isScanCancelled(currentToken)) setStatus('⏳ Stato: ' + m);
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
               },
               [0.02, 0.99],
               currentToken
@@ -2986,18 +3426,24 @@
           stopScanTimer(true);
 
           if (!top) {
-            setEmptyTable();
-            setStatus('<span class="warn">⚠️ Esito:</span> nessun carico forense con CRC32 valido (' + w + '×' + h + '). Prova a inquadrare meglio l\'immagine riducendo riflessi, moiré o inclinazione eccessiva.');
+            ensurePlaceholderRow();
+            setStatus('<span class="warn">⚠️ Esito:</span> nessun watermark forense con CRC32 valido (' + w + '×' + h + '). Suggerimento: inquadra meglio l\'immagine riducendo riflessi, moiré o inclinazione eccessiva.');
+            if (typeof window.__paAppendAuditLog === 'function') {
+              window.__paAppendAuditLog(`🚫 Nessun watermark valido (CRC32) · ${w}×${h} · profilo ${PROFILE_LABELS[profile] || profile}`, false);
+            }
           } else {
             setFoundTable(top);
-            const stageInfo = top.stage ? ' · livello ' + top.stage : '';
-            setResidualCaption(`🔬 Residuo High-Pass · ✅ trovato (${top.region} · ${(1 / top.scale).toFixed(2)}×)`);
-            setStatus('<span class="ok">✅ Esito:</span> carico forense recuperato (' + w + '×' + h + ') · 🔐 CRC32 OK · ingrandimento ' + (1 / top.scale).toFixed(3) + '× · regione ' + top.region + ' · passata ' + top.pass + stageInfo);
+            const stageInfo = top.stage ? ' · 🧭 fase: ' + (STAGE_LABELS[top.stage] || top.stage) : '';
+            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×)`);
+            setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + (1 / top.scale).toFixed(3) + '× · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
+            if (typeof window.__paAppendAuditLog === 'function') {
+              window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (×${(1 / top.scale).toFixed(2)}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
+            }
           }
         } catch (err) {
           if (isScanCancelled(currentToken)) return;
           stopScanTimer(true);
-          setEmptyTable();
+          ensurePlaceholderRow();
           setStatus(`<span class="err">❌ Errore:</span> ${String(err && err.message ? err.message : err)}`);
         } finally {
           if (rgbaBuffer) rgbaBuffer.fill(0);
@@ -3007,6 +3453,9 @@
           off.height = 0;
           if (currentToken === scanToken) {
             isRunning = false;
+            // 🔓 Fine analisi: riabilita subito nuova immagine e cambio profilo
+            setImageInputLock(false);
+            setScanProfileLock(false);
             syncScanButtonState();
           }
         }
@@ -3034,17 +3483,17 @@
        */
       const loadImageBlob = (blob) => {
         if (isRunning || isImageLocked) {
-          setStatus('<span class="warn">⚠️ Stato:</span> inserimento immagine bloccato. Premi "🧨 Bonifica e stop" per sbloccarlo.');
+          setStatus('<span class="warn">⚠️ Avviso:</span> acquisizione immagine bloccata. Premi "🧯 Interrompi e bonifica" per sbloccarla.');
           return;
         }
         if (!isSupportedImageBlob(blob)) {
           fileInput.value = '';
-          setStatus('<span class="warn">⚠️ Stato:</span> file non immagine.');
+          setStatus('<span class="warn">⚠️ Avviso:</span> il file selezionato non è un\'immagine.');
           return;
         }
         setImageInputLock(true);
         syncScanButtonState();
-        fileLabel.textContent = `📁 ${blob.name || 'immagine-incollata'}`;
+        fileLabel.textContent = `📄 ${blob.name || 'immagine-incollata'}`;
         if (loadedObjectUrl) {
           try { URL.revokeObjectURL(loadedObjectUrl); } catch (_) {}
           loadedObjectUrl = null;
@@ -3064,7 +3513,7 @@
             origPreview.src = srcStr;
             setImageInputLock(true);
             syncScanButtonState();
-            setStatus(`🖼️ Stato: caricata ${img.naturalWidth}×${img.naturalHeight}. Premi "🔬 Avvia scansione" per avviare.`);
+            setStatus(`🖼️ Immagine acquisita (${img.naturalWidth}×${img.naturalHeight}) · Premi "🔬 Avvia analisi" per procedere.`);
           };
           img.onerror = () => {
             if (isObjectUrl && typeof FileReader !== 'undefined') {
@@ -3159,7 +3608,7 @@
         setImageInputLock(false);
         setScanProfileLock(false);
         syncScanButtonState();
-        fileLabel.textContent = '📁 Nessun file selezionato';
+        fileLabel.textContent = '📄 Nessun file acquisito';
         origPreview.removeAttribute('src');
         const ctx = resCanvas.getContext('2d');
         if (ctx) ctx.clearRect(0, 0, resCanvas.width, resCanvas.height);
@@ -3171,8 +3620,8 @@
         setEmptyTable();
         setStatus(
           hadActiveScan
-            ? '🧨 Stato: scansione interrotta e memoria RAM bonificata.'
-            : '🧨 Stato: memoria RAM bonificata.'
+            ? '🧯 Analisi interrotta · buffer di memoria bonificati.'
+            : '🧯 Buffer di memoria bonificati.'
         );
       };
 
@@ -3241,46 +3690,46 @@
       copyBtn.addEventListener('click', async () => {
         const lineToCopy = getLatestRowFormattedLine() || lastFormattedLine;
         if (!lineToCopy) {
-          setStatus('<span class="warn">⚠️ Stato:</span> nessun dato estratto da copiare.');
+          setStatus('<span class="warn">⚠️ Avviso:</span> nessun esito forense da copiare.');
           return;
         }
         const copied = await copyTextWithFallback(lineToCopy);
         if (copied) {
-          setStatus('<span class="ok">📋 Stato:</span> esito copiato.');
+          setStatus('<span class="ok">📋 Copia:</span> esito forense copiato negli appunti.');
         } else {
-          setStatus('<span class="warn">⚠️ Stato:</span> copia manuale richiesta.');
+          setStatus('<span class="warn">⚠️ Avviso:</span> copia automatica non riuscita, copia manualmente.');
         }
       });
     })();
   </script>
   <div id="pa-audit-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pa-audit-modal-title">
   <section id="pa-audit-breakglass-panel">
-  <button type="button" id="pa-audit-close-btn" aria-label="Chiudi" title="Chiudi">❌</button>
+  <button type="button" id="pa-audit-close-btn" aria-label="Chiudi" title="Chiude la finestra di verifica Break-Glass">✖️</button>
   <div class="pa-audit-top">
-    <h3 id="pa-audit-modal-title" class="pa-audit-title">🛡️ Audit Forense<br><span class="pa-audit-sub1">* Verifica Break-Glass:</span><br><span class="pa-audit-sub2">* ( PIN + Postazione )</span></h3>
+    <h3 id="pa-audit-modal-title" class="pa-audit-title">🔐 Audit Forense<br><span class="pa-audit-sub1">* Verifica Break-Glass:</span><br><span class="pa-audit-sub2">* ( PIN + Postazione )</span></h3>
   </div>
   <div class="pa-audit-pin-wrap">
     <label for="pa-audit-pin" class="pa-audit-pin-label">🔑 PIN Setup Break-Glass (16–32 caratteri)</label>
     <div class="pa-audit-pin-row">
       <input type="password" id="pa-audit-pin" class="pa-audit-pin-input" placeholder="Inserisci PIN Break-Glass..." autocomplete="off" spellcheck="false">
       <div class="pa-audit-pin-actions">
-        <button type="button" id="pa-audit-autofill-btn" title="Rileva da questo PC" aria-label="Rileva da questo PC">💻 Rileva PC</button>
-        <button type="button" id="pa-audit-eye-btn" title="Mostra / Nascondi PIN" aria-label="Mostra o nascondi PIN">👁️</button>
-        <button type="button" id="pa-audit-wipe-btn" title="Bonifica PIN" aria-label="Bonifica PIN">🧨</button>
+        <button type="button" id="pa-audit-autofill-btn" title="Rileva automaticamente i parametri hardware di questa postazione" aria-label="Rileva da questo PC">🖥️ Rileva PC</button>
+        <button type="button" id="pa-audit-eye-btn" title="Mostra o nasconde il PIN digitato" aria-label="Mostra o nascondi PIN">👁️</button>
+        <button type="button" id="pa-audit-wipe-btn" title="Cancella il PIN dalla memoria e dal campo" aria-label="Bonifica PIN">🧯</button>
       </div>
     </div>
   </div>
   <div class="pa-audit-grid">
-    <div class="pa-audit-field"><label for="pa-audit-platform">💻 Dispositivo / OS</label><select id="pa-audit-platform"><option value="WINDOWS" selected>WINDOWS</option><option value="ANDROID">ANDROID</option><option value="ChromeOS">ChromeOS</option><option value="IOS">IOS</option><option value="MAC">MAC</option><option value="LINUX">LINUX</option><option value="na">na</option></select></div>
-    <div class="pa-audit-field"><label for="pa-audit-cores">🧠 Core CPU</label><select id="pa-audit-cores"><option value="2">2</option><option value="4">4</option><option value="6">6</option><option value="8" selected>8</option><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option><option value="20">20</option><option value="24">24</option><option value="32">32</option><option value="na">na</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-platform">🖥️ Dispositivo / OS</label><select id="pa-audit-platform"><option value="WINDOWS" selected>WINDOWS</option><option value="ANDROID">ANDROID</option><option value="ChromeOS">ChromeOS</option><option value="IOS">IOS</option><option value="MAC">MAC</option><option value="LINUX">LINUX</option><option value="na">na</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-cores">⚙️ Core CPU</label><select id="pa-audit-cores"><option value="2">2</option><option value="4">4</option><option value="6">6</option><option value="8" selected>8</option><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option><option value="20">20</option><option value="24">24</option><option value="32">32</option><option value="na">na</option></select></div>
     <div class="pa-audit-field"><label for="pa-audit-ram">💾 RAM (Profilo)</label><select id="pa-audit-ram"><option value="Bassa">Bassa</option><option value="Media" selected>Media</option><option value="Alta">Alta</option><option value="na">na</option></select></div>
     <div class="pa-audit-field"><label for="pa-audit-touch">👆 Touch Points</label><select id="pa-audit-touch"><option value="0" selected>0 (Desktop)</option><option value="1">1</option><option value="5">5</option><option value="10">10</option></select></div>
-    <div class="pa-audit-field"><label for="pa-audit-screen">🖥️ Schermo</label><select id="pa-audit-screen"><option value="1920x1080" selected>1920x1080</option><option value="1366x768">1366x768</option><option value="1536x864">1536x864</option><option value="1280x720">1280x720</option><option value="2560x1440">2560x1440</option><option value="3840x2160">3840x2160</option><option value="1440x900">1440x900</option><option value="390x844">390x844</option><option value="412x915">412x915</option><option value="0x0">0x0</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-screen">📐 Schermo</label><select id="pa-audit-screen"><option value="1920x1080" selected>1920x1080</option><option value="1366x768">1366x768</option><option value="1536x864">1536x864</option><option value="1280x720">1280x720</option><option value="2560x1440">2560x1440</option><option value="3840x2160">3840x2160</option><option value="1440x900">1440x900</option><option value="390x844">390x844</option><option value="412x915">412x915</option><option value="0x0">0x0</option></select></div>
     <div class="pa-audit-field"><label for="pa-audit-depth">🎨 Color Depth</label><select id="pa-audit-depth"><option value="24" selected>24</option><option value="30">30</option><option value="32">32</option><option value="na">na</option></select></div>
-    <div class="pa-audit-field"><label for="pa-audit-tz">🌍 TimeZone</label><select id="pa-audit-tz"><option value="Europe/Rome" selected>Europe/Rome</option><option value="UTC">UTC</option></select></div>
+    <div class="pa-audit-field"><label for="pa-audit-tz">🕰️ Fuso orario</label><select id="pa-audit-tz"><option value="Europe/Rome" selected>Europe/Rome</option><option value="UTC">UTC</option></select></div>
   </div>
   <div class="pa-audit-footer">
-    <button type="button" id="pa-audit-verify-btn">🧮 Calcola e Verifica DEV-ID</button>
+    <button type="button" id="pa-audit-verify-btn" title="Calcola il DEV-ID da PIN e postazione e lo confronta con quello estratto dall'immagine">🧮 Calcola e Verifica DEV-ID</button>
     <div id="pa-audit-result-box" class="pa-audit-result" data-expected-dev-id="">Inserisci il PIN e premi Calcola e Verifica DEV-ID.</div>
   </div>
 </section>
@@ -3399,7 +3848,7 @@ window.addEventListener('DOMContentLoaded', () => {
             return mCell[1].toUpperCase();
         }
         if (latestRow) return '';
-        const mBody = (document.body ? document.body.innerText : '').match(/🫆👤\s*(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})\b/i);
+        const mBody = (document.body ? document.body.innerText : '').match(/(?:🪪|🫆👤)\s*(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})\b/i);
         return mBody ? mBody[1].toUpperCase() : '';
     };
 
@@ -3474,8 +3923,8 @@ window.addEventListener('DOMContentLoaded', () => {
                 wipePin();
                 const hasComputed = Boolean(resultBox.dataset.expectedDevId);
                 resultBox.textContent = hasComputed
-                    ? `🧨 PIN bonificato dalla RAM · 🆔 DEV-ID Calcolato mantenuto: ${resultBox.dataset.expectedDevId}`
-                    : '🧨 PIN bonificato dalla RAM.';
+                    ? `🧯 PIN bonificato dalla RAM · 🆔 DEV-ID Calcolato mantenuto: ${resultBox.dataset.expectedDevId}`
+                    : '🧯 PIN bonificato dalla RAM.';
                 resultBox.style.borderColor = hasComputed ? '#38bdf8' : '#334155';
             });
         }
@@ -3494,8 +3943,8 @@ window.addEventListener('DOMContentLoaded', () => {
             wipePin();
             const hasComputed = Boolean(resultBox.dataset.expectedDevId);
             resultBox.textContent = hasComputed
-                ? `🧨 Campo PIN bonificato · 🆔 DEV-ID Calcolato mantenuto: ${resultBox.dataset.expectedDevId}`
-                : '🧨 Campo PIN bonificato.';
+                ? `🧯 Campo PIN bonificato · 🆔 DEV-ID Calcolato mantenuto: ${resultBox.dataset.expectedDevId}`
+                : '🧯 Campo PIN bonificato.';
             resultBox.style.borderColor = hasComputed ? '#38bdf8' : '#334155';
         });
     }
@@ -3530,7 +3979,7 @@ window.addEventListener('DOMContentLoaded', () => {
             let tz = 'UTC';
             try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
             setSelect('pa-audit-tz', tz);
-            resultBox.textContent = '💻 Parametri hardware della postazione corrente caricati.';
+            resultBox.textContent = '🖥️ Parametri hardware della postazione corrente caricati.';
             resultBox.style.borderColor = '#38bdf8';
         });
     }
@@ -3707,12 +4156,93 @@ window.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    const cellDevEl = $('cellDev');
-    if (cellDevEl && typeof MutationObserver !== 'undefined') {
+    const auditLogEntries = $('auditLogEntries');
+    const toggleValidOnlyBtn = $('toggleValidOnlyBtn');
+    const clearLogBtn = $('clearLogBtn');
+    let validOnlyFilter = false;
+
+    const refreshAuditLogFilter = () => {
+        if (!auditLogEntries) return;
+        Array.from(auditLogEntries.children).forEach((row) => {
+            const isValid = row.dataset.validHit === 'true';
+            row.style.display = (!validOnlyFilter || isValid) ? '' : 'none';
+        });
+        if (toggleValidOnlyBtn) {
+            toggleValidOnlyBtn.setAttribute('aria-pressed', String(validOnlyFilter));
+            toggleValidOnlyBtn.textContent = validOnlyFilter ? '🔏 Solo verificati' : '🗂️ Tutti';
+        }
+    };
+
+    window.__paAppendAuditLog = (message, isValidHit = false) => {
+        if (!auditLogEntries) return;
+        const item = document.createElement('div');
+        item.dataset.validHit = String(Boolean(isValidHit));
+        const ts = new Date().toLocaleTimeString('it-IT', { hour12: false });
+        item.textContent = `[${ts}] ${message}`;
+        if (isValidHit) item.style.color = '#4ade80';
+        auditLogEntries.prepend(item);
+        refreshAuditLogFilter();
+    };
+
+    if (toggleValidOnlyBtn) {
+        toggleValidOnlyBtn.addEventListener('click', () => {
+            validOnlyFilter = !validOnlyFilter;
+            refreshAuditLogFilter();
+        });
+    }
+
+    const copyLogBtn = $('copyLogBtn');
+    if (copyLogBtn && auditLogEntries) {
+        let copyLogTimer = 0;
+        const flashCopyLog = (txt) => {
+            copyLogBtn.textContent = txt;
+            clearTimeout(copyLogTimer);
+            copyLogTimer = setTimeout(() => { copyLogBtn.textContent = '📋 Copia'; }, 1600);
+        };
+        copyLogBtn.addEventListener('click', async () => {
+            // Ordine cronologico (le righe nuove sono in testa), solo righe visibili
+            const lines = Array.from(auditLogEntries.children)
+                .filter((row) => row.style.display !== 'none')
+                .map((row) => row.textContent.trim())
+                .filter(Boolean)
+                .reverse();
+            if (!lines.length) { flashCopyLog('⚠️ Vuoto'); return; }
+            const text = lines.join('\n');
+            let ok = false;
+            try {
+                if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; }
+            } catch (e) { ok = false; }
+            if (!ok) {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+                document.body.appendChild(ta);
+                ta.select();
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                ta.remove();
+            }
+            flashCopyLog(ok ? '✅ Copiato' : '⚠️ Errore');
+        });
+    }
+
+    if (clearLogBtn && auditLogEntries) {
+        clearLogBtn.addEventListener('click', () => {
+            auditLogEntries.replaceChildren();
+            const resetItem = document.createElement('div');
+            resetItem.dataset.validHit = 'false';
+            resetItem.textContent = '🧹 Registro di audit azzerato.';
+            auditLogEntries.appendChild(resetItem);
+            refreshAuditLogFilter();
+        });
+    }
+
+    const forensicTbodyEl = $('forensicTbody');
+    if (forensicTbodyEl && typeof MutationObserver !== 'undefined') {
         const obs = new MutationObserver(() => {
             syncAuditWithExtracted();
         });
-        obs.observe(cellDevEl, { childList: true, characterData: true, subtree: true });
+        obs.observe(forensicTbodyEl, { childList: true, characterData: true, subtree: true });
     }
 });
 </script>

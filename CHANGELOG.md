@@ -787,7 +787,7 @@
 
 <br>
 <details>
-<summary><strong>🔬 NOVITÀ v3.0 ( <code>PANZER_ANALISI_FORENSE.html</code> - v3.0 )</strong></summary>
+<summary><strong>🔬 NOVITÀ v3.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
 
@@ -818,7 +818,7 @@
 <br>
 
 <details>
-<summary><strong>🔬 NOVITÀ v2.0 ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v2.0 )</strong></summary>
+<summary><strong>🔬 NOVITÀ v2.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
 
@@ -837,7 +837,7 @@
 <br>
 
 <details>
-<summary><strong>🔬 NOVITÀ v1.6 ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> - v1.6 )</strong></summary>
+<summary><strong>🔬 NOVITÀ v1.6 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
 
