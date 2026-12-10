@@ -71,7 +71,7 @@
       <polygon points="0,-8 2.5,-2.5 8,-2.5 3.5,1 5,6.5 0,3 -5,6.5 -3.5,1 -8,-2.5 -2.5,-2.5" fill="url(#gold)"/>
     </g>
     <g transform="translate(164,85) rotate(7)">
-      <text x="0" y="0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="10.5" font-weight="900" fill="url(#gold)" stroke="#0f172a" stroke-width="2.4" paint-order="stroke" letter-spacing="0.3">EUPL-1. 2</text>
+      <text x="0" y="0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="10.5" font-weight="900" fill="url(#gold)" stroke="#0f172a" stroke-width="2.4" paint-order="stroke" letter-spacing="0.3">EUPL-1.2</text>
       <text x="53" y="0.5" dominant-baseline="alphabetic" font-family="'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif" font-size="10">🇮🇹🇪🇺</text>
     </g>
     <g transform="rotate(105 108 215)">
