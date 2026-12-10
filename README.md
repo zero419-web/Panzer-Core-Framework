@@ -1,18 +1,18 @@
-> [!TIP]
-> 🇮🇹🇪🇺 **Cataloghi Ufficiali :**
->
-> * 🇮🇹 **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**
->
-> * 🇪🇺 **[👉 Scheda Ufficiale su EU OSS Catalogue (`Interoperable Europe`)](https://interoperable-europe.ec.europa.eu/it/eu-oss-catalogue/solutions/panzer-core-framework)**
-
 <details>
-<summary><strong>🏛️ Logo Istituzionale — Cataloghi Ufficiali PA &amp; UE</strong></summary>
+<summary><strong>🇮🇹🇪🇺 Cataloghi Ufficiali :</strong></summary>
 <br>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/Panzer-Core-Framework_Logo_PA.png" width="260" alt="Panzer-Core-Framework Logo PA">
-</p>
+* 🇮🇹 **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**
 
+* 🇪🇺 **[👉 Scheda Ufficiale su EU OSS Catalogue (`Interoperable Europe`)](https://interoperable-europe.ec.europa.eu/it/eu-oss-catalogue/solutions/panzer-core-framework)**
+
+<details>
+<summary><strong>🏛️ Logo :</strong></summary>
+
+<p align="center">
+  <img src="/Panzer-Core-Framework_Logo_PA.svg" width="260" alt="Panzer-Core-Framework Logo PA">
+</p>
+</details>
 </details>
 
 ***
