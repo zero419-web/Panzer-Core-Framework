@@ -1,47 +1,29 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO
-  ( PANZER_ANALISI_FORENSE_DEMO.html )
-  v3.4
+  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.4 (PANZER_ANALISI_FORENSE_DEMO.html)
   
-  ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
+  ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
-  📦 ECOSISTEMA:    ⚙️🪖 Panzer-Core-Framework ( v7.9.60+ | SDK v2.3.9.3 | Viewer v1.6.3.0 )
-  👤 AUTORE:        Valentino Aglianò (Perito Industriale Informatico 2013 / Istruttore Idoneo ASMEL 2025 )
-  ⚖️ LICENZA:       🇪🇺 EUPL v1.2 — Riuso PA conforme alle Linee Guida AgID (Art. 68-69 CAD)
-  🌐 REPOSITORY:    https://github.com/zero419-web/Panzer-Core-Framework
-  🏛️ TARGET:        Pubblica Amministrazione
+  📦 Ecosistema:  ⚙️🪖 Panzer-Core-Framework (v7.9.60+ | SDK v2.3.9.3 | Viewer v1.6.3.0)
+  
+  👤 Autore:      Valentino Aglianò (Perito Ind. Informatico 2013 / Idoneo ASMEL 2025)
+ 
+  ⚖️ Licenza:     🇪🇺 EUPL v1.2 — Riuso PA (Art. 68-69 CAD)
+  
+  🌐 Repo:        https://github.com/zero419-web/Panzer-Core-Framework
 ================================================================================
+  ℹ️ Scopo: ispezione forense offline e audit Break-Glass su immagini,
+     screenshot o foto di schermo del Visore Sandbox 🔒👁️ (Vanila JS).
 
-  ℹ️ DESCRIZIONE E SCOPO OPERATIVO:
-  Applicazione web standalone utilizzabile anche in modalità Offline.
-  progettata per l'ispezione forense post-acquisizione e l'audit Break-Glass di immagini,
-  screenshot o foto di schermo acquisite dal Visore Sandbox isolato 🔒👁️.
-
-  🧩 MODULI E FUNZIONALITÀ PRINCIPALI:
-  1. 📥 Acquisizione & Parsing Multi-Profilo (Zero-Dependency Vanilla JS):
-     - Caricamento tramite Drag & Drop, incolla da clipboard (Ctrl+V / Cmd+V) o file picker.
-     - Profili di scansione adattiva: 🐢 Graduale Completo, 🤖 Robot (5 sezioni + mix CRC32),
-       ⚡ Rapido, 🧩 8 Parti + Zoom (griglia 4×2), 📱 Schermata/Visore, 🧠 Adattivo Totale e
-       📸 Foto/Riflessi (compensazione contrasto e inclinazioni).
-
-  2. 🔬 Estrazione & Validazione Watermark Forense 64×64 (Carico 32 Byte + CRC32):
-     - Decodifica del payload binario impresso dal Visore Sandbox e verifica d'integrità
-       matematica tramite checksum ✅ CRC32.
-     - Estrazione campi: 🏛️ ENTE CODE, ⌚ DATA TIME (offset dal 2020-01-01), 💻 DISPOSITIVO,
-       🫆 DEV-ID (4 byte / 8 char hex) e 🆔 (SID) = Sessione del Visore !
-     - Visualizzazione comparativa dell'immagine originale e della mappa Residuo High-Pass.
-
-  3. 🛡 Audit Forense & Verifica Break-Glass (Calcolo e Riscontro DEV-ID):
-     - Rilevamento automatico dei parametri hardware della postazione (💻 Rileva PC) oppure
-       selezione manuale (OS, Core CPU, Profilo RAM, Touch Points, Risoluzione, Color Depth,
-       TimeZone) in caso di audit eseguito su terminale differente.
-     - Ricalcolo unidirezionale del DEV-ID tramite HMAC-SHA256 (PANZER_PA_FORENSIC_WATERMARK_HMAC_V1)
-       a partire dal PIN Break-Glass (16–32 caratteri) senza esporre né invertire il segreto.
-
-  4. 🧹 Bonifica RAM & Hardening Client:
-     - Zeroization esplicita dei buffer binari in memoria (Uint8Array.fill(0)) e pulizia DOM
-       tramite pulsante "🧨 Bonifica e stop" per impedire la persistenza di tracce in RAM.
+  🧩 Funzionalità principali:
+  1. 📥 Acquisizione & Scansione.
+  
+  2. 🔬 Estrazione & Audit: payload 32 byte con recupero ECC su 28 byte
+     e verifica CRC32 (ENTE, DATA/ORA, POSTAZIONE, DEV-ID, SID), residuo
+     High-Pass, registro di audit con filtro verificati e copia log visibile.
+  
+  3. 🔐 Break-Glass & Bonifica: calcolo DEV-ID (HMAC-SHA256 + SHA-256) da PIN
+     (16–32 char) e parametri postazione, CSP restrittiva e zeroization RAM.
 ================================================================================
 -->
 <!DOCTYPE html>
