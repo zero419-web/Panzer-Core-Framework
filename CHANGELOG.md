@@ -789,6 +789,30 @@
 
 <br>
 <details>
+<summary><strong>🔬🧬 NOVITÀ v3.4 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+
+<br>
+
+- 🪳🧮 **Recupero ECC Mirato sul Blocco da 28 Byte (`recoverBlock28WithEcc`, `solveEccAt`, `parsePayload32`):** <br> Introdotta la correzione su sindrome a 6 byte (`ECC_COLUMNS`) per i byte `0..27` del payload da 32 byte, con recupero a 1 byte nella decodifica standard e tentativo su 2 byte in posizione ignota o fino a 4 byte tra gli 8 meno affidabili (`weakBytes`) in decodifica profonda prima della validazione strutturale e del controllo `CRC32`.
+
+  - ℹ️ **Cosa fa:** aumenta la tolleranza ai byte alterati durante l'estrazione del payload forense mantenendo la verifica finale d'integrità `CRC32`.
+
+<br>
+
+- 🛑🎛️ **Controllo Ciclo di Scansione, Blocco Input & Stima Scale Periodiche (`isScanCancelled`, `scanToken`, `setScanProfileLock`, `syncScanButtonState`, `estimatePeriodicScaleHints`):** <br> Introdotti il token progressivo di sessione per l'interruzione pulita delle routine asincrone, il blocco/sblocco coerente di caricamento immagine e selettore profilo, la stima periodica delle scale candidate e il raggruppamento degli aggiornamenti di stato/cronometro per mantenere fluida l'interfaccia.
+
+  - ℹ️ **Cosa fa:** evita sovrapposizioni tra scansioni o modifiche accidentali durante l'analisi e riduce i ridisegni UI durante il calcolo.
+
+<br>
+
+- 📋🗂️ **Copia Log Visibile & Sincronizzazione Titolo (`copyLogBtn`, `syncHeadingFromDocumentTitle`):** <br> Aggiunta la copia del registro di audit in ordine cronologico sulle sole righe visibili (`📋 Copia`) e l'allineamento automatico dell'intestazione `<h1>` al `<title>` del documento tramite `MutationObserver`.
+
+  - ℹ️ **Cosa fa:** permette di esportare rapidamente il log filtrato di sessione e mantiene sincronizzati titolo scheda e intestazione principale.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v3.3 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>

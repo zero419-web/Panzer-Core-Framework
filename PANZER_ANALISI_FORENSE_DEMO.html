@@ -2,7 +2,7 @@
 ================================================================================
   🔬🧬 PANZER ANALISI FORENSE DEMO
   ( PANZER_ANALISI_FORENSE_DEMO.html )
-  v3.3
+  v3.4
   
   ⚠️ NOTA: Si ricorda che questo e un modolo sperimentale e non si garantisce la funzionalità.
 ================================================================================
@@ -66,7 +66,7 @@
   ">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.3 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.4 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -1806,7 +1806,7 @@
        * @param {number} h Altezza.
        * @returns {Float32Array} Matrice ripiegata 64×64.
        */
-      const foldEdgeWeighted = (g, w, h, rad = 2, kw = 1) => {
+      const foldEdgeWeighted = (g, w, h, rad = 2, kw = 1, inv = null) => {
         const mean = boxBlur2D(g, w, h, rad);
         const energy = new Float32Array(w * h);
         for (let i = 0; i < energy.length; i++) {
@@ -1822,7 +1822,7 @@
           for (let x = 2; x < w - 2; x++) {
             const i = row + x;
             const v = Math.max(-HP_CLIP, Math.min(HP_CLIP, g[i] - mean[i]));
-            const weight = 1 / (1 + kw * local[i] * local[i]);
+            const weight = inv ? 1 / Math.pow(inv.c + local[i], inv.p) : 1 / (1 + kw * local[i] * local[i]);
             const c = (y & 63) * PANZER_BLOCK_SIZE + (x & 63);
             sum[c] += weight * v;
             weights[c] += weight;
@@ -3459,6 +3459,11 @@
        * @param {number} [token=scanToken] Token della scansione attiva.
        * @returns {Promise<?Object>} Risultato forense oppure null.
        */
+      /**
+       * Varianti di filtro per la decodifica fotografica: standard, fine (foto compresse) e due a varianza inversa
+       * (pesi morbidi 1/(c+σ²)^p che non escludono le zone a basso segnale).
+       */
+      const FOLD_VARIANTS = [[2, 1, null], [1, 0.1, null], [1, 0, { c: 1, p: 1 }], [2, 0, { c: 4, p: 1 }]];
       let photoTrace = [];
       const runPhotoLock = async (baseGray, w, h, onProgress, token = scanToken) => {
         photoTrace = [];
@@ -3508,9 +3513,9 @@
               photoTrace.push({ sc: sc0, th: lat.theta, score: lat.score });
               const f = Math.max(1, Math.floor(0.7 / sc0));
               const lv = getLevel(f);
-              const fold = (sc, th, size, rad = 2, kw = 1) => {
+              const fold = (sc, th, size, rad = 2, kw = 1, inv = null) => {
                 const plane = samplePlane(lv.g, lv.w, lv.h, cx / f, cy / f, sc * f, th, size, size);
-                const F = foldEdgeWeighted(plane, size, size, rad, kw);
+                const F = foldEdgeWeighted(plane, size, size, rad, kw, inv);
                 plane.fill(0);
                 return F;
               };
@@ -3555,9 +3560,9 @@
               decodeLoop:
               for (const size of sizes) {
                 for (const [dsc, dth] of jitter) {
-                  for (const [rad, kw] of [[2, 1], [1, 0.1]]) {
+                  for (const [rad, kw, inv] of FOLD_VARIANTS) {
                     const scx = best.sc * (1 + dsc), thx = best.th + dth;
-                    const F = fold(scx, thx, size, rad, kw);
+                    const F = fold(scx, thx, size, rad, kw, inv);
                     const hit = searchFolded(F);
                     F.fill(0);
                     if (hit) {
@@ -3629,9 +3634,9 @@
               const cnt = (Math.floor((w - span) / stride) + 1) * (Math.floor((h - span) / stride) + 1);
               if (cnt > 100) stride *= Math.sqrt(cnt / 100);
             }
-            const fold = (cx, cy, sc, th, size, rad = 2, kw = 1) => {
+            const fold = (cx, cy, sc, th, size, rad = 2, kw = 1, inv = null) => {
               const plane = samplePlane(lv.g, lv.w, lv.h, cx / f, cy / f, sc * f, th, size, size);
-              const F = foldEdgeWeighted(plane, size, size, rad, kw);
+              const F = foldEdgeWeighted(plane, size, size, rad, kw, inv);
               plane.fill(0);
               return F;
             };
@@ -3686,9 +3691,9 @@
               tileLoop:
               for (const size of [E, Math.round(E * 1.5 / 32) * 32]) {
                 for (const [dsc, dth] of jit) {
-                  for (const [rad, kw] of [[2, 1], [1, 0.1]]) {
+                  for (const [rad, kw, inv] of FOLD_VARIANTS) {
                     const scx = best.sc * (1 + dsc), thx = best.th + dth;
-                    const F = fold(cx, cy, scx, thx, size, rad, kw);
+                    const F = fold(cx, cy, scx, thx, size, rad, kw, inv);
                     const hit = searchFolded(F);
                     F.fill(0);
                     if (hit) {
@@ -3725,9 +3730,9 @@
               onProgress('🔀 Incrocio finestre · ' + ranked.length + ' candidate · allineamento di fase');
               await tick();
               consensus:
-              for (const [rad, kw] of [[2, 1], [1, 0.1]]) {
+              for (const [rad, kw, inv] of FOLD_VARIANTS) {
                 if (performance.now() - t0 > BUDGET_MS * 1.6) break;
-                const folds = ranked.map((c) => fold(c.cx, c.cy, bestRef.sc, bestRef.th, E, rad, kw));
+                const folds = ranked.map((c) => fold(c.cx, c.cy, bestRef.sc, bestRef.th, E, rad, kw, inv));
                 for (let r = 0; r < Math.min(rad === 2 ? 2 : 1, folds.length) && !result; r++) {
                   const ref = folds[r];
                   let nr = 0;
