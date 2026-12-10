@@ -801,6 +801,23 @@
 
 <br>
 <details>
+<summary><strong>🔬🧬 NOVITÀ v3.8 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+<br>
+
+- 🟩🔎 **Popup Dettaglio Tag Forense 64×64 sul Riquadro Verde (<code>showFoundResidual</code>, <code>openTagModal</code>, <code>foundTagHit</code>):** <br> Mantenuta pulita la panoramica del <em>Residuo High-Pass</em> con il solo bordo verde sul blocco 64×64 valido e introdotto il modale dedicato <code>openTagModal</code> all'apertura su clic del riquadro verde, con visualizzazione ingrandita del tag allineato alla fase del decoder, chiusura tramite <code>Esc</code> / pulsante / clic esterno e ripristino del focus.
+
+  - ℹ️ **Cosa fa:** consente di ispezionare nel dettaglio il tag 64×64 rilevato senza sovrapporre scritte all'anteprima del residuo.
+
+<br>
+
+- 🖼️🛡️ **Validazione Formati Immagine, Magic Bytes & Fallback Decodifica (<code>isSupportedImageBlob</code>, <code>matchesKnownImageMagicBytes</code>, <code>loadImageBlob</code>):** <br> Aggiunto il controllo dimensionale (tetto a 64 MB), l'esclusione di <code>SVG</code>, la verifica delle firme binarie (<em>magic bytes</em>) e dell'estensione, oltre al blocco temporaneo dei controlli di acquisizione e al ripiego su <code>FileReader</code> (DataURL) in caso di errore di decodifica da <em>Object URL</em>.
+
+  - ℹ️ **Cosa fa:** previene l'acquisizione di file non supportati o sovradimensionati e rende più affidabile il caricamento locale delle immagini.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v3.7 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>

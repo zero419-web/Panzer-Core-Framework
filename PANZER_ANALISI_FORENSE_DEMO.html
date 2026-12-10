@@ -1,6 +1,6 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.7 (PANZER_ANALISI_FORENSE_DEMO.html)
+  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.8 (PANZER_ANALISI_FORENSE_DEMO.html)
   
   ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
@@ -38,7 +38,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none';">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.7 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.8 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -59,6 +59,14 @@
       --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     }
     *, *::before, *::after { box-sizing: border-box; }
+    #resCanvas.has-tag { cursor: pointer; }
+    .tag-modal { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 7, 12, 0.78); }
+    .tag-modal__box { max-width: min(96vw, 620px); max-height: 94vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6); }
+    .tag-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--text); font: 600 14px/1.35 var(--sans); }
+    .tag-modal__close { flex: none; cursor: pointer; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font: 600 13px var(--sans); }
+    .tag-modal__close:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+    .tag-modal canvas { display: block; width: min(86vw, 512px); height: auto; aspect-ratio: 1; margin: 0 auto; border: 3px solid var(--ok); border-radius: 4px; image-rendering: pixelated; background: #000; }
+    .tag-modal__note { margin-top: 10px; color: var(--muted); font: 12px/1.4 var(--sans); }
     html, body {
       margin: 0;
       padding: 0;
@@ -4165,9 +4173,76 @@
         }
       };
 
+      /** Ultimo riquadro verde disegnato: poligono in pixel canvas + miniatura del tag + testo (per il popup). */
+      let foundTagHit = null;
+
       /**
-       * 🟩🔬 Residuo High-Pass con la posizione del ritrovamento: panoramica dell'intera immagine con un rettangolo
-       * verde (bordo 3 px) sull'area che ha prodotto il CRC32 valido, più il dettaglio del residuo in miniatura.
+       * 🟩🔎 Apre il popup con il dettaglio del tag 64×64 (celle 4×4 ingrandite). Chiusura: ✕, Esc o clic fuori.
+       * @param {{tag:HTMLCanvasElement, title:string, note:string}} info Dati del tag trovato.
+       * @returns {void}
+       */
+      const openTagModal = (info) => {
+        const prevFocus = document.activeElement;
+        const overlay = document.createElement('div');
+        overlay.className = 'tag-modal';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.setAttribute('aria-label', 'Dettaglio tag forense 64×64');
+        const box = document.createElement('div');
+        box.className = 'tag-modal__box';
+        const head = document.createElement('div');
+        head.className = 'tag-modal__head';
+        const title = document.createElement('span');
+        title.textContent = info.title;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'tag-modal__close';
+        close.textContent = '✕ Chiudi';
+        close.title = 'Chiude il dettaglio del tag (Esc)';
+        head.append(title, close);
+        const cv = document.createElement('canvas');
+        cv.width = 512; cv.height = 512;
+        const cx = cv.getContext('2d');
+        if (cx) { cx.imageSmoothingEnabled = false; cx.drawImage(info.tag, 0, 0, info.tag.width, info.tag.height, 0, 0, 512, 512); }
+        const note = document.createElement('div');
+        note.className = 'tag-modal__note';
+        note.textContent = info.note;
+        box.append(head, cv, note);
+        overlay.appendChild(box);
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeModal(); } };
+        const closeModal = () => {
+          document.removeEventListener('keydown', onKey, true);
+          overlay.remove();
+          try { if (prevFocus && prevFocus.focus) prevFocus.focus(); } catch (_) { /* focus non disponibile */ }
+        };
+        close.addEventListener('click', closeModal);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(overlay);
+        close.focus();
+      };
+
+      resCanvas.addEventListener('click', (ev) => {
+        if (!foundTagHit || !resCanvas.width) return;
+        const r = resCanvas.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const x = (ev.clientX - r.left) * resCanvas.width / r.width;
+        const y = (ev.clientY - r.top) * resCanvas.height / r.height;
+        const pts = foundTagHit.pts;
+        // dentro il poligono (ray casting) oppure entro una tolleranza di 10 px dal baricentro, per i riquadri molto piccoli
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+          if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi) inside = !inside;
+        }
+        const near = Math.hypot(x - foundTagHit.mx, y - foundTagHit.my) <= 10 * (resCanvas.width / r.width);
+        if (inside || near) openTagModal(foundTagHit);
+      });
+
+      /**
+       * 🟩🔬 Residuo High-Pass con il tag forense: panoramica dell'intera immagine con un riquadro verde (bordo 3 px)
+       * sul blocco 64×64 esatto che ha prodotto il CRC32 valido (posizione e fase del decoder). Nessuna sovrapposizione:
+       * il dettaglio del tag 64×64 allineato (16×16 celle da 4×4) si apre in un popup cliccando il riquadro verde.
        * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
        * @param {number} w Larghezza.
        * @param {number} h Altezza.
@@ -4176,17 +4251,43 @@
        * @returns {void}
        */
       const showFoundResidual = (baseGray, w, h, top, caption) => {
+        const N = PANZER_BLOCK_SIZE;
+        const scale = Number(top.scale) > 0 ? Number(top.scale) : 1;
+        const ph = top.photo || null;
+        const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
+        const phase = Array.isArray(top.phase) && top.phase.length === 2 ? top.phase : null;
+        const DEG = 180 / Math.PI;
+        // Piano di decodifica → immagine sorgente (finestra raddrizzata per le foto, ritaglio ridimensionato negli altri casi)
+        let pw, ph2, toSrc, cs = 1, sn = 0;
+        if (ph) {
+          pw = ph.size; ph2 = ph.size;
+          cs = Math.cos(ph.theta); sn = Math.sin(ph.theta);
+          toSrc = (px, py) => [ph.cx + ((px - pw / 2) * cs - (py - ph2 / 2) * sn) / scale, ph.cy + ((px - pw / 2) * sn + (py - ph2 / 2) * cs) / scale];
+        } else {
+          const x0 = Math.floor(win[0] * w), y0 = Math.floor(win[1] * h);
+          const x1 = Math.max(x0 + 1, Math.floor(win[2] * w)), y1 = Math.max(y0 + 1, Math.floor(win[3] * h));
+          pw = Math.max(1, Math.round((x1 - x0) * scale)); ph2 = Math.max(1, Math.round((y1 - y0) * scale));
+          toSrc = (px, py) => [x0 + px / scale, y0 + py / scale];
+        }
+        // Blocco 64×64 valido più vicino al centro del piano (origine = fase del decoder)
+        let block = null;
+        if (phase && pw >= N + phase[0] && ph2 >= N + phase[1]) {
+          const ox = phase[0], oy = phase[1];
+          const ix = Math.max(0, Math.min(Math.floor((pw - N - ox) / N), Math.round((pw / 2 - N / 2 - ox) / N)));
+          const iy = Math.max(0, Math.min(Math.floor((ph2 - N - oy) / N), Math.round((ph2 / 2 - N / 2 - oy) / N)));
+          const bx = ox + ix * N, by = oy + iy * N;
+          const c = toSrc(bx + N / 2, by + N / 2);
+          block = { bx, by, ix, iy, ox, oy, corners: [toSrc(bx, by), toSrc(bx + N, by), toSrc(bx + N, by + N), toSrc(bx, by + N)], center: c };
+        }
+        const where = block ? ` · 🟩 tag 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})` : '';
+        const cap = caption + where;
         // Prima il dettaglio alla scala vincente: se la panoramica fallisce resta almeno quello
-        renderFoundDetail(baseGray, w, h, top, caption);
-        let lv = null;
+        foundTagHit = null;
+        resCanvas.classList.remove('has-tag');
+        resCanvas.removeAttribute('title');
+        renderFoundDetail(baseGray, w, h, top, cap);
+        let lv = null, lv2 = null;
         try {
-          const snap = document.createElement('canvas');
-          snap.width = resCanvas.width;
-          snap.height = resCanvas.height;
-          const sctx = snap.getContext('2d');
-          if (!sctx) return;
-          sctx.drawImage(resCanvas, 0, 0);
-
           // Panoramica: l'immagine intera ridotta a ~440 px, residuo normalizzato per contrasto
           const f = Math.max(1, Math.ceil(Math.max(w, h) / 440));
           lv = boxDownsample(baseGray, w, h, f);
@@ -4194,52 +4295,73 @@
           const hp = new Float32Array(lv.w * lv.h);
           let acc = 0;
           for (let i = 0; i < hp.length; i++) { hp[i] = lv.g[i] - blur[i]; acc += hp[i] * hp[i]; }
-          const sd = Math.sqrt(acc / Math.max(1, hp.length)) || 1;
-          const gain = 1.25 / sd;
+          const gain = 1.25 / (Math.sqrt(acc / Math.max(1, hp.length)) || 1);
           for (let i = 0; i < hp.length; i++) hp[i] *= gain;
           blur.fill(0);
-          renderResidual(hp, lv.w, lv.h, { force: true, caption });
+          renderResidual(hp, lv.w, lv.h, { force: true, caption: cap });
           hp.fill(0);
+          if (!block) return;
 
           const ctx = resCanvas.getContext('2d');
           if (!ctx) return;
-          const cw = resCanvas.width, ch = resCanvas.height;
-          const kx = cw / w, ky = ch / h;
+          const cw = resCanvas.width, chh = resCanvas.height;
+          const kx = cw / w, ky = chh / h;
+          const pts = block.corners.map(([sx, sy]) => [sx * kx, sy * ky]);
+
+          // Tag 64×64: il ripiegamento di una zona di ~11×11 blocchi attorno al blocco valido, allineato alla fase
+          const reg = 11;
+          const rx0 = Math.max(0, block.ix - 5) * N, ry0 = Math.max(0, block.iy - 5) * N;
+          const rw = Math.min(reg * N, Math.floor((pw - rx0) / N) * N + (pw - rx0) % N) , rh = Math.min(reg * N, Math.floor((ph2 - ry0) / N) * N + (ph2 - ry0) % N);
+          const fz = Math.max(1, Math.floor(0.7 / scale));
+          lv2 = boxDownsample(baseGray, w, h, fz);
+          const mid = toSrc(rx0 + rw / 2, ry0 + rh / 2);
+          const plane = samplePlane(lv2.g, lv2.w, lv2.h, mid[0] / fz, mid[1] / fz, scale * fz, ph ? ph.theta : 0, rw, rh);
+          const F = foldEdgeWeighted(plane, rw, rh);
+          plane.fill(0);
+          let acc2 = 0;
+          for (let i = 0; i < F.length; i++) acc2 += F[i] * F[i];
+          const g2 = 40 / (Math.sqrt(acc2 / F.length) || 1);
+
           ctx.save();
           ctx.lineWidth = 3;
           ctx.lineJoin = 'round';
           ctx.strokeStyle = '#22c55e';
-          if (top.photo) {
-            // Finestra raddrizzata: rettangolo ruotato, con gli stessi angoli del campionamento
-            const ph = top.photo;
-            const half = ph.size / 2;
-            const cs = Math.cos(ph.theta), sn = Math.sin(ph.theta);
-            ctx.beginPath();
-            [[-half, -half], [half, -half], [half, half], [-half, half]].forEach(([dx, dy], i) => {
-              const px = (ph.cx + (dx * cs - dy * sn) / top.scale) * kx;
-              const py = (ph.cy + (dx * sn + dy * cs) / top.scale) * ky;
-              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-            });
-            ctx.closePath();
-            ctx.stroke();
-          } else {
-            const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
-            const x0 = Math.max(1.5, win[0] * cw), y0 = Math.max(1.5, win[1] * ch);
-            const x1 = Math.min(cw - 1.5, win[2] * cw), y1 = Math.min(ch - 1.5, win[3] * ch);
-            ctx.strokeRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+          // Tag 64×64 allineato alla fase (per il popup, non disegnato sull'immagine)
+          const tag = document.createElement('canvas');
+          tag.width = N; tag.height = N;
+          const tctx = tag.getContext('2d');
+          const timg = tctx.createImageData(N, N);
+          for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+              const v = Math.max(0, Math.min(255, Math.round(128 + F[((y + block.oy) & 63) * N + ((x + block.ox) & 63)] * g2)));
+              const p = (y * N + x) * 4;
+              timg.data[p] = v; timg.data[p + 1] = v; timg.data[p + 2] = v; timg.data[p + 3] = 255;
+            }
           }
-          // Miniatura del dettaglio (la mappa alla scala vincente) in basso a destra, con lo stesso bordo verde
-          const side = Math.round(Math.min(cw, ch) * 0.38);
-          if (side >= 48) {
-            const ix = cw - side - 6, iy = ch - side - 6;
-            ctx.drawImage(snap, 0, 0, snap.width, snap.height, ix, iy, side, side);
-            ctx.strokeRect(ix - 1.5, iy - 1.5, side + 3, side + 3);
-          }
+          tctx.putImageData(timg, 0, 0);
+          // Solo il blocco 64×64 sull'immagine: bordo verde 3 px con leggero riempimento per vederlo anche quando è piccolo
+          ctx.beginPath();
+          pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(34,197,94,0.28)';
+          ctx.fill();
+          ctx.stroke();
+          foundTagHit = {
+            pts,
+            mx: pts.reduce((acc, q) => acc + q[0], 0) / 4,
+            my: pts.reduce((acc, q) => acc + q[1], 0) / 4,
+            tag,
+            title: `🟩 Tag forense 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})`,
+            note: `Blocco valido (fase ${block.ox}, ${block.oy}) · 16×16 celle da 4×4 px, ogni cella è un bit del payload. Immagine: residuo High-Pass ripiegato su 64×64 e allineato alla fase del decoder.`
+          };
+          resCanvas.classList.add('has-tag');
+          resCanvas.title = '🟩 Clicca il riquadro verde per vedere il tag 64×64 in dettaglio';
           ctx.restore();
         } catch (_) {
           // il dettaglio è già visibile
         } finally {
           if (lv && lv.owned) lv.g.fill(0);
+          if (lv2 && lv2.owned) lv2.g.fill(0);
         }
       };
 
@@ -4257,6 +4379,8 @@
         }
 
         const currentToken = ++scanToken;
+        foundTagHit = null;
+        resCanvas.classList.remove('has-tag');
         isRunning = true;
         setImageInputLock(true);
         setScanProfileLock(true);
@@ -4365,7 +4489,7 @@
           } else {
             setFoundTable(top);
             const stageInfo = top.stage ? ' · 🧭 fase: ' + (STAGE_LABELS[top.stage] || top.stage) : '';
-            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×) · 🟩 area evidenziata`);
+            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×) `);
             setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + (1 / top.scale).toFixed(3) + '× · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
             if (typeof window.__paAppendAuditLog === 'function') {
               window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (×${(1 / top.scale).toFixed(2)}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
@@ -4608,6 +4732,9 @@
         syncScanButtonState();
         fileLabel.textContent = '📄 Nessun file acquisito';
         origPreview.removeAttribute('src');
+        foundTagHit = null;
+        resCanvas.classList.remove('has-tag');
+        resCanvas.removeAttribute('title');
         const ctx = resCanvas.getContext('2d');
         if (ctx) ctx.clearRect(0, 0, resCanvas.width, resCanvas.height);
         resCanvas.width = 0;
