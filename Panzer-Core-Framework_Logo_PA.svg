@@ -63,6 +63,7 @@
       </g>
       <rect x="136" y="216" width="94" height="4" rx="2" fill="url(#gold)" stroke="#0f172a"/>
     </g>
+    <text x="180" y="260" text-anchor="middle" dominant-baseline="central" font-family="'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif" font-size="20">⚙️🪖</text>
     <path d="M102 111C84 82 114 50 174 50C234 50 276 74 274 106C272 125 253 132 237 123C206 109 140 106 102 111Z" fill="url(#beret)" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
     <path d="M212 68C238 75 256 93 250 114" fill="none" stroke="#091124" stroke-width="3" stroke-linecap="round" opacity=".55"/>
     <path d="M102 108Q180 94 256 110L254 120Q180 104 104 118Z" fill="#0f172a"/>
