@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="70 35 220 320" width="360" height="360" role="img" aria-label="Mascotte PA Panzer">
-<defs>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="52 35 256 350" width="400" height="392" role="img" aria-label="Mascotte PA Panzer">
+  <defs>
     <linearGradient id="sBody" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#2563eb"/>
       <stop offset="50%" stop-color="#1d4ed8"/>
@@ -66,9 +66,13 @@
     <path d="M102 111C84 82 114 50 174 50C234 50 276 74 274 106C272 125 253 132 237 123C206 109 140 106 102 111Z" fill="url(#beret)" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"/>
     <path d="M212 68C238 75 256 93 250 114" fill="none" stroke="#091124" stroke-width="3" stroke-linecap="round" opacity=".55"/>
     <path d="M102 108Q180 94 256 110L254 120Q180 104 104 118Z" fill="#0f172a"/>
-    <g transform="translate(148,84)">
+    <g transform="translate(146,83)">
       <ellipse cx="0" cy="0" rx="11" ry="13" fill="#0f172a" stroke="url(#gold)" stroke-width="2.5"/>
       <polygon points="0,-8 2.5,-2.5 8,-2.5 3.5,1 5,6.5 0,3 -5,6.5 -3.5,1 -8,-2.5 -2.5,-2.5" fill="url(#gold)"/>
+    </g>
+    <g transform="translate(164,85) rotate(7)">
+      <text x="0" y="0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="10.5" font-weight="900" fill="url(#gold)" stroke="#0f172a" stroke-width="2.4" paint-order="stroke" letter-spacing="0.3">EUPL-1. 2</text>
+      <text x="53" y="0.5" dominant-baseline="alphabetic" font-family="'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif" font-size="10">🇮🇹🇪🇺</text>
     </g>
     <g transform="rotate(105 108 215)">
       <circle cx="108" cy="215" r="11" fill="#1e3a8a" stroke="#0f172a" stroke-width="3.5"/>
