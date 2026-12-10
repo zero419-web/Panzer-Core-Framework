@@ -789,6 +789,36 @@
 
 <br>
 <details>
+<summary><strong>🔬🧬 NOVITÀ v3.6 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+
+<br>
+
+- 🧭🧲 **Catena di Aggancio Reticolo & Profili (<code>runGridLock</code>, <code>runPhotoLock</code>, <code>runPhotoTiles</code>, <code>runExtraction</code>):** <br> Prima dell'esecuzione dei profili (inclusa la <em>Progressiva Completa</em>), il motore esegue l'aggancio diretto della griglia sulle pagine rilevate (<code>runGridLock</code>), quindi l'aggancio fotografico multi-area con piramide/sub-armoniche e pre-classifica energetica (<code>runPhotoLock</code>, su tutti i profili tranne <em>Acquisizione Schermo/Visore</em>) e, sui profili robusti, le tessere indipendenti con allineamento di fase e mosaico a celle (<code>runPhotoTiles</code>), fermandosi al primo riscontro con <code>CRC32</code> valido.
+
+  - ℹ️ **Cosa fa:** riduce i tempi sui riscontri a reticolo o inclinazione nota e aumenta il recupero su foto sfocate, inclinate o danneggiate localmente prima di passare alle ricerche a scala.
+
+<br>
+
+- 🟩🔬 **Panoramica con Riquadro Verde & Dettaglio alla Scala Vincente (<code>showFoundResidual</code>, <code>renderFoundDetail</code>):** <br> Aggiornata la visualizzazione finale del <em>Residuo High-Pass</em> mostrando la panoramica dell'immagine con rettangolo verde (o poligono ruotato per le finestre fotografiche) sull'area vincente e miniatura del residuo alla scala rilevata.
+
+  - ℹ️ **Cosa fa:** rende immediata l'individuazione visiva della porzione d'immagine in cui è stato estratto il watermark verificato.
+
+<br>
+
+- 🏋️📐 **Riduzione Risoluzione su Foto Pesanti & Telemetria di Sessione (<code>runExtraction</code>, <code>__paAppendAuditLog</code>):** <br> Introdotto il ridimensionamento proporzionale oltre i 16 megapixel (<code>MAX_WORK_PIXELS = 16000000</code>), il registro automatico di avvio/esito nel <em>Registro di Audit Forense</em> e l'indicazione della fase/stadio vincente nell'esito.
+
+  - ℹ️ **Cosa fa:** mantiene fluida l'analisi su immagini ad altissima risoluzione e traccia in modo coerente fase, regione e ingrandimento di ciascun riscontro.
+
+<br>
+
+- 🪟🎛️ **Chiusura Modale Break-Glass con <code>ESC</code>, Blocco Scroll Sfondo & Aggiornamento Automatico (<code>openModal</code>, <code>closeModal</code>, <code>syncAuditWithExtracted</code>):** <br> Aggiunta la chiusura tramite tasto <code>Escape</code>, il blocco dello scorrimento esterno durante l'apertura del modale, il ripristino del focus sul pulsante di apertura e l'allineamento automatico del confronto <code>DEV-ID</code> calcolato vs estratto al mutare della tabella forense o all'inserimento di un nuovo PIN.
+
+  - ℹ️ **Cosa fa:** migliora l'ergonomia e la sicurezza della verifica <em>Break-Glass</em> evitando scroll accidentali e mantenendo sincronizzato l'esito del confronto.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v3.4 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>

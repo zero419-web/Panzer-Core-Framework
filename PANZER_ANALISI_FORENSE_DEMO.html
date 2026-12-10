@@ -1,26 +1,31 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.4 (PANZER_ANALISI_FORENSE_DEMO.html)
+  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.6 (PANZER_ANALISI_FORENSE_DEMO.html)
   
   ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
-  📦 Ecosistema:  ⚙️🪖 Panzer-Core-Framework (v7.9.60+ | SDK v2.3.9.3 | Viewer v1.6.3.0)
+  📦 Ecosistema:  ⚙️🪖 Panzer-Core-Framework
   
-  👤 Autore:      Valentino Aglianò (Perito Ind. Informatico 2013 / Idoneo ASMEL 2025)
+  👤 Autore:      Valentino Aglianò ( Perito Ind. Informatico 2013 / Idoneo ASMEL 2025 )
  
   ⚖️ Licenza:     🇪🇺 EUPL v1.2 — Riuso PA (Art. 68-69 CAD)
   
   🌐 Repo:        https://github.com/zero419-web/Panzer-Core-Framework
 ================================================================================
   ℹ️ Scopo: ispezione forense offline e audit Break-Glass su immagini,
-     screenshot o foto di schermo del Visore Sandbox 🔒👁️ (Vanila JS).
+     screenshot o foto di schermo del Visore Sandbox 🔒👁️ ( Vanilla JS 🍦).
 
   🧩 Funzionalità principali:
-  1. 📥 Acquisizione & Scansione.
+  1. 📥 Acquisizione & Scansione: 7 profili (🧭 Progressiva Completa che
+     esegue ⚡ Rapida, 🛰️ Robusta, 🧩 Segmentata, 📱 Schermo, 🧠 Adattiva,
+     📸 Fotografica). Prima di ogni profilo, aggancio del reticolo 64×64:
+     🧲 griglia (screenshot), 📐 foto (inclinazione, zoom, ottica, fino a 8K),
+     🧱 tessere e mosaico (danni locali, riflessi, zone sfocate).
   
   2. 🔬 Estrazione & Audit: payload 32 byte con recupero ECC su 28 byte
      e verifica CRC32 (ENTE, DATA/ORA, POSTAZIONE, DEV-ID, SID), residuo
-     High-Pass, registro di audit con filtro verificati e copia log visibile.
+     High-Pass con area di rilevamento evidenziata in verde 🟩, tabella
+     cumulativa, registro di audit con filtro verificati e copia log visibile.
   
   3. 🔐 Break-Glass & Bonifica: calcolo DEV-ID (HMAC-SHA256 + SHA-256) da PIN
      (16–32 char) e parametri postazione, CSP restrittiva e zeroization RAM.
@@ -48,7 +53,7 @@
   ">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.4 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.6 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -613,13 +618,13 @@
         <div class="field">
           <label for="scanProfile" title="Strategia di ricerca del watermark forense">🎛️ Profilo di analisi</label>
           <select id="scanProfile" title="Scegli la strategia di ricerca del watermark: più è completa, più richiede tempo">
-            <option value="gradual_all" selected title="Esegue in sequenza tutte le strategie, dalla più rapida alla più approfondita, fermandosi al primo riscontro">🧭 Progressiva Completa (reticolo → rapida → robusta → segmentata → schermo → adattiva → fotografica)</option>
-            <option value="robot_profile" title="Analizza 5 sezioni dell'immagine con correlazione mirata e verifica CRC32">🛰️ Robusta (5 sezioni + correlazione mirata CRC32)</option>
-            <option value="fast" title="Controllo veloce su centro, 8 segmenti e immagine intera">⚡ Rapida (centro, 8 segmenti, immagine intera)</option>
-            <option value="parts8_zoom" title="Griglia 4×2 ordinata per dettaglio con ricerca dell'ingrandimento">🧩 Segmentata + Scala (griglia 4×2, ricerca ingrandimento)</option>
-            <option value="screenshot" title="Per screenshot del visore: esclude le barre dell'interfaccia e analizza il documento a segmenti">📱 Acquisizione Schermo / Visore (esclude barre UI, 8 segmenti)</option>
-            <option value="adaptive_total" title="Regioni multiple, ritaglio automatico, ricerca scala e più passate">🧠 Adattiva Totale (regioni, ritaglio automatico, scala, multi-ciclo)</option>
-            <option value="phone_camera" title="Per foto da fotocamera: attenua i riflessi, gestisce zoom e inclinazione">📸 Acquisizione Fotografica (anti-riflesso, zoom, inclinazione)</option>
+            <option value="gradual_all" selected title="Prima l'aggancio al reticolo (🧲 griglia, 📐 foto, 🧱 tessere), poi tutti i profili in sequenza: ⚡ Rapida → 🛰️ Robusta → 🧩 Segmentata → 📱 Schermo → 🧠 Adattiva → 📸 Fotografica. Si ferma al primo CRC32 valido">🧭 Progressiva Completa (⚡ 🛰️ 🧩 📱 🧠 📸)</option>
+            <option value="fast" title="Aggancio reticolo e poi controllo veloce su centro, 8 segmenti e immagine intera, con scala dello zoom adattiva">⚡ Rapida (centro, 8 segmenti, scala adattiva)</option>
+            <option value="robot_profile" title="Aggancio reticolo e tessere indipendenti, poi 5 sezioni con correlazione mirata e verifica CRC32">🛰️ Robusta (5 sezioni, correlazione mirata, tessere)</option>
+            <option value="parts8_zoom" title="Aggancio reticolo, poi griglia 4×2 ordinata per dettaglio con ricerca dell'ingrandimento">🧩 Segmentata + Scala (griglia 4×2, ingrandimento)</option>
+            <option value="screenshot" title="Per screenshot del visore: solo aggancio della griglia, esclude le barre dell'interfaccia e analizza il documento a segmenti">📱 Acquisizione Schermo / Visore (esclude barre UI)</option>
+            <option value="adaptive_total" title="Aggancio reticolo e tessere indipendenti, poi regioni multiple, ritaglio automatico, ricerca scala e più passate">🧠 Adattiva Totale (regioni, ritaglio, scala, multi-ciclo, tessere)</option>
+            <option value="phone_camera" title="Per foto da fotocamera: aggancio reticolo e tessere, attenua i riflessi, gestisce zoom e inclinazione">📸 Acquisizione Fotografica (anti-riflesso, zoom, inclinazione, tessere)</option>
           </select>
         </div>
       </div>
@@ -1294,6 +1299,7 @@
         if (m) return 'Reticolo · pagina ' + m[1];
         if (n === 'foto·tessera') return 'Foto · tessera sana isolata';
         if (n === 'foto·incrocio') return 'Foto · incrocio di finestre sane';
+        if (n === 'foto·mosaico') return 'Foto · mosaico di celle pulite';
         m = n.match(/^foto·area-(\d)$/);
         if (m) return 'Foto raddrizzata · area ' + m[1];
         const map = {
@@ -1310,12 +1316,12 @@
       };
       /** Nomi leggibili delle fasi di analisi. */
       const STAGE_LABELS = {
-        'aggancio-griglia': '🧲 Aggancio reticolo', 'aggancio-foto': '📷 Aggancio fotografico', 'aggancio-tessere': '🧩 Tessere indipendenti', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
+        'aggancio-griglia': '🧲 Aggancio reticolo', 'aggancio-foto': '📐 Aggancio fotografico', 'aggancio-tessere': '🧱 Tessere indipendenti', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
         screenshot: '📱 Acquisizione schermo', adaptive_total: '🧠 Adattiva totale', phone_camera: '📸 Acquisizione fotografica'
       };
       const PROFILE_LABELS = {
-        gradual_all: 'Progressiva Completa', robot_profile: 'Robusta', fast: 'Rapida', parts8_zoom: 'Segmentata + Scala',
-        screenshot: 'Acquisizione Schermo/Visore', adaptive_total: 'Adattiva Totale', phone_camera: 'Acquisizione Fotografica'
+        gradual_all: '🧭 Progressiva Completa (⚡ 🛰️ 🧩 📱 🧠 📸)', robot_profile: '🛰️ Robusta', fast: '⚡ Rapida', parts8_zoom: '🧩 Segmentata + Scala',
+        screenshot: '📱 Acquisizione Schermo/Visore', adaptive_total: '🧠 Adattiva Totale', phone_camera: '📸 Acquisizione Fotografica'
       };
 
       /**
@@ -3446,6 +3452,117 @@
        * (pesi morbidi 1/(c+σ²)^p che non escludono le zone a basso segnale).
        */
       const FOLD_VARIANTS = [[2, 1, null], [1, 0.1, null], [1, 0, { c: 1, p: 1 }], [2, 0, { c: 4, p: 1 }]];
+      /**
+       * 🧱🧩 Mosaico a celle: dal piano raddrizzato ricava la matrice tessere × celle 4×4 e stima il pattern comune
+       * con la prima componente (iterazione di potenza). Ogni tessera riceve un guadagno: quelle bruciate, sfocate
+       * o rovinate valgono ~0, quelle pulite contano in pieno, anche se sparse. Restituisce il ripiegamento 64×64
+       * pesato per guadagno, da dare al decodificatore con ECC + CRC32.
+       * @param {Float32Array} pl Piano raddrizzato (size×size).
+       * @param {number} size Lato del piano.
+       * @param {number} rad Raggio del filtro passa-alto.
+       * @param {boolean} inv true = pesi a varianza inversa, false = pesi anti-bordo.
+       * @returns {?{F: Float32Array, used: number, total: number}} Ripiegamento e statistiche, oppure null.
+       */
+      const buildTileMosaic = (pl, size, rad, inv) => {
+        const N = PANZER_BLOCK_SIZE;
+        const m = boxBlur2D(pl, size, size, rad);
+        const en = new Float32Array(size * size);
+        for (let i = 0; i < en.length; i++) { const q = pl[i] - m[i]; en[i] = Math.min(400, q * q); }
+        const loc = boxBlur2D(en, size, size, 2);
+        const v = new Float32Array(size * size), pw = new Float32Array(size * size), ok = new Uint8Array(size * size);
+        for (let i = 0; i < v.length; i++) {
+          v[i] = Math.max(-6, Math.min(6, pl[i] - m[i]));
+          ok[i] = (pl[i] < 250 && pl[i] > 5) ? 1 : 0;
+          pw[i] = inv ? 1 / (1 + loc[i]) : 1 / (1 + loc[i] * loc[i]);
+        }
+        en.fill(0); loc.fill(0); m.fill(0);
+        // Fase delle celle dal ripiegamento semplice
+        const F0 = new Float64Array(N * N), c0 = new Float64Array(N * N);
+        for (let y = 2; y < size - 2; y++) {
+          for (let x = 2; x < size - 2; x++) {
+            const i = y * size + x, k = (y & 63) * N + (x & 63);
+            F0[k] += v[i] * pw[i] * ok[i]; c0[k] += pw[i] * ok[i];
+          }
+        }
+        for (let k = 0; k < F0.length; k++) F0[k] = c0[k] ? F0[k] / c0[k] : 0;
+        let ox = 0, oy = 0, bs = -1;
+        for (let sy = 0; sy < 4; sy++) {
+          for (let sx = 0; sx < 4; sx++) {
+            const cell = new Float64Array(256);
+            for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) cell[(((y + sy) & 63) >> 2) * 16 + (((x + sx) & 63) >> 2)] += F0[y * N + x] * BELL_1D[(y + sy) & 3] * BELL_1D[(x + sx) & 3];
+            let t = 0;
+            for (const q of cell) t += Math.abs(q);
+            if (t > bs) { bs = t; ox = sx; oy = sy; }
+          }
+        }
+        const nt = Math.floor((size - 4) / N);
+        const T = [], pos = [];
+        for (let ty = 0; ty < nt; ty++) {
+          for (let tx = 0; tx < nt; tx++) {
+            const t = new Float64Array(256);
+            let good = 0;
+            for (let y = 0; y < N; y++) {
+              for (let x = 0; x < N; x++) {
+                const Y = ty * N + y + 2, X = tx * N + x + 2, i = Y * size + X;
+                if (!ok[i]) continue;
+                good++;
+                t[(((Y + oy) & 63) >> 2) * 16 + (((X + ox) & 63) >> 2)] += v[i] * pw[i] * BELL_1D[(Y + oy) & 3] * BELL_1D[(X + ox) & 3];
+              }
+            }
+            if (good > N * N * 0.7) { T.push(t); pos.push([tx, ty]); }
+          }
+        }
+        if (T.length < 3) return null;
+        let p = new Float64Array(256);
+        for (const t of T) for (let c = 0; c < 256; c++) p[c] += t[c];
+        const norm = (a) => { let s = 0; for (const q of a) s += q * q; s = Math.sqrt(s) || 1; for (let i = 0; i < a.length; i++) a[i] /= s; };
+        norm(p);
+        const gain = new Float64Array(T.length);
+        for (let it = 0; it < 12; it++) {
+          const q = new Float64Array(256);
+          for (let k = 0; k < T.length; k++) {
+            let a = 0;
+            for (let c = 0; c < 256; c++) a += T[k][c] * p[c];
+            gain[k] = a;
+            for (let c = 0; c < 256; c++) q[c] += a * T[k][c];
+          }
+          p = q;
+          norm(p);
+        }
+        let sg = 0;
+        for (let k = 0; k < gain.length; k++) sg += gain[k];
+        if (sg < 0) for (let k = 0; k < gain.length; k++) gain[k] = -gain[k];
+        let gmax = 0;
+        for (const g of gain) if (g > gmax) gmax = g;
+        if (!(gmax > 0)) return null;
+        const wt = new Map();
+        let used = 0;
+        for (let k = 0; k < T.length; k++) {
+          const g = Math.max(0, gain[k]) / gmax;
+          wt.set(pos[k][1] * 1000 + pos[k][0], g);
+          if (g > 0.3) used++;
+        }
+        const S = new Float64Array(N * N), W = new Float64Array(N * N);
+        for (let ty = 0; ty < nt; ty++) {
+          for (let tx = 0; tx < nt; tx++) {
+            const wgt = wt.get(ty * 1000 + tx) || 0;
+            if (wgt <= 0) continue;
+            for (let y = 0; y < N; y++) {
+              for (let x = 0; x < N; x++) {
+                const Y = ty * N + y + 2, X = tx * N + x + 2, i = Y * size + X;
+                if (!ok[i]) continue;
+                const k = (Y & 63) * N + (X & 63);
+                S[k] += wgt * pw[i] * v[i]; W[k] += wgt * pw[i];
+              }
+            }
+          }
+        }
+        const F = new Float32Array(N * N);
+        for (let k = 0; k < F.length; k++) F[k] = W[k] ? S[k] / W[k] : 0;
+        v.fill(0); pw.fill(0);
+        return { F, used, total: T.length };
+      };
+
       let photoTrace = [];
       const runPhotoLock = async (baseGray, w, h, onProgress, token = scanToken) => {
         photoTrace = [];
@@ -3458,13 +3575,16 @@
           return levels.get(f);
         };
         const centers = [[0.5, 0.5], [0.32, 0.36], [0.68, 0.36], [0.32, 0.7], [0.68, 0.7]];
+        const visited = new Set();
         let result = null;
         try {
           for (let ci = 0; ci < centers.length && !result; ci++) {
             if (isScanCancelled(token) || performance.now() - t0 > BUDGET_MS) break;
             const [fx, fy] = centers[ci];
             const cx = fx * w, cy = fy * h;
-            onProgress('📷 Analisi fotografica · area ' + (ci + 1) + '/' + centers.length + ' · stima reticolo');
+            const ta0 = performance.now();
+            visited.add(ci);
+            onProgress('📐 Analisi fotografica · area ' + (ci + 1) + '/' + centers.length + ' · stima reticolo');
             await tick();
             if (isScanCancelled(token)) return null;
             // Passo 1: risoluzione piena. Passo 4: immagine ridotta, per zoom estremi dove il reticolo è larghissimo.
@@ -3486,13 +3606,47 @@
               if (lattices.every((o) => Math.abs(o.period / lt.period - 1) > 0.05)) lattices.push(lt);
             };
             for (const lt of found) addLat(lt);
-            for (const lt of found.slice(0, 1)) for (const k of [2, 3]) addLat({ ...lt, period: lt.period / k });
-            if (ci > 0) lattices.length = Math.min(lattices.length, 3);
+            for (const lt of found.slice(0, 2)) for (const k of [2, 3, 4]) addLat({ ...lt, period: lt.period / k, derived: true, parent: lt });
+            if (ci > 0) {
+              // Nelle aree successive si limitano i candidati principali, ma le loro sub-armoniche restano
+              const base = lattices.filter((l) => !l.derived).slice(0, 3);
+              const der = lattices.filter((l) => l.derived && base.includes(l.parent));
+              lattices.splice(0, lattices.length, ...base, ...der);
+            }
+            // 🎯 Pre-classifica: una passata grossolana di energia per ipotesi; il picco più netto (vs media) va per primo.
+            // Le periodicità spurie (bordi di zone danneggiate, moiré) hanno picchi poco marcati e scendono in coda.
+            for (const lt of lattices) {
+              if (lt.derived) continue;
+              const sc0q = PANZER_BLOCK_SIZE / lt.period;
+              const fq = Math.max(1, Math.floor(0.7 / sc0q));
+              const lvq = getLevel(fq);
+              const fitq = Math.floor(0.92 * Math.min(cx, w - cx, cy, h - cy) * 2 * sc0q / 32) * 32;
+              const sq = Math.max(128, Math.min(384, fitq));
+              let emax = 0, esum = 0, en = 0;
+              for (let ia = -2; ia <= 2; ia++) {
+                for (let is = -2; is <= 2; is++) {
+                  const plane = samplePlane(lvq.g, lvq.w, lvq.h, cx / fq, cy / fq, sc0q * (1 + is * 0.006) * fq, lt.theta + ia * 0.3 * DEG, sq, sq);
+                  const Fq = foldEdgeWeighted(plane, sq, sq);
+                  plane.fill(0);
+                  const e = foldEnergy([Fq]);
+                  Fq.fill(0);
+                  esum += e; en++;
+                  if (e > emax) emax = e;
+                }
+              }
+              lt.prom = emax / Math.max(1e-9, esum / en);
+              await tick();
+              if (isScanCancelled(token)) return null;
+            }
+            for (const lt of lattices) if (lt.derived) lt.prom = (lt.parent.prom || 1) * 0.6;
+            lattices.sort((a, b) => b.prom - a.prom);
+            // Tutte le ipotesi finiscono nella traccia (anche quelle che il tempo non permette di decodificare qui)
+            for (const lt of lattices) photoTrace.push({ sc: PANZER_BLOCK_SIZE / lt.period, th: lt.theta, score: lt.score, prom: lt.prom });
             for (let li = 0; li < lattices.length && !result; li++) {
               if (performance.now() - t0 > BUDGET_MS) break;
+              if (ci < centers.length - 1 && performance.now() - ta0 > 14000) break;
               const lat = lattices[li];
               const sc0 = PANZER_BLOCK_SIZE / lat.period;
-              photoTrace.push({ sc: sc0, th: lat.theta, score: lat.score });
               const f = Math.max(1, Math.floor(0.7 / sc0));
               const lv = getLevel(f);
               const fold = (sc, th, size, rad = 2, kw = 1, inv = null) => {
@@ -3503,6 +3657,8 @@
               };
               // Finestra di stima limitata all'immagine: con zoom estremo il reticolo occupa poche celle
               const fit0 = Math.floor(0.92 * Math.min(cx, w - cx, cy, h - cy) * 2 * sc0 / 32) * 32;
+              // Picco di energia piatto con finestra ampia disponibile: periodicità spuria, si passa oltre
+              if (lat.prom < 1.2 && fit0 >= 512) continue;
               const eSize = Math.max(128, Math.min(384, fit0));
               const energyOf = (sc, th) => {
                 const F = fold(sc, th, eSize);
@@ -3522,7 +3678,7 @@
                     const e = energyOf(sc, th);
                     if (e > best.e) best = { e, sc, th };
                     if (++n % 3 === 0) {
-                      onProgress('📷 Area ' + (ci + 1) + '/' + centers.length + ' · reticolo ' + (PANZER_BLOCK_SIZE / best.sc).toFixed(1) + ' px · inclinazione ' + (best.th / DEG).toFixed(2) + '°');
+                      onProgress('📐 Area ' + (ci + 1) + '/' + centers.length + ' · reticolo ' + (PANZER_BLOCK_SIZE / best.sc).toFixed(1) + ' px · inclinazione ' + (best.th / DEG).toFixed(2) + '°');
                       await tick();
                       if (isScanCancelled(token)) return null;
                     }
@@ -3539,10 +3695,17 @@
               // Due filtri: standard e "fine" (raggio 1, peso anti-testo ridotto) per foto molto compresse
               // Con finestre piccole (zoom estremo, pochi blocchi) la stima non basta: piccola ricerca locale su scala e angolo
               const jitter = fit < 512 ? [[0, 0], [-0.003, 0], [0.003, 0], [-0.006, 0], [0.006, 0], [0, -0.25 * DEG], [0, 0.25 * DEG], [-0.0045, 0], [0.0045, 0], [-0.009, 0], [0.009, 0]] : [[0, 0]];
+              // Ipotesi poco marcata (picco di energia ~ piatto): pochi tentativi, per non perdere tempo su periodicità spurie
+              const weak = lat.prom < 1.15 && fit >= 512;
+              const sizesUse = weak ? sizes.slice(0, 2) : sizes;
+              const variantsUse = weak ? FOLD_VARIANTS.slice(0, 2) : FOLD_VARIANTS;
+              const tc0 = performance.now();
               decodeLoop:
-              for (const size of sizes) {
+              for (const size of sizesUse) {
                 for (const [dsc, dth] of jitter) {
-                  for (const [rad, kw, inv] of FOLD_VARIANTS) {
+                  for (const [rad, kw, inv] of variantsUse) {
+                    // Tetto di tempo per ipotesi: una periodicità sbagliata non deve consumare il budget delle altre
+                    if (performance.now() - tc0 > 8000) break decodeLoop;
                     const scx = best.sc * (1 + dsc), thx = best.th + dth;
                     const F = fold(scx, thx, size, rad, kw, inv);
                     const hit = searchFolded(F);
@@ -3563,6 +3726,52 @@
                 if (isScanCancelled(token)) return null;
               }
             }
+            }
+          }
+          // 🔎 Scoperta residua: aree non ancora esplorate per il tempo (solo stima, nessuna decodifica);
+          // le ipotesi finiscono nella traccia e le userà lo stadio delle tessere.
+          if (!result && !isScanCancelled(token)) {
+            for (let ci = 0; ci < centers.length; ci++) {
+              if (visited.has(ci)) continue;
+              const [fx, fy] = centers[ci];
+              const cx = fx * w, cy = fy * h;
+              onProgress('🔎 Scoperta reticolo · area ' + (ci + 1) + '/' + centers.length);
+              await tick();
+              if (isScanCancelled(token)) return null;
+              const found = estimateLattice(baseGray, w, h, fx, fy).slice(0, 2).filter((lt) => lt.score >= 0.025);
+              const cand = [];
+              const addC = (lt) => {
+                const sc = PANZER_BLOCK_SIZE / lt.period;
+                if (sc < 0.03 || sc > 3.5) return;
+                if (cand.every((o) => Math.abs(o.period / lt.period - 1) > 0.05)) cand.push(lt);
+              };
+              for (const lt of found) addC(lt);
+              for (const lt of found) for (const k of [2, 3, 4]) addC({ ...lt, period: lt.period / k, derived: true, parent: lt });
+              for (const lt of cand) {
+                if (lt.derived) continue;
+                const sc0q = PANZER_BLOCK_SIZE / lt.period;
+                const fq = Math.max(1, Math.floor(0.7 / sc0q));
+                const lvq = getLevel(fq);
+                const fitq = Math.floor(0.92 * Math.min(cx, w - cx, cy, h - cy) * 2 * sc0q / 32) * 32;
+                const sq = Math.max(128, Math.min(384, fitq));
+                let emax = 0, esum = 0, en = 0;
+                for (let ia = -2; ia <= 2; ia++) {
+                  for (let is = -2; is <= 2; is++) {
+                    const plane = samplePlane(lvq.g, lvq.w, lvq.h, cx / fq, cy / fq, sc0q * (1 + is * 0.006) * fq, lt.theta + ia * 0.3 * DEG, sq, sq);
+                    const Fq = foldEdgeWeighted(plane, sq, sq);
+                    plane.fill(0);
+                    const e = foldEnergy([Fq]);
+                    Fq.fill(0);
+                    esum += e; en++;
+                    if (e > emax) emax = e;
+                  }
+                }
+                lt.prom = emax / Math.max(1e-9, esum / en);
+              }
+              for (const lt of cand) {
+                if (lt.derived) lt.prom = (lt.parent.prom || 1) * 0.6;
+                photoTrace.push({ sc: PANZER_BLOCK_SIZE / lt.period, th: lt.theta, score: lt.score, prom: lt.prom });
+              }
             }
           }
         } finally {
@@ -3587,12 +3796,12 @@
        */
       const runPhotoTiles = async (baseGray, w, h, onProgress, token = scanToken) => {
         const params = [];
-        for (const p of photoTrace.slice().sort((a, b) => (b.score || 0) - (a.score || 0))) {
+        for (const p of photoTrace.slice().sort((a, b) => (b.prom || 0) - (a.prom || 0))) {
           if (params.every((o) => Math.abs(o.sc / p.sc - 1) > 0.05)) params.push(p);
         }
         if (!params.length) return null;
         const t0 = performance.now();
-        const BUDGET_MS = 40000;
+        const BUDGET_MS = 100000;
         const DEG = Math.PI / 180;
         const levels = new Map();
         const getLevel = (f) => {
@@ -3601,7 +3810,7 @@
         };
         let result = null;
         try {
-          const nPar = Math.min(4, params.length);
+          const nPar = Math.min(8, params.length);
           for (let pi = 0; pi < nPar && !result; pi++) {
             const tp0 = performance.now();
             const paBudget = BUDGET_MS / nPar;
@@ -3628,7 +3837,7 @@
               F.fill(0);
               return e;
             };
-            onProgress('🧩 Tessere indipendenti · ipotesi ' + (pi + 1) + ' · reticolo ' + (PANZER_BLOCK_SIZE / sc0).toFixed(0) + ' px · classifica finestre');
+            onProgress('🧱 Tessere indipendenti · ipotesi ' + (pi + 1) + ' · reticolo ' + (PANZER_BLOCK_SIZE / sc0).toFixed(0) + ' px · classifica finestre');
             await tick();
             const cands = [];
             let n = 0;
@@ -3646,11 +3855,17 @@
             }
             cands.sort((a, b) => b.e - a.e);
             let bestRef = null;
+            const ranked0 = (cs) => {
+              const top = cs.slice(0, 6);
+              let sx = 0, sy = 0, sw = 0;
+              for (const c of top) { const wgt = Math.max(1e-6, c.e); sx += c.cx * wgt; sy += c.cy * wgt; sw += wgt; }
+              return { cx: sx / sw, cy: sy / sw };
+            };
             for (let ci = 0; ci < Math.min(6, cands.length) && !result; ci++) {
               if (isScanCancelled(token)) return result;
               if (performance.now() - tp0 > paBudget * 0.6) break;
               const { cx, cy } = cands[ci];
-              onProgress('🧩 Tessere indipendenti · ipotesi ' + (pi + 1) + ' · finestra ' + (ci + 1) + '/6 · raffinamento');
+              onProgress('🧱 Tessere indipendenti · ipotesi ' + (pi + 1) + ' · finestra ' + (ci + 1) + '/6 · raffinamento');
               let best = { e: -1, sc: sc0, th: th0 };
               let stepA = 0.3 * DEG, stepS = 0.006;
               for (let round = 0; round < 3; round++) {
@@ -3747,6 +3962,31 @@
                 for (const F of folds) F.fill(0);
               }
             }
+            // 🧱 Mosaico a celle: tessere sparse e pulite combinate con guadagno per tessera
+            if (!result && bestRef && performance.now() - t0 < BUDGET_MS * 1.8) {
+              const sub = ranked0(cands);
+              const mcx = sub.cx, mcy = sub.cy;
+              const mfit = Math.floor(0.92 * Math.min(mcx, w - mcx, mcy, h - mcy) * 2 * bestRef.sc / 64) * 64;
+              const msize = Math.max(256, Math.min(1536, mfit));
+              const tries = [[2, true, 0, 0], [2, false, 0, 0], [1, true, 0, 0], [2, true, -0.003, 0], [2, true, 0.003, 0], [2, true, 0, -0.25 * DEG], [2, true, 0, 0.25 * DEG]];
+              mosaicLoop:
+              for (const [rad, inv, dsc, dth] of tries) {
+                if (isScanCancelled(token)) return null;
+                if (performance.now() - t0 > BUDGET_MS * 1.8) break;
+                onProgress('🧱 Mosaico a celle · ipotesi ' + (pi + 1) + ' · combinazione tessere pulite');
+                await tick();
+                const scx = bestRef.sc * (1 + dsc), thx = bestRef.th + dth;
+                const plane = samplePlane(lv.g, lv.w, lv.h, mcx / f, mcy / f, scx * f, thx, msize, msize);
+                const mo = buildTileMosaic(plane, msize, rad, inv);
+                plane.fill(0);
+                if (!mo) continue;
+                const hit = searchFolded(mo.F);
+                if (hit) {
+                  result = { ...hit, scale: scx, region: 'foto·mosaico', pass: 1, photo: { cx: mcx, cy: mcy, theta: thx, f, size: msize }, merged: mo.used };
+                  break mosaicLoop;
+                }
+              }
+            }
           }
         } finally {
           for (const lv of levels.values()) if (lv.owned) lv.g.fill(0);
@@ -3829,7 +4069,7 @@
        * @param {string} caption Didascalia da mostrare.
        * @returns {void}
        */
-      const showFoundResidual = (baseGray, w, h, top, caption) => {
+      const renderFoundDetail = (baseGray, w, h, top, caption) => {
         let cg = null;
         try {
           if (top.photo) {
@@ -3864,6 +4104,84 @@
           setResidualCaption(caption);
         } finally {
           if (cg && cg.owned) cg.g.fill(0);
+        }
+      };
+
+      /**
+       * 🟩🔬 Residuo High-Pass con la posizione del ritrovamento: panoramica dell'intera immagine con un rettangolo
+       * verde (bordo 3 px) sull'area che ha prodotto il CRC32 valido, più il dettaglio del residuo in miniatura.
+       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Object} top Risultato forense vincente.
+       * @param {string} caption Didascalia da mostrare.
+       * @returns {void}
+       */
+      const showFoundResidual = (baseGray, w, h, top, caption) => {
+        // Prima il dettaglio alla scala vincente: se la panoramica fallisce resta almeno quello
+        renderFoundDetail(baseGray, w, h, top, caption);
+        let lv = null;
+        try {
+          const snap = document.createElement('canvas');
+          snap.width = resCanvas.width;
+          snap.height = resCanvas.height;
+          const sctx = snap.getContext('2d');
+          if (!sctx) return;
+          sctx.drawImage(resCanvas, 0, 0);
+
+          // Panoramica: l'immagine intera ridotta a ~440 px, residuo normalizzato per contrasto
+          const f = Math.max(1, Math.ceil(Math.max(w, h) / 440));
+          lv = boxDownsample(baseGray, w, h, f);
+          const blur = boxBlur2D(lv.g, lv.w, lv.h, 3);
+          const hp = new Float32Array(lv.w * lv.h);
+          let acc = 0;
+          for (let i = 0; i < hp.length; i++) { hp[i] = lv.g[i] - blur[i]; acc += hp[i] * hp[i]; }
+          const sd = Math.sqrt(acc / Math.max(1, hp.length)) || 1;
+          const gain = 1.25 / sd;
+          for (let i = 0; i < hp.length; i++) hp[i] *= gain;
+          blur.fill(0);
+          renderResidual(hp, lv.w, lv.h, { force: true, caption });
+          hp.fill(0);
+
+          const ctx = resCanvas.getContext('2d');
+          if (!ctx) return;
+          const cw = resCanvas.width, ch = resCanvas.height;
+          const kx = cw / w, ky = ch / h;
+          ctx.save();
+          ctx.lineWidth = 3;
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = '#22c55e';
+          if (top.photo) {
+            // Finestra raddrizzata: rettangolo ruotato, con gli stessi angoli del campionamento
+            const ph = top.photo;
+            const half = ph.size / 2;
+            const cs = Math.cos(ph.theta), sn = Math.sin(ph.theta);
+            ctx.beginPath();
+            [[-half, -half], [half, -half], [half, half], [-half, half]].forEach(([dx, dy], i) => {
+              const px = (ph.cx + (dx * cs - dy * sn) / top.scale) * kx;
+              const py = (ph.cy + (dx * sn + dy * cs) / top.scale) * ky;
+              if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
+            ctx.closePath();
+            ctx.stroke();
+          } else {
+            const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
+            const x0 = Math.max(1.5, win[0] * cw), y0 = Math.max(1.5, win[1] * ch);
+            const x1 = Math.min(cw - 1.5, win[2] * cw), y1 = Math.min(ch - 1.5, win[3] * ch);
+            ctx.strokeRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+          }
+          // Miniatura del dettaglio (la mappa alla scala vincente) in basso a destra, con lo stesso bordo verde
+          const side = Math.round(Math.min(cw, ch) * 0.38);
+          if (side >= 48) {
+            const ix = cw - side - 6, iy = ch - side - 6;
+            ctx.drawImage(snap, 0, 0, snap.width, snap.height, ix, iy, side, side);
+            ctx.strokeRect(ix - 1.5, iy - 1.5, side + 3, side + 3);
+          }
+          ctx.restore();
+        } catch (_) {
+          // il dettaglio è già visibile
+        } finally {
+          if (lv && lv.owned) lv.g.fill(0);
         }
       };
 
@@ -3938,7 +4256,7 @@
             if (isScanCancelled(currentToken)) return;
             if (top) top.stage = 'aggancio-foto';
             else if (useTiles) {
-              // 🧩 Ultimo stadio della catena a reticolo (prima delle ricerche a scala a forza bruta del profilo)
+              // 🧱 Ultimo stadio della catena a reticolo (prima delle ricerche a scala a forza bruta del profilo)
               top = await runPhotoTiles(baseGray, w, h, (m) => {
                 if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
               }, currentToken);
@@ -3989,7 +4307,7 @@
           } else {
             setFoundTable(top);
             const stageInfo = top.stage ? ' · 🧭 fase: ' + (STAGE_LABELS[top.stage] || top.stage) : '';
-            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×)`);
+            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×) · 🟩 area evidenziata`);
             setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + (1 / top.scale).toFixed(3) + '× · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
             if (typeof window.__paAppendAuditLog === 'function') {
               window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (×${(1 / top.scale).toFixed(2)}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
