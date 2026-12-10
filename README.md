@@ -1,19 +1,16 @@
-<details>
-<summary><strong>🇮🇹🇪🇺 Cataloghi Ufficiali :</strong></summary>
+## 🇮🇹🇪🇺 Cataloghi Ufficiali :
 
-* 🇮🇹 **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**
+* 🇮🇹 **[👉 Scheda Ufficiale <br> Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**
 
-* 🇪🇺 **[👉 Scheda Ufficiale su EU OSS Catalogue (`Interoperable Europe`)](https://interoperable-europe.ec.europa.eu/it/eu-oss-catalogue/solutions/panzer-core-framework)**
+* 🇪🇺 **[👉 Scheda Ufficiale <br> EU OSS Catalogue](https://interoperable-europe.ec.europa.eu/it/eu-oss-catalogue/solutions/panzer-core-framework)**
 
-<details>
+  <details>
+    <summary><strong>🏛️ Logo ( PWA - Demo ):</strong></summary>
 
-<summary><strong>🏛️ Logo ( PWA - Demo ):</strong></summary>
-
-<p align="center">
-  <img src="/Panzer-Core-Framework_Logo_PA.svg" width="260" alt="Panzer-Core-Framework Logo PA">
-</p>
-</details>
-</details>
+    <p align="center">
+      <img src="/Panzer-Core-Framework_Logo_PA.svg" width="180" alt="Panzer-Core-Framework Logo PA">
+    </p>
+  </details>
 
 ***
 
@@ -34,7 +31,32 @@
   <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
 </p>
 
+<details>
+  <summary>💡 <strong>Cosa puoi testare nella demo live</strong></summary>
 <br>
+
+* **🌐 La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** con ECC `RS(28, 22)` + `CRC32` ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](/PANZER_ANALISI_FORENSE_DEMO.html)) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
+
+</details>
+
+> [!TIP]
+> 📜 **Storico Versioni :** 
+>
+> **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
+>
+
+<details>
+  <summary>🔐 <strong>Requisiti PIN per provare la Demo</strong></summary>
+
+* **🔐 PIN per provare la `Demo`**
+
+  * 📏 **Lunghezza** <br> **( `16–32 caratteri` ) :**
+    * Password a **15 caratteri** `Generate da alcuni gestori` vengono rifiutate.
+
+  * 🎲 **Regole base <br> ( `entropia >= 2.35, min. 6 caratteri distinti` ) :**
+    * niente sequenze continue o invertite di 6+ caratteri, niente ripetizioni banali o parole/sequenze comuni.
+
+</details>
 
 <h2 align="center">
   <a href="https://zero419-web.github.io/Panzer-Core-Framework/">
@@ -44,30 +66,33 @@
 
 <br>
 
-> [!NOTE]
-> 💡 **La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬, gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** con ECC `RS(28, 22)` + `CRC32` ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](/PANZER_ANALISI_FORENSE_DEMO.html)) con calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`💻 Rileva PC` o selezione manuale).
->
-
-> [!TIP]
-> 📜 **Storico Versioni :** 
->
-> **[👉 CHANGELOG.md](https://github.com/zero419-web/Panzer-Core-Framework/blob/main/CHANGELOG.md)**.
->
-
-> [!IMPORTANT]
-> **🔐 PIN per provare la `Demo`**
->
-> * 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
->    * Password a **15 caratteri** `Generate da alcuni gestori` vengono rifiutate.
->
-> * 🎲 **Regole base <br> ( `entropia >= 2.35, min. 6 caratteri distinti` ) :**
->    * niente sequenze continue o invertite di 6+ caratteri, niente ripetizioni banali o parole/sequenze comuni.
-
 - 🧪 **Esempio PIN conforme da 32 caratteri :**
 ```text
 K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 ```
-   * ( *oppure un PIN misto di 16–32 caratteri con simile varietà* ).
+
+<details>
+<summary><b>📖 Approfondimento: perché il PIN è così rigoroso, difesa anti-brute-force offline</b></summary>
+
+* ⚙️ **Costo di derivazione <br> ( `PBKDF2_PIN_Iterations` — `900.000` iterazioni, fallback `100.000` ) :**
+   * Alza il lavoro computazionale per derivare la chiave di wrapping ( `KEK` ) con `PBKDF2-SHA256`, rallentando i tentativi di brute-force offline su eventuale materiale cifrato/avvolto estratto localmente; se la variabile manca o ha valori non validi nel config viene applicato il fallback a **100.000 iterazioni** ( **aumentarlo accresce la difesa ma allunga i tempi di sblocco/setup/cambio PIN** ).
+
+* 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
+   * Amplia lo spazio delle chiavi candidabili e scarta stringhe corte ( **come password generate a 15 caratteri dai gestori** ), rendendo più onerosi gli attacchi offline.
+
+* 🎲 **Complessità ed entropia <br> ( `>= 2.35, min. 6 caratteri distinti` ) :**
+   * Contrasta **PIN deboli** o ripetitivi; vietate sequenze continue o invertite di 6+ caratteri, ripetizioni di pattern/blocchi ( **3–8 caratteri** ) e parole o sequenze comuni bloccate ( *bersagli tipici di dizionari e attacchi offline* ).
+
+* 🛡️ **Buone Pratiche Operative <br> ( Generatore Integrato / Gestore Password `32 caratteri` + `Passkey` ) :**
+   * Evita PIN mnemonici legati all'Ente ( *es. nome Comune, reparto o anno* ), vulnerabili ad attacchi a dizionario mirati; puoi usare il generatore integrato a **32 caratteri** in fase di setup (`🎲 Genera random PIN (32)` con conferma post-copia, bonifica temporanea e pulizia della clipboard) oppure un gestore protetto da blocco schermo/2FA come **Google Password Manager** ( *già nativo su Chrome/Chromium e Android* ), e abbina subito una **Passkey / Biometria** ( `WebAuthn PRF` ) per lo sblocco rapido quotidiano sul campo.
+
+* 🔄 **Cambio PIN :**
+   * In fase di cambio il nuovo PIN deve essere **diverso** dall'attuale.
+
+* ℹ️ **Soglia di sicurezza :**
+   * Durante lo sblocco, **⚠️ 3 tentativi errati** comportano la distruzione della stiva (`WIPED`).
+
+</details>
 
 <details>
 <summary><strong>🔍🧪 TOOL 🔬🧬 ANALISI FORENSE OFFLINE &amp; VERIFICA DEV-ID PIN (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
@@ -91,31 +116,6 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 <img src="/Panzer_Simple_DOC_for_PA/Tool_screenshot.png" alt="UI di PANZER FORENSE DEMO" width="760">
 
 </details>
-
-</details>
-<br>
-
-<details>
-<summary><b>📖 Approfondimento: perché il PIN è così rigoroso, difesa anti-brute-force offline</b></summary>
-
-* ⚙️ **Costo di derivazione <br> ( `PBKDF2_PIN_Iterations` — `900.000` iterazioni, fallback `100.000` ) :**
-   * Alza il lavoro computazionale per derivare la chiave di wrapping ( `KEK` ) con `PBKDF2-SHA256`, rallentando i tentativi di brute-force offline su eventuale materiale cifrato/avvolto estratto localmente; se la variabile manca o ha valori non validi nel config viene applicato il fallback a **100.000 iterazioni** ( **aumentarlo accresce la difesa ma allunga i tempi di sblocco/setup/cambio PIN** ).
-
-* 📏 **Lunghezza <br> ( `16–32 caratteri` ) :**
-   * Amplia lo spazio delle chiavi candidabili e scarta stringhe corte ( **come password generate a 15 caratteri dai gestori** ), rendendo più onerosi gli attacchi offline.
-
-* 🎲 **Complessità ed entropia <br> ( `>= 2.35, min. 6 caratteri distinti` ) :**
-   * Contrasta **PIN deboli** o ripetitivi; vietate sequenze continue o invertite di 6+ caratteri, ripetizioni di pattern/blocchi ( **3–8 caratteri** ) e parole o sequenze comuni bloccate ( *bersagli tipici di dizionari e attacchi offline* ).
-
-* 🛡️ **Buone Pratiche Operative <br> ( Generatore Integrato / Gestore Password `32 caratteri` + `Passkey` ) :**
-   * Evita PIN mnemonici legati all'Ente ( *es. nome Comune, reparto o anno* ), vulnerabili ad attacchi a dizionario mirati; puoi usare il generatore integrato a **32 caratteri** in fase di setup (`🎲 Genera random PIN (32)` con conferma post-copia, bonifica temporanea e pulizia della clipboard) oppure un gestore protetto da blocco schermo/2FA come **Google Password Manager** ( *già nativo su Chrome/Chromium e Android* ), e abbina subito una **Passkey / Biometria** ( `WebAuthn PRF` ) per lo sblocco rapido quotidiano sul campo.
-
-* 🔄 **Cambio PIN :**
-   * In fase di cambio il nuovo PIN deve essere **diverso** dall'attuale.
-
-* ℹ️ **Soglia di sicurezza :**
-   * Durante lo sblocco, **⚠️ 3 tentativi errati** comportano la distruzione della stiva (`WIPED`).
-
 </details>
 
 ---
