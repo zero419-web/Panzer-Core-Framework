@@ -1,19 +1,18 @@
 <details>
 <summary><strong>🇮🇹🇪🇺 Cataloghi Ufficiali :</strong></summary>
-<br>
 
 * 🇮🇹 **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**
 
 * 🇪🇺 **[👉 Scheda Ufficiale su EU OSS Catalogue (`Interoperable Europe`)](https://interoperable-europe.ec.europa.eu/it/eu-oss-catalogue/solutions/panzer-core-framework)**
 
 <details>
+
 <summary><strong>🏛️ Logo ( PWA - Demo ):</strong></summary>
 
 <p align="center">
   <img src="/Panzer-Core-Framework_Logo_PA.svg" width="260" alt="Panzer-Core-Framework Logo PA">
 </p>
 </details>
-
 </details>
 
 ***
