@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="Panzer-Core-Framework Logo PA">
+<svg xmlns="http://w3.org" xmlns:xlink="http://w3.org" viewBox="-20 -10 840 800" width="840" height="800" role="img" aria-label="Panzer-Core-Framework Logo PA">
   <defs>
     <linearGradient id="metallic-gold" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#fff3a8"/>
@@ -14,14 +14,15 @@
       .olive-dark { fill: #4a5536; }
       .dark { fill: #18232c; }
       .gold-metal { fill: url(#metallic-gold); }
+      .gold-text { fill: #f7d254; }
       .red { fill: #dc2626; }
       .green { fill: #187a38; }
       .leaf-violet { fill: #6d28d9; stroke: #4c1d95; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-      .font-main { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-weight: 700; }
+      .font-main { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, Helvetica, sans-serif; font-weight: 700; }
     </style>
   </defs>
-  <rect x="550" y="135" width="228" height="48" rx="24" class="navy"/>
-  <text x="664" y="165" text-anchor="middle" class="gold-metal font-main" font-size="20" letter-spacing="-0.3">PA &amp; EU OSS Catalog</text>
+  <rect x="546" y="135" width="236" height="48" rx="24" class="navy"/>
+  <text x="664" y="165" text-anchor="middle" fill="#f7d254" class="font-main" font-size="19" letter-spacing="-0.2">PA &amp; EU OSS Catalog</text>
   <g class="navy-stroke" fill="none">
     <path d="M 322 222 C 324 275, 342 325, 378 352" stroke-width="16"/>
     <path d="M 294 224 C 296 285, 322 338, 366 364" stroke-width="14"/>
@@ -45,10 +46,10 @@
   <g id="star-emblem">
     <path d="M 366 474 L 386 508 L 414 508 L 434 474" fill="none" stroke="#164484" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M 380 510 L 420 510 L 427 546 L 373 546 Z" class="navy" stroke="#164484" stroke-width="5" stroke-linejoin="round"/>
-    <line x1="378" y1="516" x2="422" y2="516" stroke="url(#metallic-gold)" stroke-width="3.5"/>
+    <line x1="378" y1="516" x2="422" y2="516" stroke="#f7d254" stroke-width="3.5"/>
     <polygon points="400,242 438,360 562,360 462,432 500,548 400,476 300,548 338,432 238,360 362,360"
              class="navy" stroke="#164484" stroke-width="8" stroke-linejoin="round"/>
-    <text x="400" y="446" text-anchor="middle" class="gold-metal font-main" font-size="112" letter-spacing="-3">PA</text>
+    <text x="400" y="446" text-anchor="middle" fill="#f7d254" class="font-main" font-size="112" letter-spacing="-3">PA</text>
   </g>
   <g id="olive-wreath-left">
     <path d="M 378 656 C 345 618, 225 588, 178 468 C 142 375, 165 292, 186 244" fill="none" stroke="#164484" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
@@ -92,8 +93,8 @@
       </g>
     </g>
   </g>
-  <use href="#olive-wreath-left" transform="translate(800, 0) scale(-1, 1)"/>
+  <use href="#olive-wreath-left" xlink:href="#olive-wreath-left" transform="translate(800, 0) scale(-1, 1)"/>
   <rect x="335" y="576" width="130" height="46" rx="23" class="navy"/>
-  <text x="400" y="605" text-anchor="middle" class="gold-metal font-main" font-size="22">EUPL 1.2</text>
-  <text x="400" y="726" text-anchor="middle" class="dark font-main" font-size="56" letter-spacing="-1.2">Panzer-Core-Framework</text>
+  <text x="400" y="605" text-anchor="middle" fill="#f7d254" class="font-main" font-size="22">EUPL 1.2</text>
+  <text x="400" y="726" text-anchor="middle" fill="#18232c" class="font-main" font-size="48" letter-spacing="-0.8">Panzer-Core-Framework</text>
 </svg>
