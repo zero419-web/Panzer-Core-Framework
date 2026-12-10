@@ -95,5 +95,5 @@
   <use href="#olive-wreath-left" xlink:href="#olive-wreath-left" transform="translate(800, 0) scale(-1, 1)"/>
   <rect x="335" y="576" width="130" height="46" rx="23" class="navy"/>
   <text x="400" y="605" text-anchor="middle" fill="#f7d254" class="font-main" font-size="22">EUPL 1.2</text>
-  <text x="400" y="726" text-anchor="middle" fill="#18232c" class="font-main" font-size="48" letter-spacing="-0.8">Panzer-Core-Framework</text>
+  <text x="400" y="726" text-anchor="middle" fill="#5e6a46" class="font-main" font-size="48" letter-spacing="-0.8">Panzer-Core-Framework</text>
 </svg>
