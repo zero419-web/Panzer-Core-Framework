@@ -1,8 +1,20 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.60+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.62+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.62+ (<code>🪳🔬 SW Forensics v5.1</code>)</strong></summary>
+
+<br>
+
+- 🌊🔬 **Scansione & Decompressione Streaming Multi-Chunk PDF (`isValidBlob` v5.1 & `scanPdfStreamStreaming`):** <br> Risolto il limite nella FASE 3 (Analisi Profonda PDF) per cui uno stream `/FlateDecode` superiore a `1 MB` (`CHUNK_SIZE`) che chiudeva in un blocco successivo non veniva decompresso né ispezionato. Introdotto l'helper interno `scanPdfStreamStreaming` basato su `TransformStream` + `DecompressionStream` che legge il `Blob` PDF a blocchi da `1 MB` senza caricarlo integralmente in RAM, decomprime progressivamente i frammenti fino al marcatore `endstream` (rispettando il tetto `MAX_DECOMPRESSED_STREAM_SIZE` di **50 MB**), mantiene un overlap testuale di **64 caratteri** tra frammenti decompressi per rilevare pattern spezzati a cavallo dei chunk, verifica il carattere precedente al token `stream` (evitando falsi positivi come `downstream`), riallinea l'offset principale subito dopo `endstream` e respinge il PDF come malformato (`MalformedPdfStream`) se `endstream` manca fino a `EOF`.
+
+   - ℹ️ **Perché è stata fatta :** chiude il vettore di evasione su stream `/FlateDecode` multi-megabyte che potevano occultare payload attivi (`/javascript`, `/js`, `/launch`, `/submitform`, `/importdata`, `/uricall`) oltre il confine del singolo blocco da `1 MB`, mantenendo bassa l'impronta RAM, la cessione all'Event Loop (`waitTillIdle`), il rumore temporale anti-profiling (`injectTimingNoise`) e la bonifica binaria `.fill(0)` nei blocchi `finally`.
+
+</details>
 <br>
 
 <details>

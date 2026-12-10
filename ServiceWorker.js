@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.60+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.62+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -438,8 +438,15 @@ const waitTillIdle = (minPauseMs = 50, timeoutMs = 8000) => {
 Object.freeze(waitTillIdle);
 
 /**
- * 🔬🧬 SW Forensics & DNA Check - v5.0
- * 
+ * 🔬🧬 SW Forensics & DNA Check - v5.1 (Multi-Chunk Streaming PDF Stream Decompression)
+ *
+ * Esegue la verifica forense e l'analisi d'integrità su `Response` o `Blob` in tre fasi:
+ * 1. **Testa (Header & Magic Numbers):** Valida firma binaria/testuale iniziale, soglie minime, SVG e poliglotti raster.
+ * 2. **Coda (Footer & EOF):** Verifica i marcatori di chiusura (es. `%%EOF` per PDF) escludendo wrapper CADES/p7m.
+ * 3. **Corpo (Analisi Profonda PDF):** Scansiona la struttura PDF a blocchi da 1 MB (`CHUNK_SIZE`) e decomprime in streaming
+ *    (`TransformStream` + `DecompressionStream`) gli stream PDF (anche multi-chunk oltre 1 MB) fino a `endstream`
+ *    con tetto `MAX_DECOMPRESSED_STREAM_SIZE` e overlap testuale tra frammenti decompressi.
+ *
  * @param {Response|Blob} input - Il flusso dati grezzo intercettato dal network o dal cache layer.
  * @param {string} contentType - Intestazione MIME-Type ufficiale dichiarata dal server.
  * @param {number} [expectedSize=0] - Dimensione nominale attesa (Content-Length) per verifica tolleranza.
@@ -457,12 +464,13 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
     let originalResponse = null;
     let isResponseInput = false;
     const result = { valid: false, blob: null, response: null };
-    let timingNoiseMs = 50; // dichiarata fuori dal try: serve anche nel catch
+    let timingNoiseMs = 50; // ⏱️ dichiarata fuori dal try: serve anche nel catch per anti-timing
 
     let headerBuffer = null;
     let tailBuffer = null;
     const activeBuffers = [];
 
+    // 🧹 BONIFICA RAM: azzera e rilascia tutti i buffer binari allocati nel ciclo di vita
     const wipeRAM = () => {
         if (headerBuffer) {
             try { new Uint8Array(headerBuffer).fill(0); } catch (_) {}
@@ -477,6 +485,267 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             if (buf) {
                 try { new Uint8Array(buf).fill(0); } catch (_) {}
             }
+        }
+    };
+
+    /**
+     * 🌊🔬 Scansiona in streaming uno stream PDF a partire da un offset assoluto del `Blob`,
+     * leggendo blocchi da `chunkSize` byte fino a individuare `endstream`.
+     * Decomprime progressivamente i dati (se `/FlateDecode`) tramite `TransformStream` + `DecompressionStream`
+     * rispettando `maxDecompressedSize`, mantenendo un overlap di 64 caratteri tra frammenti decompressi
+     * e verificando tutti i pattern in `maliciousPatterns`.
+     *
+     * @param {Blob} sourceBlob - Il `Blob` PDF sorgente da leggere a fette senza caricarlo integralmente in RAM.
+     * @param {number} streamDataStartOffset - Offset assoluto in byte dell'inizio effettivo dei dati dello stream (dopo `stream` + EOL).
+     * @param {number} chunkSize - Dimensione del blocco di lettura a fette in byte (es. 1 MB).
+     * @param {number} maxDecompressedSize - Limite massimo in byte decomprimibili per singolo stream (50 MB).
+     * @param {string[]} maliciousPatterns - Elenco di pattern ostili normalizzati in minuscolo da cercare.
+     * @param {boolean} isCompressedStream - `true` se il dizionario precedente allo stream dichiara `/FlateDecode`.
+     * @param {AbortSignal|null} abortSignal - Segnale di interruzione per abortire immediatamente la scansione.
+     * @returns {Promise<{malicious: boolean, malformed: boolean, nextAbsoluteOffset: number}>}
+     */
+    const scanPdfStreamStreaming = async (
+        sourceBlob,
+        streamDataStartOffset,
+        chunkSize,
+        maxDecompressedSize,
+        maliciousPatterns,
+        isCompressedStream,
+        abortSignal
+    ) => {
+        const STREAM_TEXT_OVERLAP = 64;
+        const decoder = new TextDecoder('iso-8859-1', { fatal: false });
+        const canDecompress = isCompressedStream && typeof DecompressionStream !== 'undefined' && typeof TransformStream !== 'undefined';
+
+        let currentPos = streamDataStartOffset;
+        let foundEndstream = false;
+        let nextAbsoluteOffset = sourceBlob.size;
+
+        let decompTransform = null;
+        let decompWriter = null;
+        let decompReader = null;
+        let decompPumpPromise = null;
+        let totalDecodedBytes = 0;
+        let decompressionExceeded = false;
+        let decompressionFailed = false;
+        let overlapText = '';
+
+        const normalizePdfFragment = (rawStr) => {
+            let norm = rawStr.toLowerCase();
+            norm = norm.replace(/#([0-9a-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)).toLowerCase());
+            norm = norm.replace(/\/\*[\s\S]*?\*\//g, '');
+            norm = norm.replace(/\s+/g, ' ');
+            return norm;
+        };
+
+        const containsMaliciousPattern = (textChunk) => {
+            if (!textChunk) return null;
+            const combined = normalizePdfFragment(overlapText + textChunk);
+            for (const pattern of maliciousPatterns) {
+                if (pattern && combined.includes(pattern)) {
+                    return pattern;
+                }
+            }
+            overlapText = combined.slice(-STREAM_TEXT_OVERLAP);
+            return null;
+        };
+
+        const cleanupDecompression = async (abortReason) => {
+            if (decompWriter) {
+                try {
+                    if (abortReason) {
+                        await decompWriter.abort(abortReason);
+                    } else {
+                        await decompWriter.close();
+                    }
+                } catch (_) {}
+                decompWriter = null;
+            }
+            if (decompPumpPromise) {
+                try { await decompPumpPromise; } catch (_) {}
+                decompPumpPromise = null;
+            }
+            if (decompReader) {
+                try {
+                    await decompReader.cancel(abortReason);
+                } catch (_) {}
+                decompReader = null;
+            }
+            decompTransform = null;
+        };
+
+        if (canDecompress) {
+            try {
+                // 🌊 Pipeline di decompressione incrementale: spinge i byte grezzi man mano che arrivano dai chunk da 1 MB
+                decompTransform = new TransformStream({
+                    transform(chunk, controller) {
+                        if (decompressionExceeded || decompressionFailed) return;
+                        totalDecodedBytes += chunk.byteLength;
+                        if (totalDecodedBytes > maxDecompressedSize) {
+                            decompressionExceeded = true;
+                            controller.terminate();
+                            return;
+                        }
+                        controller.enqueue(chunk);
+                    }
+                });
+
+                const firstSliceEnd = Math.min(currentPos + 2, sourceBlob.size);
+                const probeBuf = await sourceBlob.slice(currentPos, firstSliceEnd).arrayBuffer();
+                const probeBytes = new Uint8Array(probeBuf);
+                const zlibFormat = (probeBytes.length > 0 && (probeBytes[0] & 0x0F) === 8) ? 'deflate' : 'deflate-raw';
+                try { probeBytes.fill(0); } catch (_) {}
+
+                const pipelineStream = decompTransform.readable.pipeThrough(new DecompressionStream(zlibFormat));
+                decompReader = pipelineStream.getReader();
+                decompWriter = decompTransform.writable.getWriter();
+
+                decompPumpPromise = (async () => {
+                    try {
+                        while (true) {
+                            if (abortSignal?.aborted || decompressionExceeded || decompressionFailed) {
+                                break;
+                            }
+                            const { done, value } = await decompReader.read();
+                            if (done) break;
+                            if (value && value.byteLength > 0) {
+                                const decodedPart = decoder.decode(value, { stream: true });
+                                try { value.fill(0); } catch (_) {}
+                                const hit = containsMaliciousPattern(decodedPart);
+                                if (hit) {
+                                    decompressionFailed = true;
+                                    break;
+                                }
+                            }
+                        }
+                        const tailDecoded = decoder.decode();
+                        if (tailDecoded && !decompressionFailed && !decompressionExceeded) {
+                            const hit = containsMaliciousPattern(tailDecoded);
+                            if (hit) {
+                                decompressionFailed = true;
+                            }
+                        }
+                    } catch (_) {
+                        // 🛡️ Resilienza su stream /FlateDecode corrotti o non standard
+                    }
+                })();
+            } catch (_) {
+                await cleanupDecompression('init_error');
+            }
+        }
+
+        try {
+            let carryBytes = new Uint8Array(0);
+
+            while (currentPos < sourceBlob.size) {
+                if (abortSignal?.aborted) {
+                    await cleanupDecompression('aborted');
+                    return { malicious: false, malformed: false, nextAbsoluteOffset: currentPos };
+                }
+
+                const sliceEnd = Math.min(currentPos + chunkSize, sourceBlob.size);
+                const sliceBuf = await sourceBlob.slice(currentPos, sliceEnd).arrayBuffer();
+                const sliceBytes = new Uint8Array(sliceBuf);
+
+                const combinedBytes = new Uint8Array(carryBytes.length + sliceBytes.length);
+                combinedBytes.set(carryBytes, 0);
+                combinedBytes.set(sliceBytes, carryBytes.length);
+
+                try { carryBytes.fill(0); } catch (_) {}
+                try { sliceBytes.fill(0); } catch (_) {}
+
+                const combinedText = decoder.decode(combinedBytes);
+                const lowerCombined = combinedText.toLowerCase();
+                const endStreamIdx = lowerCombined.indexOf('endstream');
+
+                if (endStreamIdx !== -1) {
+                    // 📍 Trovato `endstream`: estrae solo la porzione utile dello stream prima del marcatore
+                    let payloadEndIdx = endStreamIdx;
+                    if (payloadEndIdx > 0 && combinedText[payloadEndIdx - 1] === '\n') {
+                        payloadEndIdx--;
+                        if (payloadEndIdx > 0 && combinedText[payloadEndIdx - 1] === '\r') {
+                            payloadEndIdx--;
+                        }
+                    } else if (payloadEndIdx > 0 && combinedText[payloadEndIdx - 1] === '\r') {
+                        payloadEndIdx--;
+                    }
+
+                    const finalPayloadBytes = combinedBytes.subarray(0, Math.max(0, payloadEndIdx));
+
+                    if (decompWriter && !decompressionExceeded && !decompressionFailed && finalPayloadBytes.byteLength > 0) {
+                        try {
+                            await decompWriter.write(new Uint8Array(finalPayloadBytes));
+                        } catch (_) {}
+                    }
+                    await cleanupDecompression(null);
+
+                    if (decompressionFailed) {
+                        try { combinedBytes.fill(0); } catch (_) {}
+                        return { malicious: true, malformed: false, nextAbsoluteOffset: currentPos };
+                    }
+
+                    if (!canDecompress && finalPayloadBytes.byteLength > 0) {
+                        const rawStreamText = decoder.decode(finalPayloadBytes);
+                        const hit = containsMaliciousPattern(rawStreamText);
+                        if (hit) {
+                            try { combinedBytes.fill(0); } catch (_) {}
+                            return { malicious: true, malformed: false, nextAbsoluteOffset: currentPos };
+                        }
+                    }
+
+                    const bytesBeforeEndstream = new TextEncoder().encode(combinedText.slice(0, endStreamIdx + 9)).length;
+                    nextAbsoluteOffset = currentPos - carryBytes.length + bytesBeforeEndstream;
+                    foundEndstream = true;
+
+                    try { combinedBytes.fill(0); } catch (_) {}
+                    carryBytes = new Uint8Array(0);
+                    break;
+                }
+
+                // ➡️ `endstream` non ancora raggiunto: inoltra i byte sicuri (lasciando 16 byte di margine per `endstream`)
+                const safeForwardLen = Math.max(0, combinedBytes.length - 16);
+                const forwardBytes = combinedBytes.subarray(0, safeForwardLen);
+
+                if (decompWriter && !decompressionExceeded && !decompressionFailed && forwardBytes.byteLength > 0) {
+                    try {
+                        await decompWriter.write(new Uint8Array(forwardBytes));
+                    } catch (_) {}
+                }
+
+                if (decompressionFailed) {
+                    await cleanupDecompression('malicious_pattern');
+                    try { combinedBytes.fill(0); } catch (_) {}
+                    return { malicious: true, malformed: false, nextAbsoluteOffset: currentPos };
+                }
+
+                if (!canDecompress && forwardBytes.byteLength > 0) {
+                    const rawPartText = decoder.decode(forwardBytes);
+                    const hit = containsMaliciousPattern(rawPartText);
+                    if (hit) {
+                        await cleanupDecompression('malicious_pattern');
+                        try { combinedBytes.fill(0); } catch (_) {}
+                        return { malicious: true, malformed: false, nextAbsoluteOffset: currentPos };
+                    }
+                }
+
+                const nextCarry = new Uint8Array(combinedBytes.length - safeForwardLen);
+                nextCarry.set(combinedBytes.subarray(safeForwardLen));
+                try { combinedBytes.fill(0); } catch (_) {}
+                carryBytes = nextCarry;
+
+                currentPos = sliceEnd;
+            }
+
+            if (!foundEndstream) {
+                await cleanupDecompression('eof_without_endstream');
+                try { carryBytes.fill(0); } catch (_) {}
+                return { malicious: false, malformed: true, nextAbsoluteOffset: sourceBlob.size };
+            }
+
+            return { malicious: false, malformed: false, nextAbsoluteOffset };
+        } finally {
+            await cleanupDecompression('finally_cleanup');
+            overlapText = '';
         }
     };
 
@@ -504,6 +773,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             try {
                 blob = await input.clone().blob();
             } catch (e) {
+                // 🏴‍☠️ ANTI-PROFILING: rumore temporale su errore di lettura risposta
                 await injectTimingNoise(startForensicTime, timingNoiseMs);
                 return result;
             }
@@ -513,6 +783,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             finalContentType = contentType || input.type || '';
             blob = input.slice(0, input.size, finalContentType);
         } else {
+            // 🏴‍☠️ ANTI-PROFILING: rumore temporale su input non supportato
             await injectTimingNoise(startForensicTime, timingNoiseMs);
             return result;
         }
@@ -697,16 +968,17 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             }
         }
 
-        // 🛡️ FASE 3: ANALISI PROFONDA PDF.
+        // 🛡️ FASE 3: ANALISI PROFONDA PDF (STRUTTURA + STREAM MULTI-CHUNK IN STREAMING).
         if (!isEncrypted && !isTransformed && isPdfContext) {
             if (signal?.aborted) return result;
 
             const configPdfPatterns = (pdfConfig.pdfMaliciousPatterns || [
                 '/javascript', '/js', '/launch', '/submitform', '/importdata', '/uricall'
             ]).map(p => p.toLowerCase());
-            
+
             const MAX_DECOMPRESSED_STREAM_SIZE = 50 * 1024 * 1024; // 50 MB tetto massimo
 
+            // ⏳💤 Attende che l'Event Loop sia libero prima di avviare la scansione profonda
             if (typeof waitTillIdle === 'function') {
                 const idleMin = pdfConfig.idleMinMs || 200;
                 const idleTimeout = pdfConfig.idleTimeoutMs || 8000;
@@ -716,14 +988,16 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             const CHUNK_SIZE = pdfConfig.chunkSize || (1024 * 1024);
             const OVERLAP_SIZE = pdfConfig.overlapSize || 4096;
             let offset = 0;
-            let inStream = false;
             let chunkStartTime = performance.now();
 
             while (offset < blob.size) {
                 if (signal?.aborted) return result;
 
+                // ⏳💤 Cede il controllo all'Event Loop se il ciclo supera la soglia di 50 ms
                 if (performance.now() - chunkStartTime > 50) {
-                    await waitTillIdle(10, 500);
+                    if (typeof waitTillIdle === 'function') {
+                        await waitTillIdle(10, 500);
+                    }
                     chunkStartTime = performance.now();
                 }
 
@@ -735,37 +1009,84 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                 try {
                     const end = Math.min(offset + CHUNK_SIZE, blob.size);
                     chunkBuffer = await blob.slice(offset, end).arrayBuffer();
+                    chunkBuffersToClean.push(chunkBuffer);
                     const chunkArray = new Uint8Array(chunkBuffer);
 
                     rawChunkText = new TextDecoder('iso-8859-1', { fatal: false }).decode(chunkArray);
+                    const lowerRawChunk = rawChunkText.toLowerCase();
 
-                    let searchPos = 0;
-                    while (searchPos < rawChunkText.length) {
-                        if (inStream) {
-                            const endStreamIdx = rawChunkText.toLowerCase().indexOf('endstream', searchPos);
-                            if (endStreamIdx !== -1) {
-                                inStream = false;
-                                searchPos = endStreamIdx + 9;
-                            } else {
-                                break;
-                            }
-                        } else {
-                            const streamIdx = rawChunkText.toLowerCase().indexOf('stream', searchPos);
-                            if (streamIdx !== -1) {
-                                const nextChar = rawChunkText[streamIdx + 6];
-                                if (nextChar === '\r' || nextChar === '\n' || nextChar === ' ' || streamIdx + 6 === rawChunkText.length) {
-                                    pdfStructureOnly += rawChunkText.substring(searchPos, streamIdx);
-                                    inStream = true;
-                                    searchPos = streamIdx + 6;
-                                } else {
-                                    pdfStructureOnly += rawChunkText.substring(searchPos, streamIdx + 6);
-                                    searchPos = streamIdx + 6;
-                                }
-                            } else {
-                                pdfStructureOnly += rawChunkText.substring(searchPos);
-                                break;
-                            }
+                    // 🔍 Estrae la struttura PDF fuori dagli stream per il controllo comandi/pattern strutturali
+                    let structPos = 0;
+                    while (structPos < rawChunkText.length) {
+                        const sIdx = lowerRawChunk.indexOf('stream', structPos);
+                        if (sIdx === -1) {
+                            pdfStructureOnly += rawChunkText.substring(structPos);
+                            break;
                         }
+                        const prevChar = sIdx > 0 ? rawChunkText[sIdx - 1] : '';
+                        const nextChar = sIdx + 6 < rawChunkText.length ? rawChunkText[sIdx + 6] : '';
+                        const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
+                        const isValidStreamBoundary = !isPrevWordChar && (
+                            nextChar === '\r' || nextChar === '\n' || nextChar === ' ' || nextChar === '\t' || sIdx + 6 === rawChunkText.length
+                        );
+
+                        if (!isValidStreamBoundary) {
+                            pdfStructureOnly += rawChunkText.substring(structPos, sIdx + 6);
+                            structPos = sIdx + 6;
+                            continue;
+                        }
+
+                        pdfStructureOnly += rawChunkText.substring(structPos, sIdx);
+                        let dataStartIdx = sIdx + 6;
+                        if (rawChunkText[dataStartIdx] === '\r') dataStartIdx++;
+                        if (rawChunkText[dataStartIdx] === '\n') dataStartIdx++;
+
+                        const eIdx = lowerRawChunk.indexOf('endstream', dataStartIdx);
+                        if (eIdx !== -1) {
+                            structPos = eIdx + 9;
+                        } else {
+                            // 🌊 Lo stream prosegue oltre il blocco corrente da 1 MB: lo scansione in streaming fino a `endstream`
+                            const streamAbsStart = offset + new TextEncoder().encode(rawChunkText.slice(0, dataStartIdx)).length;
+                            const streamCtx = rawChunkText.substring(Math.max(0, sIdx - 300), sIdx).toLowerCase();
+                            const compressedFlag = streamCtx.includes('/flatedecode');
+
+                            const streamReport = await scanPdfStreamStreaming(
+                                blob,
+                                streamAbsStart,
+                                CHUNK_SIZE,
+                                MAX_DECOMPRESSED_STREAM_SIZE,
+                                configPdfPatterns,
+                                compressedFlag,
+                                signal
+                            );
+
+                            if (streamReport.malicious) {
+                                // 🏴‍☠️ ANTI-PROFILING: rumore temporale su payload malevolo rilevato in stream multi-chunk
+                                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                                console.warn("⚠️ SW Security: Payload attivo rilevato in stream PDF multi-chunk", createCleanError("PdfPatternDetected", "Pattern ostile rilevato nello stream PDF"));
+                                return result;
+                            }
+
+                            if (streamReport.malformed) {
+                                // 🏴‍☠️ ANTI-PROFILING: rumore temporale su PDF malformato (stream senza `endstream` fino a EOF)
+                                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                                console.warn("⚠️ SW Security: PDF malformato - stream privo di endstream fino a EOF", createCleanError("MalformedPdfStream", "Marcatore endstream assente prima di EOF"));
+                                return result;
+                            }
+
+                            // 🎯 Riallinea l'offset principale subito dopo l'indice assoluto di `endstream`
+                            offset = streamReport.nextAbsoluteOffset;
+                            structPos = rawChunkText.length;
+                            break;
+                        }
+                    }
+
+                    if (offset >= blob.size) break;
+
+                    // Se uno stream multi-chunk ha riallineato `offset` in avanti, salta alla nuova iterazione
+                    if (offset > end - OVERLAP_SIZE && structPos === rawChunkText.length && lowerRawChunk.indexOf('endstream', 0) === -1) {
+                        chunkStartTime = performance.now();
+                        continue;
                     }
 
                     pdfStructureOnly = pdfStructureOnly.toLowerCase();
@@ -776,13 +1097,17 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                     for (const pattern of configPdfPatterns) {
                         if (pdfStructureOnly.includes(pattern)) {
                             const patternIdx = pdfStructureOnly.indexOf(pattern);
-                            const surroundingContext = pdfStructureOnly.substring(Math.max(0, patternIdx - 15), Math.min(pdfStructureOnly.length, patternIdx + pattern.length + 15));
-                            
-                            const isStructuralCommand = surroundingContext.includes('/') || surroundingContext.includes('<<') || surroundingContext.includes('>>') || surroundingContext.includes('obj');
+                            const surroundingContext = pdfStructureOnly.substring(
+                                Math.max(0, patternIdx - 15),
+                                Math.min(pdfStructureOnly.length, patternIdx + pattern.length + 15)
+                            );
+
+                            const isStructuralCommand = surroundingContext.includes('/') ||
+                                                          surroundingContext.includes('<<') ||
+                                                          surroundingContext.includes('>>') ||
+                                                          surroundingContext.includes('obj');
 
                             if (isStructuralCommand) {
-                                rawChunkText = null;
-                                pdfStructureOnly = null;
                                 await injectTimingNoise(startForensicTime, timingNoiseMs);
                                 console.warn("⚠️ SW Security: Pattern ostile strutturale nel PDF", createCleanError("PdfPatternDetected", `Pattern strutturale: ${pattern}`));
                                 return result;
@@ -790,94 +1115,75 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                         }
                     }
 
+                    // 🔬 Scansione degli stream completi all'interno del blocco corrente (con verifica carattere precedente)
                     let pos = 0;
                     while (pos < chunkArray.length) {
-                        const streamMarkerIdx = rawChunkText.toLowerCase().indexOf('stream', pos);
+                        const streamMarkerIdx = lowerRawChunk.indexOf('stream', pos);
                         if (streamMarkerIdx === -1) break;
 
-                        const nextChar = rawChunkText[streamMarkerIdx + 6];
-                        if (nextChar !== '\r' && nextChar !== '\n' && nextChar !== ' ' && streamMarkerIdx + 6 < rawChunkText.length) {
+                        const prevChar = streamMarkerIdx > 0 ? rawChunkText[streamMarkerIdx - 1] : '';
+                        const nextChar = streamMarkerIdx + 6 < rawChunkText.length ? rawChunkText[streamMarkerIdx + 6] : '';
+                        const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
+
+                        if (isPrevWordChar || (nextChar !== '\r' && nextChar !== '\n' && nextChar !== ' ' && nextChar !== '\t' && streamMarkerIdx + 6 < rawChunkText.length)) {
                             pos = streamMarkerIdx + 6;
                             continue;
                         }
 
-                        let streamStartByte = streamMarkerIdx + 6;
-                        if (rawChunkText[streamStartByte] === '\r') streamStartByte++;
-                        if (rawChunkText[streamStartByte] === '\n') streamStartByte++;
+                        let streamStartCharIdx = streamMarkerIdx + 6;
+                        if (rawChunkText[streamStartCharIdx] === '\r') streamStartCharIdx++;
+                        if (rawChunkText[streamStartCharIdx] === '\n') streamStartCharIdx++;
 
-                        const endStreamIdx = rawChunkText.toLowerCase().indexOf('endstream', streamStartByte);
+                        const endStreamIdx = lowerRawChunk.indexOf('endstream', streamStartCharIdx);
                         if (endStreamIdx === -1) {
                             pos = streamMarkerIdx + 6;
                             continue;
                         }
 
-                        let streamEndByte = endStreamIdx;
-                        if (rawChunkText[streamEndByte - 1] === '\n') streamEndByte--;
-                        if (rawChunkText[streamEndByte - 1] === '\r') streamEndByte--;
+                        let streamEndCharIdx = endStreamIdx;
+                        if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\n') {
+                            streamEndCharIdx--;
+                            if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\r') {
+                                streamEndCharIdx--;
+                            }
+                        } else if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\r') {
+                            streamEndCharIdx--;
+                        }
+
+                        const streamStartByte = new TextEncoder().encode(rawChunkText.slice(0, streamStartCharIdx)).length;
+                        const streamEndByte = new TextEncoder().encode(rawChunkText.slice(0, streamEndCharIdx)).length;
 
                         const streamContext = rawChunkText.substring(Math.max(0, streamMarkerIdx - 300), streamMarkerIdx).toLowerCase();
                         const isCompressedStream = streamContext.includes('/flatedecode');
 
-                        if (isCompressedStream && typeof DecompressionStream !== 'undefined' && streamEndByte > streamStartByte) {
-                            let decompText = null;
-                            try {
-                                const streamBytes = chunkArray.subarray(streamStartByte, streamEndByte);
-                                if (streamBytes.length > 0) {
-                                    const format = ((streamBytes[0] & 0x0F) === 8) ? 'deflate' : 'deflate-raw';
-                                    const decompressedStream = new Blob([streamBytes]).stream().pipeThrough(new DecompressionStream(format));
-                                    
-                                    const reader = decompressedStream.getReader();
-                                    let totalDecoded = 0;
-                                    const chunks = [];
-                                    while (true) {
-                                        const { done, value } = await reader.read();
-                                        if (done) break;
-                                        totalDecoded += value.length;
-                                        if (totalDecoded > MAX_DECOMPRESSED_STREAM_SIZE) {
-                                            reader.cancel();
-                                            break;
-                                        }
-                                        chunks.push(value);
-                                    }
+                        if (streamEndByte > streamStartByte) {
+                            const streamAbsStart = offset + streamStartByte;
+                            const streamReport = await scanPdfStreamStreaming(
+                                blob,
+                                streamAbsStart,
+                                CHUNK_SIZE,
+                                MAX_DECOMPRESSED_STREAM_SIZE,
+                                configPdfPatterns,
+                                isCompressedStream,
+                                signal
+                            );
 
-                                    if (totalDecoded > 0) {
-                                        const decompressedBuffer = new Uint8Array(totalDecoded);
-                                        let pIdx = 0;
-                                        for (const chunk of chunks) {
-                                            decompressedBuffer.set(chunk, pIdx);
-                                            pIdx += chunk.length;
-                                        }
-                                        chunkBuffersToClean.push(decompressedBuffer.buffer);
-
-                                        decompText = new TextDecoder('iso-8859-1', { fatal: false }).decode(decompressedBuffer).toLowerCase();
-                                        
-                                        if (decompText.includes('/javascript') || decompText.includes('/launch')) {
-                                            rawChunkText = null;
-                                            pdfStructureOnly = null;
-                                            await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                            console.warn("⚠️ SW Security: Payload attivo in stream decompresso", createCleanError("PdfPatternDetected", "Script attivo rilevato nello stream PDF"));
-                                            return result;
-                                        }
-                                    }
-                                }
-                            } catch (_) {
-                                // Resilienza...
-                            } finally {
-                                decompText = null;
+                            if (streamReport.malicious) {
+                                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                                console.warn("⚠️ SW Security: Payload attivo in stream decompresso", createCleanError("PdfPatternDetected", "Script attivo rilevato nello stream PDF"));
+                                return result;
                             }
                         }
+
                         pos = endStreamIdx + 9;
                     }
 
                     if (end >= blob.size) break;
-                    offset = end - OVERLAP_SIZE;
-
+                    offset = Math.max(0, end - OVERLAP_SIZE);
                 } finally {
+                    // 🧹 BONIFICA RAM: rilascia riferimenti testuali e azzera i buffer temporanei del chunk
                     rawChunkText = null;
                     pdfStructureOnly = null;
-                    if (chunkBuffer) {
-                        try { new Uint8Array(chunkBuffer).fill(0); } catch (_) {}
-                    }
                     while (chunkBuffersToClean.length > 0) {
                         const buf = chunkBuffersToClean.pop();
                         if (buf) {
@@ -911,6 +1217,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
         return result;
 
     } catch (e) {
+        // 🏴‍☠️ ANTI-PROFILING: rumore temporale uniforme anche sulle eccezioni non gestite
         await injectTimingNoise(startForensicTime, timingNoiseMs);
         return { valid: false, blob: null, response: null };
     } finally {
