@@ -6,31 +6,19 @@
       <stop offset="70%" stop-color="#d49b1a"/>
       <stop offset="100%" stop-color="#9e6d09"/>
     </linearGradient>
-    <style>
-      .olive { fill: #5e6a46; }
-      .olive-dark { fill: #4a5536; }
-      .navy { fill: #164484; }
-      .blue-key { fill: #0284c7; }
-      .red { fill: #dc2626; }
-      .green-flag { fill: #16a34a; }
-      .white { fill: #ffffff; }
-      .dark { fill: #18232c; }
-      .leaf-violet { fill: #6d28d9; stroke: #4c1d95; stroke-width: 5; stroke-linejoin: round; }
-      .font-main { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, Helvetica, sans-serif; font-weight: 700; }
-    </style>
   </defs>
   <g id="flag">
     <line x1="400" y1="36" x2="400" y2="128" stroke="#4a5536" stroke-width="10" stroke-linecap="round"/>
-    <rect x="404" y="40" width="24" height="36" class="green-flag"/>
-    <rect x="428" y="40" width="24" height="36" class="white"/>
-    <polygon points="452,40 482,40 472,58 482,76 452,76" class="red"/>
+    <rect x="404" y="40" width="24" height="36" fill="#16a34a"/>
+    <rect x="428" y="40" width="24" height="36" fill="#ffffff"/>
+    <polygon points="452,40 482,40 472,58 482,76 452,76" fill="#dc2626"/>
     <rect x="404" y="40" width="78" height="36" fill="none" stroke="#18232c" stroke-width="2" opacity="0.2"/>
   </g>
   <g id="helmet">
-    <path d="M 310 190 C 310 128, 348 96, 400 96 C 452 96, 490 128, 490 190 Z" class="olive" stroke="#4a5536" stroke-width="10" stroke-linejoin="round"/>
-    <path d="M 294 188 Q 400 176 506 188 L 494 214 Q 400 202 306 214 Z" class="olive-dark" stroke="#4a5536" stroke-width="8" stroke-linejoin="round"/>
+    <path d="M 310 190 C 310 128, 348 96, 400 96 C 452 96, 490 128, 490 190 Z" fill="#5e6a46" stroke="#4a5536" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M 294 188 Q 400 176 506 188 L 494 214 Q 400 202 306 214 Z" fill="#4a5536" stroke="#4a5536" stroke-width="8" stroke-linejoin="round"/>
   </g>
-  <g id="leaves-left" class="leaf-violet">
+  <g id="leaves-left" fill="#6d28d9" stroke="#4c1d95" stroke-width="5" stroke-linejoin="round">
     <path d="M 205 225 C 180 212, 165 220, 178 240 C 190 252, 205 242, 205 225 Z"/>
     <path d="M 232 238 C 215 215, 202 220, 210 242 C 218 254, 232 248, 232 238 Z"/>
     <path d="M 162 320 C 132 315, 122 328, 142 344 C 156 350, 166 336, 162 320 Z"/>
@@ -50,7 +38,7 @@
   <g id="vault">
     <rect x="295" y="340" width="210" height="200" rx="28" fill="#f8fafc" stroke="#5e6a46" stroke-width="20" stroke-linejoin="round"/>
     <circle cx="400" cy="440" r="44" fill="none" stroke="#5e6a46" stroke-width="14"/>
-    <circle cx="400" cy="440" r="14" class="olive"/>
+    <circle cx="400" cy="440" r="14" fill="#5e6a46"/>
     <line x1="400" y1="376" x2="400" y2="396" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
     <line x1="400" y1="484" x2="400" y2="504" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
     <line x1="336" y1="440" x2="356" y2="440" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
@@ -60,16 +48,16 @@
     <path d="M -22 6 L -42 2 L -36 16 L -20 14 Z" fill="#ea580c"/>
     <ellipse cx="0" cy="4" rx="26" ry="20" fill="url(#metallic-gold)" stroke="#b45309" stroke-width="3"/>
     <circle cx="18" cy="-8" r="14" fill="url(#metallic-gold)" stroke="#b45309" stroke-width="3"/>
-    <polygon points="30,-11 42,-7 30,-3" class="red"/>
-    <circle cx="21" cy="-10" r="3" class="dark"/>
+    <polygon points="30,-11 42,-7 30,-3" fill="#dc2626"/>
+    <circle cx="21" cy="-10" r="3" fill="#18232c"/>
     <path d="M -8 2 C 2 -4, 12 2, 8 10 C 0 12, -8 8, -8 2 Z" fill="#f59e0b"/>
   </g>
   <g id="crypto-key" transform="translate(495, 535) rotate(-40)">
-    <rect x="18" y="-9" width="84" height="18" rx="4" class="blue-key" stroke="#164484" stroke-width="4"/>
-    <rect x="64" y="7" width="14" height="20" rx="2" class="blue-key" stroke="#164484" stroke-width="4"/>
-    <rect x="86" y="7" width="14" height="24" rx="2" class="blue-key" stroke="#164484" stroke-width="4"/>
-    <circle cx="0" cy="0" r="30" class="blue-key" stroke="#164484" stroke-width="5"/>
-    <circle cx="0" cy="0" r="10" class="white" stroke="#164484" stroke-width="4"/>
+    <rect x="18" y="-9" width="84" height="18" rx="4" fill="#0284c7" stroke="#164484" stroke-width="4"/>
+    <rect x="64" y="7" width="14" height="20" rx="2" fill="#0284c7" stroke="#164484" stroke-width="4"/>
+    <rect x="86" y="7" width="14" height="24" rx="2" fill="#0284c7" stroke="#164484" stroke-width="4"/>
+    <circle cx="0" cy="0" r="30" fill="#0284c7" stroke="#164484" stroke-width="5"/>
+    <circle cx="0" cy="0" r="10" fill="#ffffff" stroke="#164484" stroke-width="4"/>
   </g>
-  <text x="400" y="758" text-anchor="middle" fill="#18232c" class="font-main" font-size="46" letter-spacing="-0.6">Panzer-Core-Framework</text>
+  <text x="400" y="758" text-anchor="middle" fill="#18232c" font-family="'DejaVu Sans', 'Liberation Sans', Arial, Helvetica, sans-serif" font-weight="700" font-size="46" letter-spacing="-0.6">Panzer-Core-Framework</text>
 </svg>
