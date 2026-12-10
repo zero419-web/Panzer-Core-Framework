@@ -14,7 +14,6 @@
       .olive-dark { fill: #4a5536; }
       .dark { fill: #18232c; }
       .gold-metal { fill: url(#metallic-gold); }
-      .gold-text { fill: #f7d254; }
       .red { fill: #dc2626; }
       .green { fill: #187a38; }
       .leaf-violet { fill: #6d28d9; stroke: #4c1d95; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
