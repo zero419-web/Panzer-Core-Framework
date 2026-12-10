@@ -7,7 +7,7 @@
 * 🇪🇺 **[👉 Scheda Ufficiale su EU OSS Catalogue (`Interoperable Europe`)](https://interoperable-europe.ec.europa.eu/it/eu-oss-catalogue/solutions/panzer-core-framework)**
 
 <details>
-<summary><strong>🏛️ Logo :</strong></summary>
+<summary><strong>🏛️ Logo ( PWA - Demo ):</strong></summary>
 
 <p align="center">
   <img src="/Panzer-Core-Framework_Logo_PA.svg" width="260" alt="Panzer-Core-Framework Logo PA">
