@@ -1,6 +1,6 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.6 (PANZER_ANALISI_FORENSE_DEMO.html)
+  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.7 (PANZER_ANALISI_FORENSE_DEMO.html)
   
   ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
@@ -34,26 +34,11 @@
 <!DOCTYPE html>
 <html lang="it">
 <head>
-  <meta charset="UTF-8">  
-  <!-- CSP 🛡️ Isolamento -->
-  <meta http-equiv="Content-Security-Policy" content="
-    default-src 'none';
-    script-src 'unsafe-inline';
-    style-src 'unsafe-inline';
-    img-src 'self' data: blob:;
-    connect-src 'none';
-    font-src 'self' data:;
-    object-src 'none';
-    media-src 'none';
-    frame-src 'none';
-    worker-src 'none';
-    child-src 'none';
-    form-action 'none';
-    base-uri 'none';
-  ">
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none';">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.6 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.7 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -601,109 +586,153 @@
   </style>
 </head>
 <body>
-  <main class="app">
-    <section class="panel">
-      <div class="hdr">
-        <h1 id="pageHeading" class="hdr-title"></h1>
-      </div>
-      <input id="fileInput" class="sr-file" type="file" accept="image/*" />
-      <div id="mediaDropBox" class="media-box" title="Trascina, incolla (Ctrl+V) o seleziona un'immagine da analizzare" tabindex="0" role="button" aria-label="Carica, trascina o incolla immagine">
-        <div class="drop-main">
-          <span class="drop-title">📥 Trascina qui l'immagine da analizzare oppure incollala (Ctrl+V / Cmd+V)</span>
-          <label id="browseLabel" for="fileInput" class="btn btn-browse" title="Apre il selettore file per scegliere l'immagine da analizzare">🗂️ Seleziona immagine</label>
-        </div>
-        <div id="fileLabel" class="media-file-name">📄 Nessun file acquisito</div>
-      </div>
-      <div class="controls">
-        <div class="field">
-          <label for="scanProfile" title="Strategia di ricerca del watermark forense">🎛️ Profilo di analisi</label>
-          <select id="scanProfile" title="Scegli la strategia di ricerca del watermark: più è completa, più richiede tempo">
-            <option value="gradual_all" selected title="Prima l'aggancio al reticolo (🧲 griglia, 📐 foto, 🧱 tessere), poi tutti i profili in sequenza: ⚡ Rapida → 🛰️ Robusta → 🧩 Segmentata → 📱 Schermo → 🧠 Adattiva → 📸 Fotografica. Si ferma al primo CRC32 valido">🧭 Progressiva Completa (⚡ 🛰️ 🧩 📱 🧠 📸)</option>
-            <option value="fast" title="Aggancio reticolo e poi controllo veloce su centro, 8 segmenti e immagine intera, con scala dello zoom adattiva">⚡ Rapida (centro, 8 segmenti, scala adattiva)</option>
-            <option value="robot_profile" title="Aggancio reticolo e tessere indipendenti, poi 5 sezioni con correlazione mirata e verifica CRC32">🛰️ Robusta (5 sezioni, correlazione mirata, tessere)</option>
-            <option value="parts8_zoom" title="Aggancio reticolo, poi griglia 4×2 ordinata per dettaglio con ricerca dell'ingrandimento">🧩 Segmentata + Scala (griglia 4×2, ingrandimento)</option>
-            <option value="screenshot" title="Per screenshot del visore: solo aggancio della griglia, esclude le barre dell'interfaccia e analizza il documento a segmenti">📱 Acquisizione Schermo / Visore (esclude barre UI)</option>
-            <option value="adaptive_total" title="Aggancio reticolo e tessere indipendenti, poi regioni multiple, ritaglio automatico, ricerca scala e più passate">🧠 Adattiva Totale (regioni, ritaglio, scala, multi-ciclo, tessere)</option>
-            <option value="phone_camera" title="Per foto da fotocamera: aggancio reticolo e tessere, attenua i riflessi, gestisce zoom e inclinazione">📸 Acquisizione Fotografica (anti-riflesso, zoom, inclinazione, tessere)</option>
-          </select>
-        </div>
-      </div>
-      <div class="actions">
-        <button id="runBtn" class="btn btn-primary" type="button" disabled title="Avvia la ricerca del watermark forense nell'immagine caricata">🔬 Avvia analisi</button>
-        <button id="copyBtn" class="btn" type="button" title="Copia negli appunti l'esito forense estratto (campi separati da tabulazione)">📋 Copia esito</button>
-        <button id="pa-audit-open-btn" class="btn" type="button" title="Apre la verifica Break-Glass: confronta il DEV-ID estratto con quello calcolato da PIN e postazione">🔐 Verifica Break-Glass</button>
-        <button id="clearBtn" class="btn" type="button" title="Interrompe l'analisi e azzera immagine, buffer e risultati dalla memoria">🧯 Interrompi e bonifica</button>
-      </div>
-      <div id="timerBar" class="timer-bar" aria-live="polite">
-        <span class="timer-item" title="Ora di avvio dell'analisi">🕒 Avvio: <strong id="timerStart">—</strong></span>
-        <span class="timer-item" title="Tempo trascorso dall'avvio">⏱️ Trascorso: <strong id="timerElapsed">00:00</strong></span>
-        <span class="timer-item" title="Tempo residuo stimato in base all'avanzamento">⏳ Residuo stimato: <strong id="timerEta">—</strong></span>
-      </div>
-      <div class="scan-progress" id="scanProgress" aria-hidden="true" title="Avanzamento dell'analisi"><div class="bar" id="scanProgressBar"></div><div class="glow"></div></div>
-      <div id="statusBox" class="telemetry">🟢 Sistema pronto · Carica o incolla un'immagine, poi premi "🔬 Avvia analisi".</div>
-    </section>
-    <section class="panel">
-      <div class="table-hdr">
-        <strong>🧬 Esito Forense Estratto</strong>
-        <button id="tableExpandBtn" class="btn-table-toggle" type="button" title="Espandi verso il basso" aria-label="Espandi verso il basso" aria-expanded="false">🔻</button>
-      </div>
-      <div id="tableWrap" class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th title="Codice dell'ente della Pubblica Amministrazione">🏛️ ENTE (PA)</th>
-              <th title="Data e ora di acquisizione impresse dal visore">🕒 DATA E ORA</th>
-              <th title="Sistema operativo e profilo hardware della postazione">🖥️ POSTAZIONE</th>
-              <th title="Identificativo del dispositivo (4 byte, 8 caratteri esadecimali)">🪪 DEV-ID</th>
-              <th title="Identificativo temporaneo della sessione del visore">🔖 SID (sessione 👁️🔒)</th>
-            </tr>
-          </thead>
-          <tbody id="forensicTbody">
-            <tr data-placeholder-row="true">
-              <td id="cellEnte" class="val-cell">🏛️ PA ...</td>
-              <td id="cellDt" class="val-cell">🕒 gg/mm/aaaa 00:00:00</td>
-              <td id="cellDevInfo" class="val-cell">🖥️ ?</td>
-              <td id="cellDev" class="val-cell">🪪 xxxxxxxx</td>
-              <td id="cellSid" class="val-cell">🔖 xxxxxx</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div id="auditLogPanel" class="audit-log-box" aria-live="polite" style="margin-top:10px;padding:9px 11px;border-radius:7px;background:#0b111c;border:1px solid var(--border);font-family:var(--mono);font-size:0.76rem;color:var(--muted);">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-          <strong style="color:var(--text);">🗂️ Registro di Audit Forense · Riscontri di Sessione</strong>
-          <div style="display:flex;gap:6px;">
-            <button id="copyLogBtn" class="btn-table-toggle" type="button" title="Copia negli appunti il registro di audit (solo le righe visibili)" aria-label="Copia registro di audit">📋 Copia</button>
-            <button id="toggleValidOnlyBtn" class="btn-table-toggle" type="button" title="Alterna tra tutti i riscontri e i soli watermark verificati" aria-pressed="false">🗂️ Tutti</button>
-            <button id="clearLogBtn" class="btn-table-toggle" type="button" title="Svuota il registro di audit">🧹 Svuota</button>
-          </div>
-        </div>
-        <div id="auditLogEntries" style="max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;">
-          <div>🟢 Sessione avviata · In attesa di un'immagine da analizzare o di una verifica Break-Glass.</div>
-        </div>
-      </div>
-      <div class="views">
-        <div id="origViewBox" class="view-box is-collapsed">
-          <div class="view-hdr">
-            <div class="view-cap">🖼️ Immagine di origine</div>
-            <button id="origToggleBtn" class="btn-table-toggle" type="button" title="Espandi l'anteprima dell'immagine di origine" aria-label="Espandi Origine" aria-expanded="false">🔻</button>
-          </div>
-          <div class="view-body">
-            <img id="origPreview" alt="Origine" />
-          </div>
-        </div>
-        <div id="resViewBox" class="view-box is-collapsed">
-          <div class="view-hdr">
-            <div id="resCap" class="view-cap">🔬 Residuo High-Pass · in attesa</div>
-            <button id="resToggleBtn" class="btn-table-toggle" type="button" title="Espandi l'anteprima del residuo High-Pass" aria-label="Espandi Residuo High-Pass" aria-expanded="false">🔻</button>
-          </div>
-          <div class="view-body">
-            <canvas id="resCanvas"></canvas>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
+  <main id="paUiRoot" class="app"></main>
+  <script>
+    (() => {
+      'use strict';
+      const mount = document.getElementById('paUiRoot');
+      if (!mount) return;
+      const el = (tag, attrs = {}, children = []) => {
+        const node = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v === false || v == null) continue;
+          const attrName = String(k).trim();
+          if (!attrName || /^on/i.test(attrName)) continue;
+          const valStr = String(v);
+          if (/^(href|src|action|xlink:href)$/i.test(attrName)) {
+            const norm = valStr.trim().toLowerCase();
+            if (norm.startsWith('javascript:') || norm.startsWith('data:text/html')) continue;
+          }
+          if (v === true) node.setAttribute(attrName, '');
+          else node.setAttribute(attrName, valStr);
+        }
+        for (const ch of children) {
+          if (ch == null) continue;
+          node.appendChild(typeof ch === 'string' ? document.createTextNode(ch) : ch);
+        }
+        return node;
+      };
+      const profileOptions = [
+        ['gradual_all', true, "Prima l'aggancio al reticolo (🧲 griglia, 📐 foto, 🧱 tessere), poi tutti i profili in sequenza: ⚡ Rapida → 🛰️ Robusta → 🧩 Segmentata → 📱 Schermo → 🧠 Adattiva → 📸 Fotografica. Si ferma al primo CRC32 valido", '🧭 Progressiva Completa (⚡ 🛰️ 🧩 📱 🧠 📸)'],
+        ['fast', false, "Aggancio reticolo e poi controllo veloce su centro, 8 segmenti e immagine intera, con scala dello zoom adattiva", '⚡ Rapida (centro, 8 segmenti, scala adattiva)'],
+        ['robot_profile', false, 'Aggancio reticolo e tessere indipendenti, poi 5 sezioni con correlazione mirata e verifica CRC32', '🛰️ Robusta (5 sezioni, correlazione mirata, tessere)'],
+        ['parts8_zoom', false, "Aggancio reticolo, poi griglia 4×2 ordinata per dettaglio con ricerca dell'ingrandimento", '🧩 Segmentata + Scala (griglia 4×2, ingrandimento)'],
+        ['screenshot', false, "Per screenshot del visore: solo aggancio della griglia, esclude le barre dell'interfaccia e analizza il documento a segmenti", '📱 Acquisizione Schermo / Visore (esclude barre UI)'],
+        ['adaptive_total', false, 'Aggancio reticolo e tessere indipendenti, poi regioni multiple, ritaglio automatico, ricerca scala e più passate', '🧠 Adattiva Totale (regioni, ritaglio, scala, multi-ciclo, tessere)'],
+        ['phone_camera', false, 'Per foto da fotocamera: aggancio reticolo e tessere, attenua i riflessi, gestisce zoom e inclinazione', '📸 Acquisizione Fotografica (anti-riflesso, zoom, inclinazione, tessere)']
+      ].map(([value, selected, title, label]) => el('option', { value, selected, title }, [label]));
+
+      const scanPanel = el('section', { class: 'panel' }, [
+        el('div', { class: 'hdr' }, [el('h1', { id: 'pageHeading', class: 'hdr-title' })]),
+        el('input', { id: 'fileInput', class: 'sr-file', type: 'file', accept: 'image/*' }),
+        el('div', {
+          id: 'mediaDropBox',
+          class: 'media-box',
+          title: "Trascina, incolla (Ctrl+V) o seleziona un'immagine da analizzare",
+          tabindex: '0',
+          role: 'button',
+          'aria-label': 'Carica, trascina o incolla immagine'
+        }, [
+          el('div', { class: 'drop-main' }, [
+            el('span', { class: 'drop-title' }, "📥 Trascina qui l'immagine da analizzare oppure incollala (Ctrl+V / Cmd+V)"),
+            el('label', { id: 'browseLabel', for: 'fileInput', class: 'btn btn-browse', title: "Apre il selettore file per scegliere l'immagine da analizzare" }, '🗂️ Seleziona immagine')
+          ]),
+          el('div', { id: 'fileLabel', class: 'media-file-name' }, '📄 Nessun file acquisito')
+        ]),
+        el('div', { class: 'controls' }, [
+          el('div', { class: 'field' }, [
+            el('label', { for: 'scanProfile', title: 'Strategia di ricerca del watermark forense' }, '🎛️ Profilo di analisi'),
+            el('select', { id: 'scanProfile', title: 'Scegli la strategia di ricerca del watermark: più è completa, più richiede tempo' }, profileOptions)
+          ])
+        ]),
+        el('div', { class: 'actions' }, [
+          el('button', { id: 'runBtn', class: 'btn btn-primary', type: 'button', disabled: true, title: "Avvia la ricerca del watermark forense nell'immagine caricata" }, '🔬 Avvia analisi'),
+          el('button', { id: 'copyBtn', class: 'btn', type: 'button', title: "Copia negli appunti l'esito forense estratto (campi separati da tabulazione)" }, '📋 Copia esito'),
+          el('button', { id: 'pa-audit-open-btn', class: 'btn', type: 'button', title: "Apre la verifica Break-Glass: confronta il DEV-ID estratto con quello calcolato da PIN e postazione" }, '🔐 Verifica Break-Glass'),
+          el('button', { id: 'clearBtn', class: 'btn', type: 'button', title: "Interrompe l'analisi e azzera immagine, buffer e risultati dalla memoria" }, '🧯 Interrompi e bonifica')
+        ]),
+        el('div', { id: 'timerBar', class: 'timer-bar', 'aria-live': 'polite' }, [
+          el('span', { class: 'timer-item', title: "Ora di avvio dell'analisi" }, ['🕒 Avvio: ', el('strong', { id: 'timerStart' }, '—')]),
+          el('span', { class: 'timer-item', title: "Tempo trascorso dall'avvio" }, ['⏱️ Trascorso: ', el('strong', { id: 'timerElapsed' }, '00:00')]),
+          el('span', { class: 'timer-item', title: "Tempo residuo stimato in base all'avanzamento" }, ['⏳ Residuo stimato: ', el('strong', { id: 'timerEta' }, '—')])
+        ]),
+        el('div', { class: 'scan-progress', id: 'scanProgress', 'aria-hidden': 'true', title: "Avanzamento dell'analisi" }, [
+          el('div', { class: 'bar', id: 'scanProgressBar' }),
+          el('div', { class: 'glow' })
+        ]),
+        el('div', { id: 'statusBox', class: 'telemetry' }, ["🟢 Sistema pronto · Carica o incolla un'immagine, poi premi '🔬 Avvia analisi'."])
+      ]);
+
+      const resultsPanel = el('section', { class: 'panel' }, [
+        el('div', { class: 'table-hdr' }, [
+          el('strong', {}, ['🧬 Esito Forense Estratto']),
+          el('button', { id: 'tableExpandBtn', class: 'btn-table-toggle', type: 'button', title: 'Espandi verso il basso', 'aria-label': 'Espandi verso il basso', 'aria-expanded': 'false' }, '🔻')
+        ]),
+        el('div', { id: 'tableWrap', class: 'table-wrap' }, [
+          el('table', {}, [
+            el('thead', {}, [
+              el('tr', {}, [
+                el('th', { title: "Codice dell'ente della Pubblica Amministrazione" }, '🏛️ ENTE (PA)'),
+                el('th', { title: 'Data e ora di acquisizione impresse dal visore' }, '🕒 DATA E ORA'),
+                el('th', { title: 'Sistema operativo e profilo hardware della postazione' }, '🖥️ POSTAZIONE'),
+                el('th', { title: 'Identificativo del dispositivo (4 byte, 8 caratteri esadecimali)' }, '🪪 DEV-ID'),
+                el('th', { title: 'Identificativo temporaneo della sessione del visore' }, '🔖 SID (sessione 👁️🔒)')
+              ])
+            ]),
+            el('tbody', { id: 'forensicTbody' }, [
+              el('tr', { 'data-placeholder-row': 'true' }, [
+                el('td', { id: 'cellEnte', class: 'val-cell' }, '🏛️ PA ...'),
+                el('td', { id: 'cellDt', class: 'val-cell' }, '🕒 gg/mm/aaaa 00:00:00'),
+                el('td', { id: 'cellDevInfo', class: 'val-cell' }, '🖥️ ?'),
+                el('td', { id: 'cellDev', class: 'val-cell' }, '🪪 xxxxxxxx'),
+                el('td', { id: 'cellSid', class: 'val-cell' }, '🔖 xxxxxx')
+              ])
+            ])
+          ])
+        ]),
+        el('div', {
+          id: 'auditLogPanel',
+          class: 'audit-log-box',
+          'aria-live': 'polite',
+          style: 'margin-top:10px;padding:9px 11px;border-radius:7px;background:#0b111c;border:1px solid var(--border);font-family:var(--mono);font-size:0.76rem;color:var(--muted);'
+        }, [
+          el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;' }, [
+            el('strong', { style: 'color:var(--text);' }, ['🗂️ Registro di Audit Forense · Riscontri di Sessione']),
+            el('div', { style: 'display:flex;gap:6px;' }, [
+              el('button', { id: 'copyLogBtn', class: 'btn-table-toggle', type: 'button', title: 'Copia negli appunti il registro di audit (solo le righe visibili)', 'aria-label': 'Copia registro di audit' }, '📋 Copia'),
+              el('button', { id: 'toggleValidOnlyBtn', class: 'btn-table-toggle', type: 'button', title: 'Alterna tra tutti i riscontri e i soli watermark verificati', 'aria-pressed': 'false' }, '🗂️ Tutti'),
+              el('button', { id: 'clearLogBtn', class: 'btn-table-toggle', type: 'button', title: 'Svuota il registro di audit' }, '🧹 Svuota')
+            ])
+          ]),
+          el('div', { id: 'auditLogEntries', style: 'max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;' }, [
+            el('div', {}, ["🟢 Sessione avviata · In attesa di un'immagine da analizzare o di una verifica Break-Glass."])
+          ])
+        ]),
+        el('div', { class: 'views' }, [
+          el('div', { id: 'origViewBox', class: 'view-box is-collapsed' }, [
+            el('div', { class: 'view-hdr' }, [
+              el('div', { class: 'view-cap' }, '🖼️ Immagine di origine'),
+              el('button', { id: 'origToggleBtn', class: 'btn-table-toggle', type: 'button', title: "Espandi l'anteprima dell'immagine di origine", 'aria-label': 'Espandi Origine', 'aria-expanded': 'false' }, '🔻')
+            ]),
+            el('div', { class: 'view-body' }, [
+              el('img', { id: 'origPreview', alt: 'Origine' })
+            ])
+          ]),
+          el('div', { id: 'resViewBox', class: 'view-box is-collapsed' }, [
+            el('div', { class: 'view-hdr' }, [
+              el('div', { id: 'resCap', class: 'view-cap' }, '🔬 Residuo High-Pass · in attesa'),
+              el('button', { id: 'resToggleBtn', class: 'btn-table-toggle', type: 'button', title: "Espandi l'anteprima del residuo High-Pass", 'aria-label': 'Espandi Residuo High-Pass', 'aria-expanded': 'false' }, '🔻')
+            ]),
+            el('div', { class: 'view-body' }, [
+              el('canvas', { id: 'resCanvas' })
+            ])
+          ])
+        ])
+      ]);
+
+      mount.append(scanPanel, resultsPanel);
+    })();
+  </script>
   <script>
     (() => {
       'use strict';
@@ -1273,18 +1302,47 @@
        * @param {string} html Stringa HTML da visualizzare nel box di stato.
        * @returns {void}
        */
-      let pendingStatusHtml = null;
+      let pendingStatusSpec = null;
       let statusFlushScheduled = false;
+      const buildStatusNodes = (input) => {
+        if (input && typeof input === 'object' && !Array.isArray(input) && 'body' in input) {
+          const frag = document.createDocumentFragment();
+          if (input.badge) {
+            const sp = document.createElement('span');
+            if (input.level === 'ok' || input.level === 'warn' || input.level === 'err') {
+              sp.className = input.level;
+            }
+            sp.textContent = String(input.badge);
+            frag.appendChild(sp);
+            frag.appendChild(document.createTextNode(' '));
+          }
+          frag.appendChild(document.createTextNode(String(input.body || '')));
+          return frag;
+        }
+        const raw = String(input == null ? '' : input);
+        const stripMatch = raw.match(/^<span class="(ok|warn|err)">([^<]*)<\/span>\s*([\s\S]*)$/);
+        if (stripMatch) {
+          const frag = document.createDocumentFragment();
+          const sp = document.createElement('span');
+          sp.className = stripMatch[1];
+          sp.textContent = stripMatch[2];
+          frag.appendChild(sp);
+          frag.appendChild(document.createTextNode(' ' + stripMatch[3]));
+          return frag;
+        }
+        const cleanText = raw.replace(/<[^>]+>/g, '');
+        return document.createTextNode(cleanText);
+      };
       const flushStatus = () => {
         statusFlushScheduled = false;
-        if (pendingStatusHtml === null) return;
-        const html = pendingStatusHtml;
-        pendingStatusHtml = null;
-        if (statusBox.innerHTML !== html) statusBox.innerHTML = html;
+        if (pendingStatusSpec === null) return;
+        const spec = pendingStatusSpec;
+        pendingStatusSpec = null;
+        statusBox.replaceChildren(buildStatusNodes(spec));
       };
       /** Raggruppa gli aggiornamenti di stato in un solo ridisegno per fotogramma (con rete di sicurezza a tempo). */
-      const setStatus = (html) => {
-        pendingStatusHtml = html;
+      const setStatus = (spec) => {
+        pendingStatusSpec = spec;
         if (statusFlushScheduled) return;
         statusFlushScheduled = true;
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushStatus);
@@ -4339,14 +4397,74 @@
        * @param {?Blob} blob Oggetto Blob o File da controllare.
        * @returns {boolean} True se il file è un'immagine supportata.
        */
-      const isSupportedImageBlob = (blob) => {
+      const VALID_IMAGE_EXTENSIONS = new Set([
+        'apng', 'avif', 'bmp', 'dib', 'cgm', 'djvu', 'djv', 'emf', 'eps', 'exr',
+        'fpx', 'gif', 'heic', 'heif', 'hdp', 'j2k', 'j2c', 'jfi', 'jfif', 'jif',
+        'jp2', 'jpe', 'jpeg', 'jpg', 'jpm', 'jpx', 'jxl', 'kdc', 'ktx', 'mng',
+        'nef', 'nrw', 'orf', 'pam', 'pbm', 'pct', 'pcx', 'pef', 'pgm', 'pic',
+        'pict', 'png', 'pnm', 'ppm', 'psd', 'psb', 'qoi', 'raf', 'ras', 'raw',
+        'rgb', 'rgba', 'rw2', 'sr2', 'srf', 'tga', 'icb', 'vda', 'vst', 'tif',
+        'tiff', 'wbmp', 'wdp', 'webp', 'xbm', 'xcf', 'xpm', 'xwd'
+      ]);
+      const MAX_IMAGE_BYTES = 64 * 1024 * 1024;
+      const hasImageExtension = (name) => {
+        if (!name || typeof name !== 'string') return false;
+        const clean = name.trim().toLowerCase().split(/[?#]/)[0];
+        const dotIdx = clean.lastIndexOf('.');
+        if (dotIdx < 0 || dotIdx === clean.length - 1) return false;
+        const ext = clean.slice(dotIdx + 1);
+        return VALID_IMAGE_EXTENSIONS.has(ext);
+      };
+      const matchesKnownImageMagicBytes = (bytes) => {
+        if (!bytes || bytes.length < 4) return false;
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 &&
+            bytes[4] === 0x0D && bytes[5] === 0x0A && bytes[6] === 0x1A && bytes[7] === 0x0A) return true;
+        // JPEG: FF D8 FF
+        if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return true;
+        // GIF87a / GIF89a
+        if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
+            (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return true;
+        // WEBP: RIFF....WEBP
+        if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+            bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return true;
+        // BMP: BM
+        if (bytes[0] === 0x42 && bytes[1] === 0x4D) return true;
+        // TIFF little/big endian
+        if ((bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2A && bytes[3] === 0x00) ||
+            (bytes[0] === 0x4D && bytes[1] === 0x4D && bytes[2] === 0x00 && bytes[3] === 0x2A)) return true;
+        // QOI: qoif
+        if (bytes[0] === 0x71 && bytes[1] === 0x6F && bytes[2] === 0x69 && bytes[3] === 0x66) return true;
+        // PSD / PSB: 8BPS
+        if (bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53) return true;
+        // EXR: 76 2F 31 01
+        if (bytes[0] === 0x76 && bytes[1] === 0x2F && bytes[2] === 0x31 && bytes[3] === 0x01) return true;
+        // ISO BMFF / HEIC / HEIF / AVIF: ....ftyp
+        if (bytes.length >= 8 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+        // JPEG 2000: 00 00 00 0C 6A 50 20 20
+        if (bytes.length >= 8 && bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x00 && bytes[3] === 0x0C &&
+            bytes[4] === 0x6A && bytes[5] === 0x50 && bytes[6] === 0x20 && bytes[7] === 0x20) return true;
+        return false;
+      };
+      const isSupportedImageBlob = async (blob) => {
         if (!blob) return false;
+        if (typeof blob.size === 'number' && (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES)) return false;
         const mime = typeof blob.type === 'string' ? blob.type.trim().toLowerCase() : '';
         const name = typeof blob.name === 'string' ? blob.name.trim().toLowerCase() : '';
         if (mime === 'image/svg+xml' || /\.svg$/i.test(name)) return false;
-        if (mime.startsWith('image/')) return true;
-        if (/\.(png|jpe?g|webp|gif|bmp|avif|heic|heif|tif|tiff|jfif|pjpeg|pjp)$/i.test(name)) return true;
-        return !mime;
+        const extOk = hasImageExtension(name);
+        const mimeOk = mime.startsWith('image/');
+        if (!extOk && !mimeOk) return false;
+        try {
+          const headBuf = await blob.slice(0, 16).arrayBuffer();
+          const headBytes = new Uint8Array(headBuf);
+          const magicOk = matchesKnownImageMagicBytes(headBytes);
+          headBytes.fill(0);
+          if (magicOk) return true;
+          return extOk || mimeOk;
+        } catch (_) {
+          return extOk || mimeOk;
+        }
       };
 
       /**
@@ -4354,14 +4472,21 @@
        * @param {Blob} blob Immagine caricata, trascinata o incollata.
        * @returns {void}
        */
-      const loadImageBlob = (blob) => {
+      const loadImageBlob = async (blob) => {
         if (isRunning || isImageLocked) {
-          setStatus('<span class="warn">⚠️ Avviso:</span> acquisizione immagine bloccata. Premi "🧯 Interrompi e bonifica" per sbloccarla.');
+          setStatus({ level: 'warn', badge: '⚠️ Avviso:', body: 'acquisizione immagine bloccata. Premi "🧯 Interrompi e bonifica" per sbloccarla.' });
           return;
         }
-        if (!isSupportedImageBlob(blob)) {
+        if (typeof blob.size === 'number' && blob.size > MAX_IMAGE_BYTES) {
           fileInput.value = '';
-          setStatus('<span class="warn">⚠️ Avviso:</span> il file selezionato non è un\'immagine.');
+          setStatus({ level: 'warn', badge: '⚠️ Avviso:', body: 'il file supera il limite massimo consentito (64 MB).' });
+          return;
+        }
+        const allowed = await isSupportedImageBlob(blob);
+        if (isRunning || isImageLocked) return;
+        if (!allowed) {
+          fileInput.value = '';
+          setStatus({ level: 'warn', badge: '⚠️ Avviso:', body: 'estensione o formato immagine non supportato.' });
           return;
         }
         setImageInputLock(true);
@@ -4715,14 +4840,15 @@ window.addEventListener('DOMContentLoaded', () => {
         const latestRow = rows && rows.length ? rows[rows.length - 1] : null;
         const latestDevTd = latestRow ? latestRow.querySelectorAll('td')[3] : null;
         const cellDev = latestDevTd || $('cellDev');
-        const cellText = cellDev ? (cellDev.textContent || '') : '';
-        const mCell = cellText.match(/(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})\b/);
-        if (mCell && !/^[?]{8}$/.test(mCell[1])) {
+        const cellText = cellDev ? (cellDev.textContent || '').trim() : '';
+        const mCell = cellText.match(/^(?:🪪\s*)?(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})$/i);
+        if (mCell && /^[0-9A-F]{8}$/.test(mCell[1].toUpperCase())) {
             return mCell[1].toUpperCase();
         }
         if (latestRow) return '';
-        const mBody = (document.body ? document.body.innerText : '').match(/(?:🪪|🫆👤)\s*(?:DEV-ID[:\s]*)?([0-9A-Fa-f]{8})\b/i);
-        return mBody ? mBody[1].toUpperCase() : '';
+        const mBody = (document.body ? document.body.textContent || '' : '').match(/\bDEV-ID[:\s]*([0-9A-Fa-f]{8})\b/i);
+        const candidate = mBody ? mBody[1].toUpperCase() : '';
+        return /^[0-9A-F]{8}$/.test(candidate) ? candidate : '';
     };
 
     let hasComputedDevId = false;
@@ -5089,7 +5215,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 const ta = document.createElement('textarea');
                 ta.value = text;
                 ta.setAttribute('readonly', '');
-                ta.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+                ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.left = '-9999px'; ta.style.opacity = '0';
                 document.body.appendChild(ta);
                 ta.select();
                 try { ok = document.execCommand('copy'); } catch (e) { ok = false; }

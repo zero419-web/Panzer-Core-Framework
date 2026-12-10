@@ -801,6 +801,18 @@
 
 <br>
 <details>
+<summary><strong>🔬🧬 NOVITÀ v3.7 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+
+<br>
+
+- 🛡️🚫 **Hardening Anti-XSS Senza <code>innerHTML</code> (<code>el</code>, <code>setStatus</code>, <code>appendForensicRow</code>, <code>__paAppendAuditLog</code>):** <br> Consolidato il rendering DOM tramite <code>document.createElement</code>, <code>DocumentFragment</code>, <code>replaceChildren()</code> e <code>textContent</code> senza <code>innerHTML</code>, bloccando nella funzione <code>el()</code> gli attributi evento <code>on*</code> e gli schemi <code>javascript:</code> / <code>data:text/html</code> su <code>href</code>, <code>src</code>, <code>action</code> e <code>xlink:href</code>, e sostituendo <code>cssText</code> nella copia di riserva con assegnazioni di stile tipizzate.
+
+  - ℹ️ **Cosa fa:** riduce la superficie di attacco DOM-based XSS mantenendo l'esecuzione autonoma <em>offline</em> (zero dipendenze esterne) e la bonifica esplicita dei buffer in RAM.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v3.6 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 
 <br>
