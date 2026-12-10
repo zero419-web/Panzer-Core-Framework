@@ -1,99 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-20 -10 840 800" width="840" height="800" role="img" aria-label="Panzer-Core-Framework Logo PA">
+<svg xmlns="http://w3.org" xmlns:xlink="http://w3.org" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="Panzer-Core-Framework Logo">
   <defs>
     <linearGradient id="metallic-gold" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#fff3a8"/>
-      <stop offset="22%" stop-color="#e5b836"/>
-      <stop offset="48%" stop-color="#b88614"/>
-      <stop offset="74%" stop-color="#f7d768"/>
+      <stop offset="30%" stop-color="#f7d254"/>
+      <stop offset="70%" stop-color="#d49b1a"/>
       <stop offset="100%" stop-color="#9e6d09"/>
     </linearGradient>
     <style>
-      .navy { fill: #164484; }
-      .navy-stroke { stroke: #164484; stroke-linecap: round; stroke-linejoin: round; }
       .olive { fill: #5e6a46; }
       .olive-dark { fill: #4a5536; }
-      .dark { fill: #18232c; }
-      .gold-metal { fill: url(#metallic-gold); }
+      .navy { fill: #164484; }
+      .blue-key { fill: #0284c7; }
       .red { fill: #dc2626; }
-      .green { fill: #187a38; }
-      .leaf-violet { fill: #6d28d9; stroke: #4c1d95; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+      .green-flag { fill: #16a34a; }
+      .white { fill: #ffffff; }
+      .dark { fill: #18232c; }
+      .leaf-violet { fill: #6d28d9; stroke: #4c1d95; stroke-width: 5; stroke-linejoin: round; }
       .font-main { font-family: 'DejaVu Sans', 'Liberation Sans', Arial, Helvetica, sans-serif; font-weight: 700; }
     </style>
   </defs>
-  <rect x="546" y="135" width="236" height="48" rx="24" class="navy"/>
-  <text x="664" y="165" text-anchor="middle" fill="#f7d254" class="font-main" font-size="19" letter-spacing="-0.2">PA &amp; EU OSS Catalog</text>
-  <g class="navy-stroke" fill="none">
-    <path d="M 322 222 C 324 275, 342 325, 378 352" stroke-width="16"/>
-    <path d="M 294 224 C 296 285, 322 338, 366 364" stroke-width="14"/>
-    <path d="M 478 222 C 476 275, 458 325, 422 352" stroke-width="16"/>
-    <path d="M 506 224 C 504 285, 478 338, 434 364" stroke-width="14"/>
+  <g id="flag">
+    <line x1="400" y1="36" x2="400" y2="128" stroke="#4a5536" stroke-width="10" stroke-linecap="round"/>
+    <rect x="404" y="40" width="24" height="36" class="green-flag"/>
+    <rect x="428" y="40" width="24" height="36" class="white"/>
+    <polygon points="452,40 482,40 472,58 482,76 452,76" class="red"/>
+    <rect x="404" y="40" width="78" height="36" fill="none" stroke="#18232c" stroke-width="2" opacity="0.2"/>
   </g>
-  <rect x="286" y="268" width="34" height="14" rx="7" transform="rotate(-14 303 275)" class="gold-metal" stroke="#164484" stroke-width="5"/>
-  <rect x="480" y="268" width="34" height="14" rx="7" transform="rotate(14 497 275)" class="gold-metal" stroke="#164484" stroke-width="5"/>
   <g id="helmet">
-    <path d="M 272 206 C 272 108, 325 56, 400 56 C 475 56, 528 108, 528 206 Z" class="olive" stroke="#164484" stroke-width="11" stroke-linejoin="round"/>
-    <path d="M 273 182 Q 400 170 527 182 L 529 204 Q 400 192 271 204 Z" class="olive-dark"/>
-    <path d="M 268 202 Q 400 188 532 202 C 542 214, 540 232, 526 234 Q 400 214 274 234 C 260 232, 258 214, 268 202 Z" class="olive" stroke="#164484" stroke-width="11" stroke-linejoin="round"/>
-    <circle cx="310" cy="174" r="12" class="navy" stroke="#164484" stroke-width="3"/>
-    <circle cx="400" cy="134" r="41" class="dark"/>
-    <g transform="translate(400, 136)">
-      <path d="M -25 2 C -25 -10, -20 -16, -22 -24 C -16 -24, -12 -20, -9 -18 C -4 -20, 4 -20, 9 -18 C 12 -20, 16 -24, 22 -24 C 20 -16, 25 -10, 25 2 C 25 14, 15 19, 0 19 C -15 19, -25 14, -25 2 Z" class="gold-metal"/>
-      <path d="M -11 17 L 11 17 L 12 37 L -12 37 Z" class="gold-metal"/>
-      <path d="M -10 28 C -20 28, -24 23, -29 19 C -31 17, -33 20, -31 22 C -25 28, -19 33, -10 33 Z" class="gold-metal"/>
-    </g>
+    <path d="M 310 190 C 310 128, 348 96, 400 96 C 452 96, 490 128, 490 190 Z" class="olive" stroke="#4a5536" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M 294 188 Q 400 176 506 188 L 494 214 Q 400 202 306 214 Z" class="olive-dark" stroke="#4a5536" stroke-width="8" stroke-linejoin="round"/>
   </g>
-  <g id="star-emblem">
-    <path d="M 366 474 L 386 508 L 414 508 L 434 474" fill="none" stroke="#164484" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M 380 510 L 420 510 L 427 546 L 373 546 Z" class="navy" stroke="#164484" stroke-width="5" stroke-linejoin="round"/>
-    <line x1="378" y1="516" x2="422" y2="516" stroke="#f7d254" stroke-width="3.5"/>
-    <polygon points="400,242 438,360 562,360 462,432 500,548 400,476 300,548 338,432 238,360 362,360"
-             class="navy" stroke="#164484" stroke-width="8" stroke-linejoin="round"/>
-    <text x="400" y="446" text-anchor="middle" fill="#f7d254" class="font-main" font-size="112" letter-spacing="-3">PA</text>
+  <g id="leaves-left" class="leaf-violet">
+    <path d="M 205 225 C 180 212, 165 220, 178 240 C 190 252, 205 242, 205 225 Z"/>
+    <path d="M 232 238 C 215 215, 202 220, 210 242 C 218 254, 232 248, 232 238 Z"/>
+    <path d="M 162 320 C 132 315, 122 328, 142 344 C 156 350, 166 336, 162 320 Z"/>
+    <path d="M 162 355 C 132 365, 128 380, 150 385 C 164 384, 168 368, 162 355 Z"/>
+    <path d="M 162 435 C 132 430, 122 443, 142 459 C 156 465, 166 451, 162 435 Z"/>
+    <path d="M 162 470 C 132 480, 128 495, 150 500 C 164 499, 168 483, 162 470 Z"/>
+    <path d="M 215 568 C 188 575, 184 590, 206 595 C 220 594, 224 578, 215 568 Z"/>
+    <path d="M 242 592 C 218 605, 218 620, 240 620 C 254 616, 254 600, 242 592 Z"/>
+    <path d="M 315 645 C 292 658, 292 673, 314 673 C 328 669, 328 653, 315 645 Z"/>
+    <path d="M 346 668 C 326 684, 328 698, 350 695 C 362 689, 360 674, 346 668 Z"/>
   </g>
-  <g id="olive-wreath-left">
-    <path d="M 378 656 C 345 618, 225 588, 178 468 C 142 375, 165 292, 186 244" fill="none" stroke="#164484" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-    <g class="leaf-violet">
-      <path d="M 186 244 C 165 232, 158 242, 164 268 C 170 292, 184 302, 190 296 C 196 288, 195 256, 186 244 Z"/>
-      <path d="M 164 282 C 145 296, 146 322, 166 346 C 174 334, 176 304, 164 282 Z"/>
-      <path d="M 152 350 C 126 362, 122 390, 148 416 C 160 402, 164 372, 152 350 Z"/>
-      <path d="M 150 426 C 118 424, 110 452, 144 480 C 162 472, 168 446, 150 426 Z"/>
-      <path d="M 168 494 C 134 494, 130 524, 174 548 C 192 536, 194 510, 168 494 Z"/>
-      <path d="M 212 560 C 174 554, 168 584, 218 606 C 238 594, 236 572, 212 560 Z"/>
-      <path d="M 278 608 C 242 604, 228 626, 254 644 C 282 656, 314 634, 316 620 C 304 612, 290 610, 278 608 Z"/>
-    </g>
-    <g class="leaf-violet">
-      <path d="M 192 292 C 216 276, 244 278, 256 296 C 238 312, 208 312, 192 292 Z"/>
-      <path d="M 176 356 C 198 340, 224 342, 234 360 C 216 376, 190 374, 176 356 Z"/>
-      <path d="M 174 422 C 196 408, 220 412, 228 430 C 210 444, 186 440, 174 422 Z"/>
-      <path d="M 192 486 C 214 476, 238 484, 242 504 C 222 514, 200 506, 192 486 Z"/>
-      <path d="M 234 548 C 258 542, 282 554, 282 574 C 260 580, 240 568, 234 548 Z"/>
-      <path d="M 294 592 C 316 588, 336 604, 332 622 C 312 624, 296 610, 294 592 Z"/>
-    </g>
-    <g stroke="#164484" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="152" cy="316" r="14" class="navy" stroke-width="4"/>
-      <g transform="translate(200, 326)">
-        <circle cx="0" cy="0" r="14" class="red" stroke-width="6"/>
-      </g>
-      <g transform="translate(132, 396)">
-        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
-        <path d="M -13 -6 A 15 15 0 1 1 11 9 Z" class="navy" stroke="none"/>
-      </g>
-      <g transform="translate(154, 466)">
-        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
-        <path d="M -8 -12 A 15 15 0 1 1 13 6 Z" class="navy" stroke="none"/>
-      </g>
-      <g transform="translate(222, 468)">
-        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
-        <path d="M -11 -10 A 15 15 0 1 1 11 10 Z" class="navy" stroke="none"/>
-      </g>
-      <g transform="translate(216, 540)">
-        <circle cx="0" cy="0" r="15" class="red" stroke-width="6"/>
-        <path d="M -3 -14 A 15 15 0 1 1 5 14 Z" class="navy" stroke-width="0"/>
-      </g>
-    </g>
+  <use href="#leaves-left" xlink:href="#leaves-left" transform="translate(800, 0) scale(-1, 1)"/>
+  <g id="main-shield">
+    <path d="M 185 250 L 615 250 L 615 470 L 400 680 L 185 470 Z" fill="#ffffff" stroke="#5e6a46" stroke-width="24" stroke-linejoin="round"/>
+    <path d="M 218 282 L 582 282 L 582 455 L 400 633 L 218 455 Z" fill="none" stroke="#dc2626" stroke-width="8" stroke-dasharray="16, 16" stroke-linejoin="round"/>
   </g>
-  <use href="#olive-wreath-left" xlink:href="#olive-wreath-left" transform="translate(800, 0) scale(-1, 1)"/>
-  <rect x="335" y="576" width="130" height="46" rx="23" class="navy"/>
-  <text x="400" y="605" text-anchor="middle" fill="#f7d254" class="font-main" font-size="22">EUPL 1.2</text>
-  <text x="400" y="726" text-anchor="middle" fill="#5e6a46" class="font-main" font-size="48" letter-spacing="-0.8">Panzer-Core-Framework</text>
+  <g id="vault">
+    <rect x="295" y="340" width="210" height="200" rx="28" fill="#f8fafc" stroke="#5e6a46" stroke-width="20" stroke-linejoin="round"/>
+    <circle cx="400" cy="440" r="44" fill="none" stroke="#5e6a46" stroke-width="14"/>
+    <circle cx="400" cy="440" r="14" class="olive"/>
+    <line x1="400" y1="376" x2="400" y2="396" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
+    <line x1="400" y1="484" x2="400" y2="504" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
+    <line x1="336" y1="440" x2="356" y2="440" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
+    <line x1="444" y1="440" x2="464" y2="440" stroke="#5e6a46" stroke-width="14" stroke-linecap="round"/>
+  </g>
+  <g id="canary" transform="translate(310, 330)">
+    <path d="M -22 6 L -42 2 L -36 16 L -20 14 Z" fill="#ea580c"/>
+    <ellipse cx="0" cy="4" rx="26" ry="20" fill="url(#metallic-gold)" stroke="#b45309" stroke-width="3"/>
+    <circle cx="18" cy="-8" r="14" fill="url(#metallic-gold)" stroke="#b45309" stroke-width="3"/>
+    <polygon points="30,-11 42,-7 30,-3" class="red"/>
+    <circle cx="21" cy="-10" r="3" class="dark"/>
+    <path d="M -8 2 C 2 -4, 12 2, 8 10 C 0 12, -8 8, -8 2 Z" fill="#f59e0b"/>
+  </g>
+  <g id="crypto-key" transform="translate(495, 535) rotate(-40)">
+    <rect x="18" y="-9" width="84" height="18" rx="4" class="blue-key" stroke="#164484" stroke-width="4"/>
+    <rect x="64" y="7" width="14" height="20" rx="2" class="blue-key" stroke="#164484" stroke-width="4"/>
+    <rect x="86" y="7" width="14" height="24" rx="2" class="blue-key" stroke="#164484" stroke-width="4"/>
+    <circle cx="0" cy="0" r="30" class="blue-key" stroke="#164484" stroke-width="5"/>
+    <circle cx="0" cy="0" r="10" class="white" stroke="#164484" stroke-width="4"/>
+  </g>
+  <text x="400" y="758" text-anchor="middle" fill="#18232c" class="font-main" font-size="46" letter-spacing="-0.6">Panzer-Core-Framework</text>
 </svg>
