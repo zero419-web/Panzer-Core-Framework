@@ -3,7 +3,7 @@ name: Panzer-Core-Framework
 url: https://github.com/zero419-web/Panzer-Core-Framework
 landingURL: https://zero419-web.github.io/Panzer-Core-Framework/
 softwareVersion: 7.9.60
-releaseDate: 2026-12-09
+releaseDate: 2026-12-10
 logo: https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg
 platforms:
   - web
@@ -60,6 +60,11 @@ description:
       - Bonifica RAM, auto-lock, purga locale atomica e verifica forense binaria
         (DNA Check).
       - Hardening anti-profiling con sterilizzazione errori e jitter temporale.
+      - SDK modulare e Dashboard PA per Sync Download, monitoraggio telemetrico
+        della cache e gestione documentale protetta.
+      - Watermark forense nascosto a matrice 64x64 su atti e pagine rasterizzate
+        per la tracciabilità delle fughe, con tool di analisi forense offline e
+        audit Break-Glass PIN per recupero e verifica del DEV-ID.
   en:
     shortDescription: Zero-Trust & Zero-Dependency security blueprint for PA field
       operators with Offline-First PWA, encrypted vault, and isolated Sandbox
@@ -101,6 +106,11 @@ description:
       - Active RAM zeroization, auto-lock, atomic local purge, and forensic
         binary checks (DNA Check).
       - Anti-profiling hardening with error sanitization and timing jitter.
+      - Modular SDK and PA Dashboard for Sync Download, cache telemetry
+        monitoring, and protected document workflows.
+      - Hidden 64x64 forensic watermark on rendered records and pages for leak
+        attribution, paired with an offline forensic analysis and Break-Glass
+        PIN audit tool for payload recovery and DEV-ID verification.
 legal:
   license: EUPL-1.2
   mainCopyrightOwner: Valentino Aglianò
