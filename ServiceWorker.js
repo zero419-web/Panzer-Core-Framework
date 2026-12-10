@@ -551,27 +551,32 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
         };
 
         const cleanupDecompression = async (abortReason) => {
-            if (decompWriter) {
+            const writer = decompWriter;
+            const reader = decompReader;
+            const pumpPromise = decompPumpPromise;
+
+            decompWriter = null;
+            decompReader = null;
+            decompPumpPromise = null;
+            decompTransform = null;
+
+            if (writer) {
                 try {
                     if (abortReason) {
-                        await decompWriter.abort(abortReason);
+                        await writer.abort(abortReason);
                     } else {
-                        await decompWriter.close();
+                        await writer.close();
                     }
                 } catch (_) {}
-                decompWriter = null;
             }
-            if (decompPumpPromise) {
-                try { await decompPumpPromise; } catch (_) {}
-                decompPumpPromise = null;
-            }
-            if (decompReader) {
+            if (reader) {
                 try {
-                    await decompReader.cancel(abortReason);
+                    await reader.cancel(abortReason);
                 } catch (_) {}
-                decompReader = null;
             }
-            decompTransform = null;
+            if (pumpPromise) {
+                try { await pumpPromise; } catch (_) {}
+            }
         };
 
         if (canDecompress) {
@@ -638,8 +643,9 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             let carryBytes = new Uint8Array(0);
 
             while (currentPos < sourceBlob.size) {
-                if (abortSignal?.aborted) {
-                    await cleanupDecompression('aborted');
+                if (abortSignal?.aborted || decompressionExceeded) {
+                    const exitReason = decompressionExceeded ? 'decompression_limit_exceeded' : 'aborted';
+                    await cleanupDecompression(exitReason);
                     return { malicious: false, malformed: false, nextAbsoluteOffset: currentPos };
                 }
 
@@ -651,6 +657,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                 combinedBytes.set(carryBytes, 0);
                 combinedBytes.set(sliceBytes, carryBytes.length);
 
+                const prevCarryLen = carryBytes.length;
                 try { carryBytes.fill(0); } catch (_) {}
                 try { sliceBytes.fill(0); } catch (_) {}
 
@@ -693,8 +700,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                         }
                     }
 
-                    const bytesBeforeEndstream = new TextEncoder().encode(combinedText.slice(0, endStreamIdx + 9)).length;
-                    nextAbsoluteOffset = currentPos - carryBytes.length + bytesBeforeEndstream;
+                    nextAbsoluteOffset = currentPos - prevCarryLen + endStreamIdx + 9;
                     foundEndstream = true;
 
                     try { combinedBytes.fill(0); } catch (_) {}
@@ -1005,6 +1011,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                 const chunkBuffersToClean = [];
                 let rawChunkText = null;
                 let pdfStructureOnly = "";
+                let nextOffsetOverride = null;
 
                 try {
                     const end = Math.min(offset + CHUNK_SIZE, blob.size);
@@ -1046,7 +1053,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                             structPos = eIdx + 9;
                         } else {
                             // 🌊 Lo stream prosegue oltre il blocco corrente da 1 MB: lo scansione in streaming fino a `endstream`
-                            const streamAbsStart = offset + new TextEncoder().encode(rawChunkText.slice(0, dataStartIdx)).length;
+                            const streamAbsStart = offset + dataStartIdx;
                             const streamCtx = rawChunkText.substring(Math.max(0, sIdx - 300), sIdx).toLowerCase();
                             const compressedFlag = streamCtx.includes('/flatedecode');
 
@@ -1073,20 +1080,13 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                                 console.warn("⚠️ SW Security: PDF malformato - stream privo di endstream fino a EOF", createCleanError("MalformedPdfStream", "Marcatore endstream assente prima di EOF"));
                                 return result;
                             }
+                            
+                            // 🎯 Salva il riallineamento dopo `endstream`.
+                        nextOffsetOverride = streamReport.nextAbsoluteOffset;
+                        structPos = rawChunkText.length;
+                        break;
 
-                            // 🎯 Riallinea l'offset principale subito dopo l'indice assoluto di `endstream`
-                            offset = streamReport.nextAbsoluteOffset;
-                            structPos = rawChunkText.length;
-                            break;
                         }
-                    }
-
-                    if (offset >= blob.size) break;
-
-                    // Se uno stream multi-chunk ha riallineato `offset` in avanti, salta alla nuova iterazione
-                    if (offset > end - OVERLAP_SIZE && structPos === rawChunkText.length && lowerRawChunk.indexOf('endstream', 0) === -1) {
-                        chunkStartTime = performance.now();
-                        continue;
                     }
 
                     pdfStructureOnly = pdfStructureOnly.toLowerCase();
@@ -1150,8 +1150,8 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                             streamEndCharIdx--;
                         }
 
-                        const streamStartByte = new TextEncoder().encode(rawChunkText.slice(0, streamStartCharIdx)).length;
-                        const streamEndByte = new TextEncoder().encode(rawChunkText.slice(0, streamEndCharIdx)).length;
+                        const streamStartByte = streamStartCharIdx;
+                        const streamEndByte = streamEndCharIdx;
 
                         const streamContext = rawChunkText.substring(Math.max(0, streamMarkerIdx - 300), streamMarkerIdx).toLowerCase();
                         const isCompressedStream = streamContext.includes('/flatedecode');
@@ -1177,9 +1177,12 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
 
                         pos = endStreamIdx + 9;
                     }
-
-                    if (end >= blob.size) break;
-                    offset = Math.max(0, end - OVERLAP_SIZE);
+                    if (nextOffsetOverride !== null) {
+                        offset = nextOffsetOverride;
+                    } else {
+                        if (end >= blob.size) break;
+                        offset = Math.max(0, end - OVERLAP_SIZE);
+                    }
                 } finally {
                     // 🧹 BONIFICA RAM: rilascia riferimenti testuali e azzera i buffer temporanei del chunk
                     rawChunkText = null;
@@ -1717,6 +1720,15 @@ let isNewInstallation = false;
 let isSyncing = false;
 let isScannerRunning = false;
 
+// 🔒 Coda sequenziale (Mutex) per serializzare i tentativi PIN ed evitare race condition sui 3 errori
+let pinOperationQueue = Promise.resolve();
+const enqueuePinOperation = (task) => {
+    const run = pinOperationQueue.then(() => task());
+    pinOperationQueue = run.catch(() => {});
+    return run;
+};
+Object.freeze(enqueuePinOperation);
+
 self.addEventListener('message', (event) => {
     // 🛃️ ORIGIN GUARD: Blocca solo origini esplicitamente diverse da self.origin
     if (event.origin && event.origin !== self.origin) return;
@@ -1985,6 +1997,7 @@ const validateNonTrivialPin = (pinBytes) => {
             }
             const pinBytes = new Uint8Array(pinArrayBuffer);
             
+        await enqueuePinOperation(async () => {
             try {
                 let key = null;
 
@@ -2111,8 +2124,9 @@ const validateNonTrivialPin = (pinBytes) => {
             } finally {
                 if (pinBytes) pinBytes.fill(0);
             }
-            return;
-        }
+        });
+        return;
+    }
 
         // 📟 Cambio del PIN utente.
         if (eventDataSnapshot.type === 'CHANGE_PIN') {
@@ -2153,7 +2167,7 @@ const validateNonTrivialPin = (pinBytes) => {
             let rawKeyBytes = null;
             let newCiphertext = null;
             let newWrappedKey = null;
-
+            await enqueuePinOperation(async () => {
             try {
                 db = await openVaultDB();
 
@@ -2261,6 +2275,7 @@ const validateNonTrivialPin = (pinBytes) => {
                 try { oldPinBytes.fill(0); } catch (_) {}
                 try { newPinBytes.fill(0); } catch (_) {}
             }
+            });
             return;
         }
 
@@ -5141,6 +5156,10 @@ const getHash = async (blob, algo = 'SHA-256', options = null) => {
         }
 
         // 🔐 FASE 2: Derivazione opaca e deterministica del salt dalla Master Key in RAM (se sbloccata)
+        /* ℹ️🛡️ NOTA AUDIT (CWE-329): L'IV statico è impiegato esclusivamente su input fisso costante
+        - ('PANZER_USERCACHE_SALT_V1') per derivare un tag deterministico dalla CryptoKey non esportabile,
+        - senza mai cifrare messaggi variabili e limitato agli asset pubblici in userCache ( con TTL a giorni 7d default ).
+        */
         let vaultSaltHex = '';
         if (useVaultSalt && typeof encryptionKey !== 'undefined' && encryptionKey) {
             const domainTag = 'PANZER_USERCACHE_SALT_V1';
