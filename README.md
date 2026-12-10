@@ -1,5 +1,5 @@
 > [!TIP]
-> 🇮🇹🇪🇺 **Cataloghi Ufficiali (`document-management`) :**
+> 🇮🇹🇪🇺 **Cataloghi Ufficiali :**
 >
 > * 🇮🇹 **[👉 Scheda Ufficiale su Developers Italia](https://catalogo-software.developers.italia.it/software/97277934-47b7-4310-92fc-e13927026f4e)**
 >
