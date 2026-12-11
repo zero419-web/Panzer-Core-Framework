@@ -1,8 +1,43 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.64+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.65+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.65+ (<code>🧬⏱️ PRF Rate-Limit & Helpers, 🛡️📄 Policy DNA PDF, ✍️ Ramo Firma PAdES/CAdES</code>)</strong></summary>
+
+<br>
+
+- 🧬⏱️ **Helper PRF centralizzati & anti-hammering (`CONFIG.PRF_MIN_INTERVAL_MS`, `getMaxPrfAttempts`, `getPrfMinIntervalMs`, `touchPrfAttemptGate`):** <br> Introdotti gli helper CONFIG-driven per il limite tentativi Passkey/Biometria (`MAX_PRF_ATTEMPTS`, default **9**, non distruttivo) e l'intervallo minimo tra tentativi (`PRF_MIN_INTERVAL_MS`, default **500 ms**). Il gate `touchPrfAttemptGate` è applicato su `REPORT_PRF_FAILURE` e `UNLOCK_PRF`; `GET_PRF_CONFIG` espone `prfLocked` quando la biometria è sospesa. Tutti i percorsi PRF leggono il tetto via `getMaxPrfAttempts()` evitando literal sparsi.
+
+   - ℹ️ **Perché è stato fatto:** centralizza i limiti PRF sul `CONFIG`, previene spray/doppi conteggi da UI e mantiene la separazione PIN (wipe a 3) vs PRF (solo sospensione).
+
+<br>
+
+- 🛡️📄 **Politica DNA PDF configurabile (`CONFIG.minSizeMap.pdf`):** <br> Aggiunte le leve fail-closed / fail-open con commenti ed emoji:
+  - `rejectUndecodableFilters` (default **true**) — filtri non ispezionabili (`/Crypt`, filtro indiretto, predictor su ObjStm, codec sconosciuto);
+  - `rejectOnDecompressFailure` (default **false**) — decompressione fallita su filtro noto (riduce FP su mobile/Chromium);
+  - `rejectSignedIfUndecodable` (default **false**) — documenti firmati PAdES/CAdES/P7M opachi non bloccati *solo* perché non leggibili;
+  - `rejectOnInspectionLimit` (già presente, default **true**) — anti zip-bomb.
+  La regola resta **unknown ≠ safe**: i magic number (`%PDF-` / `%%EOF`) provano il contenitore, non l'assenza di payload ostile.
+
+   - ℹ️ **Perché è stato fatto:** rende esplicita e regolabile la decisione forense sugli stream non decompressibili, senza indebolire il rifiuto dei pattern malevoli.
+
+<br>
+
+- ✍️🔏 **Ramo firma digitale funzionante (PAdES / CAdES / P7M):** <br> In FASE 2/3 di `isValidBlob`: rilevamento busta CAdES/P7M (ASN.1 `3082`/`3081`, MIME `pkcs7`/`p7m`/`smime.p7m`), probe PAdES (`/ByteRange` + `/Type /Sig` / SubFilter / `/Contents`), flag `isSignedDocument` / `signatureKind`, eventuale `skipPdfStreamScan` su CAdES puro senza magic PDF se la policy lo consente, e wiring di `shouldRejectUndecodableStream(signed)` sui rami undecodable. I pattern ostili continuano a essere scansionati quando lo stream è leggibile.
+
+   - ℹ️ **Perché è stato fatto:** evita falsi rifiuti su atti firmati opachi della PA e mantiene il controllo policy-driven senza aprire buchi sui PDF non firmati non ispezionabili.
+
+<br>
+
+- 🔑🛡️ **Unificazione lockout PIN in `getStoredKey`:** <br> Il percorso di fallimento PIN in `getStoredKey` usa ora l'unico helper `registerPinFailure` (allineato a `CHANGE_PIN` / `REGISTER_PRF`), eliminando la duplicazione del conteggio e del wipe a 3 tentativi.
+
+   - ℹ️ **Perché è stato fatto:** una sola via di conteggio PIN chiude eventuali divergenze tra entry-point e semplifica l'audit.
+
+</details>
 <br>
 
 <details>
@@ -552,8 +587,26 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.3</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.2</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.5</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.5</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ SDK v2.3.9.5 & APP v2.4.6.5 (<code>🧬🔒 PRF Lock / Rate-Limit end-to-end con Service Worker</code>)</strong></summary>
+
+<br>
+
+- 🧬🔒 **Allineamento SDK PRF al Service Worker (`PanzerVaultManager` `v2.3.9.5`):** <br> `_getPrfConfigFromSW` propaga `prfLocked`; nuova API pubblica `getPrfConfig()` per l'UI; `_sendPrfUnlockToSW` inoltra `prfLocked`, `rateLimited`, `waitMs` e `prfAttemptsLeft` da `PRF_UNLOCK_RESULT`; nuovo `_reportPrfFailureToSW` (`REPORT_PRF_FAILURE`) su cancel WebAuthn, assenza output PRF o errore sensore. `unlockVaultWithFallback` restituisce un esito strutturato `{ success, unlocked, prfLocked, rateLimited, waitMs, error, fallbackToPin }` (compatibile con boolean legacy via normalizzazione in app), interrompe WebAuthn se la biometria è già sospesa e non apre un secondo modale PIN quando il chiamante fornisce un callback no-op (modale già aperto).
+
+   - ℹ️ **Perché è stato fatto:** chiude il gap tra policy SW e client: lock non distruttivo, rate-limit 500 ms e conteggio fallimenti biometrici coerenti su tutti i percorsi.
+
+<br>
+
+- 🎛️🧬 **UI Passkey allineata (`app.js` `v2.4.6.5`):** <br> In `PIN_MODAL_THEME.messages` aggiunti `prfLocked` e `prfRateLimited` (emoji + testi PA). Nel flusso unlock: gate UI 500 ms anti doppio-click, `normalizePrfUnlockResult` (boolean o oggetto SDK), lettura opzionale `getPrfConfig()` per nascondere il bottone Passkey se `prfLocked`, feedback dedicato su rate-limit / sospensione e focus sul campo PIN. Il bottone Register PRF resta basato su `canUsePrf()`.
+
+   - ℹ️ **Perché è stato fatto:** l'operatore vede messaggi coerenti con il Service Worker e non può martellare la biometria dopo il lockout soft.
+
+</details>
 <br>
 
 <details>

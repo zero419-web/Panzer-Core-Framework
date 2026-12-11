@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.64+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.65+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -86,9 +86,9 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.64',
+    cacheName:      'PA_PANZER_ENGINE_v7.9.65',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.64',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.65',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -97,6 +97,8 @@ const CONFIG = {
 	PBKDF2_PIN_Interations: 900000,
 	// 🧬🔢 Tentativi Passkey/Biometria consentiti prima di richiedere SOLO il PIN. Mai distruttivi (il sensore potrebbe essere rotto!).
 	MAX_PRF_ATTEMPTS: 9,
+	// ⏱️🧬 Intervallo minimo (ms) tra un tentativo PRF e il successivo (anti-hammering / anti-spray). Non distruttivo.
+	PRF_MIN_INTERVAL_MS: 500,
 	// 📏 Lunghezza massima consentita (in caratteri) per i percorsi URL normalizzati (difesa Anti-DoS)
 	MAX_PATH_LENGTH: 400,
 	// 🛑 Tetto massimo Anti-DoS di risorse/asset elaborabili durante la scansione e il sync
@@ -264,6 +266,17 @@ const CONFIG = {
             'streamContextWindow': 300,    // 🪟 Finestra dizionario oggetto prima di `stream` (300 byte) per leggere /Filter
             // 💣 true = uno stream che supera i limiti di ispezione (50 MB in input / 200 MB decodificati) fa scartare il PDF (anti zip-bomb)
             'rejectOnInspectionLimit': true,
+            /**
+             * 🛡️📄 POLITICA DNA PDF (unknown ≠ safe)
+             * true  = fail-closed → REJECT | false = fail-open → ALLOW (magic testa/coda + raw scan)
+             * ⚠️ Magic Number (%PDF- / %%EOF) provano il contenitore, NON l'assenza di payload ostile.
+             */
+            // 🔒 Filtri non ispezionabili: /Crypt, /Filter indiretto, predictor ObjStm, codec sconosciuto
+            'rejectUndecodableFilters': true,
+            // 🧩 Decompressione fallita su filtro noto (Flate/LZW/...): false evita FP su mobile/Chromium
+            'rejectOnDecompressFailure': false,
+            // ✍️ PAdES/CAdES/P7M: stream o busta non leggibili → false = non bloccare solo perché opachi
+            'rejectSignedIfUndecodable': false,
             'idleMinMs': 200,              // ⏳ Intervallo minimo prima di cedere turno all'Event Loop
             'idleTimeoutMs': 8000,         // ⏰ Timeout massimo attesa idle durante scansioni pesanti
             'useHeadProbe': false,         // 🚫 Evita HEAD su PDF dinamici (alcuni server non espongono Content-Length affidabile)
@@ -554,7 +567,6 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
     let tailBuffer = null;
     const activeBuffers = [];
 
-    // 🧹 BONIFICA RAM: azzera e rilascia tutti i buffer binari allocati nel ciclo di vita
     /**
      * 🧹💾 Azzera fisicamente in RAM (`fill(0)`) i buffer di testa, coda e la lista `activeBuffers`
      * allocati durante la validazione forense del Blob per prevenire residui in memoria.
@@ -577,12 +589,6 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
         }
     };
 
-    /**
-     * 🧪🔓 DECODER DEI FILTRI PDF ( ASCIIHex / ASCII85 / RunLength / LZW / Flate ) come `TransformStream` incrementali.
-     * Servono a "aprire" anche le catene di filtri (es. [/ASCII85Decode /FlateDecode]) prima di cercare i pattern ostili,
-     * così nessun payload resta nascosto dietro una codifica che il motore non sapeva leggere.
-     * Ogni decoder è stateful (regge i chunk spezzati a metà) e produce blocchi da max 64 KB.
-     */
     /**
      * 🚰📦 Crea un sink a blocchi (massimo 64 KB) collegato al `TransformStreamDefaultController`
      * per inoltrare i byte decodificati in modo controllato senza saturare la memoria.
@@ -989,8 +995,12 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                         // Prima: Fail-Closed su QUALSIASI errore DecompressionStream → intero PDF scartato (FP su mobile/Chromium).
                         // Ora: si marca solo come non ispezionabile; i pattern ostili restano l'unico fail-closed.
                         if (!decompressionExceeded && !abortSignal?.aborted) {
-                            console.info('ℹ️ SW Forensics: stream PDF non decodificabile — salto ispezione stream (no malicious)');
-                            // non impostare decompressionFailed: evita reject globale del documento
+                            if (CONFIG?.minSizeMap?.pdf?.rejectOnDecompressFailure === true) {
+                                console.warn('⚠️ SW Forensics: decompress fallita e rejectOnDecompressFailure=true');
+                                decompressionExceeded = true;
+                            } else {
+                                console.info('ℹ️ SW Forensics: stream PDF non decodificabile — salto ispezione stream (no malicious)');
+                            }
                         }
                     }
                 })();
@@ -1131,6 +1141,8 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                              (contentType || '').toLowerCase().includes('pdf') ||
                              (contentType || '').toLowerCase().includes('pkcs7') ||
                              (contentType || '').toLowerCase().includes('p7m');
+        // ✍️ Flag busta CAdES/P7M (valorizzato in FASE 2, usato in FASE 3 per policy firma)
+        let isCadesWrapper = false;
 
         const section = isPdfContext ? pdfConfig : (minMap[mainType] || minMap[subType] || minMap['code'] || universal);
         timingNoiseMs = section?.timingNoiseMs || universal?.timingNoiseMs || 50;
@@ -1388,7 +1400,11 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             const headerBytesCheck = headerBuffer ? new Uint8Array(headerBuffer) : new Uint8Array(0);
             let headerTextCheck = new TextDecoder('iso-8859-1', { fatal: false }).decode(headerBytesCheck);
             const headerHexCheck = Array.from(headerBytesCheck).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-            const isCadesWrapper = headerTextCheck.includes('smime.p7m') || headerHexCheck.startsWith('3082') || headerHexCheck.startsWith('3081');
+            // ✍️ CAdES/P7M: busta ASN.1 DER o MIME smime.p7m / pkcs7 (flag usato in FASE 3)
+            isCadesWrapper = headerTextCheck.includes('smime.p7m') ||
+                headerHexCheck.startsWith('3082') || headerHexCheck.startsWith('3081') ||
+                (finalContentType || '').toLowerCase().includes('pkcs7') ||
+                (finalContentType || '').toLowerCase().includes('p7m');
 
             headerTextCheck = null;
             tailText = null;
@@ -1408,6 +1424,78 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                 '/javascript', '/js', '/launch', '/submitform', '/importdata', '/uricall'
             ]).map(p => p.toLowerCase());
 
+            // ✍️🔏 RAMO FIRMA DIGITALE (PAdES / CAdES / P7M)
+            let isSignedDocument = false;
+            let signatureKind = null; // 'pades' | 'cades' | null
+            let hasPdfMagicMarker = false;
+            let skipPdfStreamScan = false;
+
+            const detectPadesMarkers = (raw) => {
+                if (!raw || typeof raw !== 'string') return false;
+                const t = raw.toLowerCase();
+                const hasByteRange = t.includes('/byterange');
+                const hasSigType = /\/type\s*\/sig(?![a-z0-9])/.test(t);
+                const hasContents = /\/contents\s*[<(]/.test(t);
+                const sigs = pdfConfig.supportedSignatures || [];
+                const hasSubFilter = sigs.some((s) => s && t.includes(String(s).toLowerCase()));
+                return hasByteRange && (hasSigType || hasSubFilter || hasContents);
+            };
+
+            const shouldRejectUndecodableStream = (signed) => {
+                if (signed) return pdfConfig.rejectSignedIfUndecodable === true;
+                return pdfConfig.rejectUndecodableFilters !== false;
+            };
+
+            try {
+                if (headerBuffer) {
+                    const hb = new Uint8Array(headerBuffer);
+                    hasPdfMagicMarker = hb.length >= 5 && hb[0] === 0x25 && hb[1] === 0x50 &&
+                        hb[2] === 0x44 && hb[3] === 0x46 && hb[4] === 0x2D;
+                }
+                if (!hasPdfMagicMarker && blob.size >= 5) {
+                    const head = new Uint8Array(await blob.slice(0, Math.min(8, blob.size)).arrayBuffer());
+                    hasPdfMagicMarker = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D;
+                    try { head.fill(0); } catch (_) {}
+                }
+                if (isCadesWrapper) {
+                    isSignedDocument = true;
+                    signatureKind = 'cades';
+                }
+                const sampleParts = [];
+                if (headerBuffer) {
+                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(headerBuffer)));
+                }
+                if (tailBuffer) {
+                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(tailBuffer)));
+                }
+                if (!sampleParts.length && blob.size > 0) {
+                    const n = Math.min(blob.size, 16384);
+                    const headB = await blob.slice(0, n).arrayBuffer();
+                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(headB)));
+                    try { new Uint8Array(headB).fill(0); } catch (_) {}
+                    if (blob.size > n) {
+                        const tailB = await blob.slice(-n).arrayBuffer();
+                        sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(tailB)));
+                        try { new Uint8Array(tailB).fill(0); } catch (_) {}
+                    }
+                }
+                if (detectPadesMarkers(sampleParts.join('\n'))) {
+                    isSignedDocument = true;
+                    if (signatureKind !== 'cades') signatureKind = 'pades';
+                }
+            } catch (_) {}
+
+            if (signatureKind === 'cades' && !hasPdfMagicMarker) {
+                if (pdfConfig.rejectSignedIfUndecodable === true) {
+                    await injectTimingNoise(startForensicTime, timingNoiseMs);
+                    console.warn("⚠️ SW Security: Busta CAdES/P7M non ispezionabile (rejectSignedIfUndecodable)", createCleanError("SignedPdfUndecodable", "Contenuto firmato non verificabile"));
+                    return result;
+                }
+                console.info("ℹ️ SW Forensics: CAdES/P7M puro — policy firma consente passaggio senza scan stream");
+                skipPdfStreamScan = true;
+            }
+
+            if (!skipPdfStreamScan) {
             const MAX_DECOMPRESSED_STREAM_SIZE = 50 * 1024 * 1024; // 50 MB tetto massimo
 
             // 🧬 Dizionario dello stream: dall'ULTIMO "N G obj" fino al marker 'stream' (finestra configurabile).
@@ -1532,9 +1620,23 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                             const streamAbsStart = offset + dataStartIdx;
                             const streamFilters = readStreamFilters(rawChunkText, sIdx);
                             if (streamFilters.undecodable) {
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn("⚠️ SW Security: Stream PDF non ispezionabile (cifrato/filtro indiretto/predittore su ObjStm)", createCleanError("PdfUndecodableFilter", "Stream non supportato dalla scansione"));
-                                return result;
+                                if (!isSignedDocument && pdfStructureOnly && detectPadesMarkers(pdfStructureOnly)) {
+                                    isSignedDocument = true;
+                                    signatureKind = signatureKind || 'pades';
+                                }
+                                if (shouldRejectUndecodableStream(isSignedDocument)) {
+                                    await injectTimingNoise(startForensicTime, timingNoiseMs);
+                                    console.warn(
+                                        isSignedDocument
+                                            ? "⚠️ SW Security: Stream firmato non ispezionabile (rejectSignedIfUndecodable)"
+                                            : "⚠️ SW Security: Stream PDF non ispezionabile (cifrato/filtro indiretto/predittore su ObjStm)",
+                                        createCleanError(isSignedDocument ? "SignedPdfUndecodable" : "PdfUndecodableFilter", "Stream non supportato dalla scansione")
+                                    );
+                                    return result;
+                                }
+                                console.info(isSignedDocument
+                                    ? "ℹ️ SW Forensics: stream undecodable su documento firmato — policy allow, proseguo"
+                                    : "ℹ️ SW Forensics: stream undecodable — rejectUndecodableFilters=false, proseguo");
                             }
                             const compressedFlag = streamFilters.chain; // ⛓️ catena ordinata di filtri (array vuoto = stream non codificato)
 
@@ -1638,9 +1740,23 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
 
                         const streamFiltersIn = readStreamFilters(rawChunkText, streamMarkerIdx);
                         if (streamFiltersIn.undecodable) {
-                            await injectTimingNoise(startForensicTime, timingNoiseMs);
-                            console.warn("⚠️ SW Security: Stream PDF non ispezionabile (cifrato/filtro indiretto/predittore su ObjStm)", createCleanError("PdfUndecodableFilter", "Stream non supportato dalla scansione"));
-                            return result;
+                            if (!isSignedDocument && rawChunkText && detectPadesMarkers(rawChunkText)) {
+                                isSignedDocument = true;
+                                signatureKind = signatureKind || 'pades';
+                            }
+                            if (shouldRejectUndecodableStream(isSignedDocument)) {
+                                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                                console.warn(
+                                    isSignedDocument
+                                        ? "⚠️ SW Security: Stream firmato non ispezionabile (rejectSignedIfUndecodable)"
+                                        : "⚠️ SW Security: Stream PDF non ispezionabile (cifrato/filtro indiretto/predittore su ObjStm)",
+                                    createCleanError(isSignedDocument ? "SignedPdfUndecodable" : "PdfUndecodableFilter", "Stream non supportato dalla scansione")
+                                );
+                                return result;
+                            }
+                            console.info(isSignedDocument
+                                ? "ℹ️ SW Forensics: stream undecodable su documento firmato — policy allow, proseguo"
+                                : "ℹ️ SW Forensics: stream undecodable — rejectUndecodableFilters=false, proseguo");
                         }
                         const isCompressedStream = streamFiltersIn.chain; // ⛓️ catena ordinata di filtri
 
@@ -1689,6 +1805,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                     }
                 }
             }
+            } // ✍️ fine if (!skipPdfStreamScan)
         }
 
         if (signal?.aborted) return result;
@@ -2842,7 +2959,8 @@ const validateNonTrivialPin = (pinBytes) => {
 
                 const enabled = Boolean(credId && salt && wrappedPrf);
                 // 🔒 Dopo MAX_PRF_ATTEMPTS fallimenti la biometria è sospesa: la UI deve chiedere il PIN
-                const prfLocked = enabled && (await readPrfFailures(db)) >= (CONFIG.MAX_PRF_ATTEMPTS || 9);
+                const maxPrf = getMaxPrfAttempts();
+                const prfLocked = enabled && (await readPrfFailures(db)) >= maxPrf;
                 event.source?.postMessage({
                     type: 'PRF_CONFIG_RESULT',
                     enabled: enabled && !prfLocked,
@@ -2869,12 +2987,26 @@ const validateNonTrivialPin = (pinBytes) => {
         if (eventDataSnapshot.type === 'REPORT_PRF_FAILURE') {
             let db = null;
             try {
+                const gate = touchPrfAttemptGate(true);
+                if (!gate.allowed) {
+                    const maxPrf = getMaxPrfAttempts();
+                    const current = failedPrfAttempts;
+                    event.source?.postMessage({
+                        type: 'PRF_FAILURE_COUNTED',
+                        prfLocked: current >= maxPrf,
+                        remaining: Math.max(0, maxPrf - current),
+                        rateLimited: true,
+                        waitMs: gate.waitMs
+                    });
+                    return;
+                }
                 db = await openVaultDB();
                 const n = await registerPrfFailure(db);
+                const maxPrf = getMaxPrfAttempts();
                 event.source?.postMessage({
                     type: 'PRF_FAILURE_COUNTED',
-                    prfLocked: n >= (CONFIG.MAX_PRF_ATTEMPTS || 9),
-                    remaining: Math.max(0, (CONFIG.MAX_PRF_ATTEMPTS || 9) - n)
+                    prfLocked: n >= maxPrf,
+                    remaining: Math.max(0, maxPrf - n)
                 });
             } catch (_) {
             } finally {
@@ -2917,13 +3049,25 @@ const validateNonTrivialPin = (pinBytes) => {
                 db = await openVaultDB();
 
                 // 🔒 Biometria sospesa dopo MAX_PRF_ATTEMPTS fallimenti: si accetta solo il PIN (nessuna distruzione!)
-                if ((await readPrfFailures(db)) >= (CONFIG.MAX_PRF_ATTEMPTS || 9)) {
+                if ((await readPrfFailures(db)) >= getMaxPrfAttempts()) {
                     event.source?.postMessage({
                         type: 'PRF_UNLOCK_RESULT',
                         success: false,
                         fallbackToPin: true,
                         prfLocked: true,
                         error: "Troppi tentativi con Passkey/Biometria: inserisci il PIN"
+                    });
+                    return;
+                }
+                const prfGate = touchPrfAttemptGate(true);
+                if (!prfGate.allowed) {
+                    event.source?.postMessage({
+                        type: 'PRF_UNLOCK_RESULT',
+                        success: false,
+                        fallbackToPin: true,
+                        rateLimited: true,
+                        waitMs: prfGate.waitMs,
+                        error: "Troppi tentativi ravvicinati: attendi un momento o usa il PIN"
                     });
                     return;
                 }
@@ -3042,7 +3186,7 @@ const validateNonTrivialPin = (pinBytes) => {
                     await injectTimingNoise(startPrfTime, 150);
                 }
                 // 🧬 Conta il fallimento (solo se è davvero la PRF a essere rifiutata): MAI wipe, al massimo sospende la biometria
-                const maxPrf = CONFIG.MAX_PRF_ATTEMPTS || 9;
+                const maxPrf = getMaxPrfAttempts();
                 let prfLockedNow = false;
                 let prfAttemptsLeft;
                 if (prfRejected) {
@@ -5554,9 +5698,38 @@ Object.freeze(sessionKeyStore);
 /**
  * 🧬🔢 CONTATORE TENTATIVI PASSKEY / BIOMETRIA ( PRF ) — SEPARATO e NON DISTRUTTIVO.
  * Un sensore rotto o un authenticator che fallisce NON deve mai portare al wipe del caveau:
- * dopo CONFIG.MAX_PRF_ATTEMPTS (9) fallimenti la via biometrica viene solo SOSPESA e serve il PIN.
+ * dopo CONFIG.MAX_PRF_ATTEMPTS fallimenti la via biometrica viene solo SOSPESA e serve il PIN.
  * Il contatore si azzera: ✅ con uno sblocco PRF riuscito, ✅ con un PIN valido (getStoredKey / CHANGE_PIN), ✅ ri-registrando la passkey.
  */
+
+const getMaxPrfAttempts = () => {
+    const n = CONFIG?.MAX_PRF_ATTEMPTS;
+    return (typeof n === 'number' && Number.isFinite(n) && n > 0) ? n : 9;
+};
+Object.freeze(getMaxPrfAttempts);
+
+const getPrfMinIntervalMs = () => {
+    const n = CONFIG?.PRF_MIN_INTERVAL_MS;
+    return (typeof n === 'number' && Number.isFinite(n) && n >= 0) ? n : 500;
+};
+Object.freeze(getPrfMinIntervalMs);
+
+let lastPrfAttemptAt = 0;
+
+const touchPrfAttemptGate = (commit = true) => {
+    const now = Date.now();
+    const minMs = getPrfMinIntervalMs();
+    if (minMs > 0 && lastPrfAttemptAt > 0) {
+        const elapsed = now - lastPrfAttemptAt;
+        if (elapsed < minMs) {
+            return { allowed: false, waitMs: Math.max(0, minMs - elapsed) };
+        }
+    }
+    if (commit) lastPrfAttemptAt = now;
+    return { allowed: true, waitMs: 0 };
+};
+Object.freeze(touchPrfAttemptGate);
+
 let failedPrfAttempts = 0; // fallback in RAM se IndexedDB non è scrivibile
 /**
  * 🧬📖 Legge il numero corrente di tentativi WebAuthn PRF / Passkey falliti da IndexedDB
@@ -5887,53 +6060,9 @@ const getStoredKey = async (pinBytes = null) => {
             return false;
         }
 
-        // Gestione persistente dei tentativi falliti tramite IndexedDB
-        let currentAttempts = 1;
-        if (db) {
-            try {
-                currentAttempts = await new Promise((resolve, reject) => {
-                    try {
-                        const tx = db.transaction("keys", "readwrite");
-                        const store = tx.objectStore("keys");
-                        const getReq = store.get("failed_pin_attempts");
-                        getReq.onsuccess = () => {
-                            const next = (getReq.result || 0) + 1;
-                            store.put(next, "failed_pin_attempts");
-                            tx.oncomplete = () => resolve(next);
-                            tx.onerror = () => reject(tx.error);
-                            tx.onabort = () => reject(tx.error);
-                        };
-                        getReq.onerror = () => reject(getReq.error);
-                        tx.onabort = () => reject(getReq.error);
-                    } catch (err) {
-                        reject(err);
-                    }
-                });
-            } catch (_) {
-                failedPinAttempts++;
-                currentAttempts = failedPinAttempts;
-            }
-        } else {
-            failedPinAttempts++;
-            currentAttempts = failedPinAttempts;
-        }
-
-        failedPinAttempts = currentAttempts;
-
+        // 🚨 Unico percorso lockout PIN (allineato a CHANGE_PIN / REGISTER_PRF)
+        const currentAttempts = await registerPinFailure(db);
         if (currentAttempts >= 3) {
-            console.error("🚨 SW: 3 tentativi PIN falliti! Tabula Rasa totale di sicurezza.");
-
-            // 🚀 Esecuzione in background...
-            (async () => {
-                try {
-                    await Destroy_ALL_Caches("PIN_BRUTE_FORCE_DETECTED");
-                    await new Promise((res) => {
-                        const req = indexedDB.deleteDatabase("PWA_Vault");
-                        req.onsuccess = () => res();
-                        req.onerror = () => res();
-                    });
-                } catch (_) {}
-            })();
             return "WIPED";
         }
         return false;
