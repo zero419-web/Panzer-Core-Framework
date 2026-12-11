@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.64+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.65+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -21,7 +21,7 @@
  *     Ispezione strutturale sequenziale del payload su tre (3) fasi (quando non cifrato/trasformato):
  *       - FASE 1 ( TESTA 🤯 ): Controllo soglie, Magic Numbers, SVG/poliglotti e firma iniziale.
  *       - FASE 2 ( CODA 🚓🚓🚓 ): Verifica marcatori di chiusura (es. '%%EOF' / footer configurati).
- *       - FASE 3 ( CORPO 🪵🧬 ): Analisi strutturale PDF e ispezione stream compressi (con limite size).
+ *       - FASE 3 ( CORPO 🪵🧬 ): Analisi strutturale PDF e ispezione stream compressi (con limite size; guard /Type /Stream).
  *
  *   5. ⏳💤 SCHEDULAZIONE EVENT LOOP :
  *     Cessione adattiva del turno all'Event Loop tramite 'waitTillIdle' in base allo scostamento
@@ -86,9 +86,9 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.64',
+    cacheName:      'PA_PANZER_ENGINE_v7.9.65',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.64',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.65',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -520,7 +520,7 @@ const waitTillIdle = (minPauseMs = 50, timeoutMs = 8000) => {
 Object.freeze(waitTillIdle);
 
 /**
- * 🔬🧬 SW Forensics & DNA Check - v5.2 (Multi-Chunk Streaming PDF Stream Decompression)
+ * 🔬🧬 SW Forensics & DNA Check - v5.3 (Multi-Chunk Streaming PDF Stream Decompression; /Type /Stream guard)
  *
  * Esegue la verifica forense e l'analisi d'integrità su `Response` o `Blob` in tre fasi:
  * 1. **Testa (Header & Magic Numbers):** Valida firma binaria/testuale iniziale, soglie minime, SVG e poliglotti raster.
@@ -1470,7 +1470,8 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                         const prevChar = sIdx > 0 ? rawChunkText[sIdx - 1] : '';
                         const nextChar = sIdx + 6 < rawChunkText.length ? rawChunkText[sIdx + 6] : '';
                         const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
-                        const isValidStreamBoundary = !isPrevWordChar && (
+                        // 🛡️ v5.3: esclude '/Type /Stream' (prev='/') — non è il keyword di inizio dati PDF
+                        const isValidStreamBoundary = prevChar !== '/' && !isPrevWordChar && (
                             nextChar === '\r' || nextChar === '\n' || nextChar === ' ' || nextChar === '\t' || sIdx + 6 === rawChunkText.length
                         );
 
@@ -1566,8 +1567,8 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                         const prevChar = streamMarkerIdx > 0 ? rawChunkText[streamMarkerIdx - 1] : '';
                         const nextChar = streamMarkerIdx + 6 < rawChunkText.length ? rawChunkText[streamMarkerIdx + 6] : '';
                         const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
-
-                        if (isPrevWordChar || (nextChar !== '\r' && nextChar !== '\n' && nextChar !== ' ' && nextChar !== '\t' && streamMarkerIdx + 6 < rawChunkText.length)) {
+                        // 🛡️ v5.3: esclude '/Type /Stream' (prev='/') — non è il keyword di inizio dati PDF
+                        if (prevChar === '/' || isPrevWordChar || (nextChar !== '\r' && nextChar !== '\n' && nextChar !== ' ' && nextChar !== '\t' && streamMarkerIdx + 6 < rawChunkText.length)) {
                             pos = streamMarkerIdx + 6;
                             continue;
                         }
