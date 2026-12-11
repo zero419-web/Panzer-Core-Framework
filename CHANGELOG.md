@@ -1,8 +1,56 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.62+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.64+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.64+ (<code>🪳🔬 SW Forensics v5.6, Hardening Auth/IPC, Race Lock & Bonifica RAM</code>)</strong></summary>
+
+<br>
+
+- 🔬🧬 **SW Forensics & DNA Check `v5.6` (`isValidBlob`, `createPdfFilterStream`, `readStreamFilters`, `scanPdfStreamStreaming`, `performProbe`):** <br> Estesa la decodifica streaming multi-chunk agli stream PDF con catene di filtri ordinate (`ASCIIHexDecode`, `ASCII85Decode`, `RunLengthDecode`, `LZWDecode` con gestione `/EarlyChange`, e `FlateDecode` sia `deflate` che `deflate-raw`), risolvendo alias (`/AHx`, `/A85`, `/LZW`, `/Fl`, `/RL`) e offuscamenti esadecimali (`/#46lateDecode`), con controllo token-safe (`/js`) e `MAX_OUTPUT_BYTES` (`maxDecompressedSize * 4`). Adottata una politica fail-soft per errori transitori di `DecompressionStream` su PDF e per `Content-Length` non allineato quando l'header `%PDF-` è valido (anche nei controlli `SWR_SAVE` e post-decryption nel Bunker), mantenendo il rifiuto su pattern ostili, stream non ispezionabili (`/Encrypt`, filtri indiretti `N G R`, `ObjStm` con `/Predictor > 1`), superamento dei limiti d'ispezione (`rejectOnInspectionLimit: true`), SVG oltre `maxSvgBytes` (`2 MB`) o con pattern pericolosi, e poliglotti raster (testa e coda), senza bypass legati a `Content-Encoding` sulle `Response` di `fetch()`. In `performProbe`, esclusa dalla sonda `HEAD` la root e le estensioni configurate in `CONFIG.minSizeMap.code`.
+
+   - ℹ️ **Perché è stato fatto:** chiude i margini di evasione nei PDF multi-chunk, nei file immagine poliglotti e negli SVG offuscati, riducendo al tempo stesso i falsi scarti su PDF legittimi dovuti a `Content-Length` o decoder di rete/browser.
+
+<br>
+
+- 🔒⚡ **Epoca Atomica di Sync & Serializzazione Critica (`activeSyncId`, `enqueuePinOperation`, `globalPlaceholderPromise`):** <br> Introdotto il contatore d'epoca `activeSyncId` (`mySyncId`) su `INIT_DB` / `performSync` affinché il `finally` di una sincronizzazione precedente o abortita non sovrascriva `isSyncing` o `syncAbortController` di un ciclo subentrato; estesa la coda mutex FIFO `enqueuePinOperation` a `LOCK_VAULT`, `UNLOCK_PRF` e `REGISTER_PRF` per serializzare le mutazioni di stato sul caveau e introdotta la promessa condivisa `globalPlaceholderPromise` per evitare decrittazioni parallele duplicate del placeholder.
+
+   - ℹ️ **Perché è stato fatto:** previene race condition tra richieste concorrenti, sincronizzazioni sovrapposte, sblocchi/blocchi simultanei e decrittazioni duplicate in memoria.
+
+<br>
+
+- 🔑🛡️ **Separazione Errori PIN vs PRF, Hardening `getStoredKey`, `deepVaultValidation` & Lockout Condiviso (`registerPinFailure`, `CHANGE_PIN`, `REGISTER_PRF`, `UNLOCK_PRF`):** <br> Separata in modo esplicito la gestione degli errori tra PIN e PRF (`errorCategory: 'PIN' | 'PRF'`, `wiped`, `attemptsLeft`, `prfAttemptsLeft`) evitando che fallimenti biometrici o errori transitori alterino i contatori o i messaggi del PIN; isolato il flag `pinRejected` in `getStoredKey` affinché errori transitori (I/O o quota IndexedDB) non vengano conteggiati come PIN errati (anti-DoS); unificato il conteggio dei tentativi PIN falliti (`registerPinFailure`) anche su `CHANGE_PIN` e `REGISTER_PRF` e introdotto il blocco anti-sovrascrittura (`ANTI-OVERWRITE`) in `SUBMIT_PIN` (`mode: 'setup'`) se il caveau è già configurato. In `deepVaultValidation`, riattivato il test canarino (`vaultCanaryText`) anche quando `encryptionKey` è già presente in RAM e aggiunto il supporto al record `prf_wrapped_master_key` per evitare falsi wipe su caveau configurati con Passkey/PRF.
+
+   - ℹ️ **Perché è stato fatto:** evita confusione diagnostica tra PIN e biometria, impedisce abusi o falsi azzeramenti su errori tecnici temporanei e chiude vie laterali di brute-force o sovrascrittura del caveau.
+
+<br>
+
+- 🧬🔢 **Contatore Tentativi Passkey / Biometria Separato e Non Distruttivo (`CONFIG.MAX_PRF_ATTEMPTS = 9`, `REPORT_PRF_FAILURE`):** <br> Aggiunto il tracciamento persistente `failed_prf_attempts` (`readPrfFailures`, `registerPrfFailure`, `resetPrfFailures`) e il nuovo comando IPC `REPORT_PRF_FAILURE`: dopo **9** fallimenti biometrici/PRF (es. sensore guasto o authenticator non valido) la via Passkey viene solo **sospesa** richiedendo il PIN—senza mai distruggere il caveau—e viene riabilitata automaticamente al primo sblocco riuscito con PIN, cambio PIN o nuova registrazione PRF.
+
+   - ℹ️ **Perché è stato fatto:** protegge l'utente da perdite accidentali del caveau dovute a malfunzionamenti del sensore o della passkey, mantenendo il PIN come via di recupero sicura.
+
+<br>
+
+- 🛡️🔤 **Validazione Robustezza PIN (`validateNonTrivialPin`), Bonifica RAM & Rafforzamento `CONFIG`:** <br> Introdotta la validazione server-side nel Service Worker (su `setup` e `CHANGE_PIN`) per PIN tra `16` e `32` caratteri con controllo su entropia minima (`>= 2.35`), almeno `6` caratteri distinti, divieto di sequenze monotone ascendenti/discendenti, blocchi ripetuti e dizionario di parole/sequenze banali (`COMMON_WEAK_PATTERNS`). Rafforzata la bonifica RAM con zero-fill `.fill(0)` nel `finally` in `decryptBuffer` e `getHash` (`hashBuffer`, `finalDigestBuf`), azzeramento di `globalPlaceholderBlob` e `globalPlaceholderPromise` su `LOCK_VAULT` e `Destroy_ALL_Caches`, aggiunta di commenti con emoji in `CONFIG` e documentazione JSDoc sulle funzioni. Aggiornato `CONFIG` con `PBKDF2_PIN_Interations: 900000`, `MAX_PRF_ATTEMPTS: 9`, whitelist rigida `userCacheAllowedExt` per il Magazzino in chiaro (escludendo query string, `no-store`, `private` e `Vary: *`) e kill-switch `DEBUG_LOG` che congela `console` (`Object.freeze`) se disattivato.
+
+   - ℹ️ **Perché è stato fatto:** impedisce PIN deboli o prevedibili, riduce i residui in RAM dopo operazioni crittografiche e di scansione, e rende la configurazione più chiara e sicura da personalizzare.
+
+<br>
+
+- ⏱️🔒 **Sessione con Scadenza Attiva, Anti-Race Lock & Anti-CSRF (`sessionKeyStore`, `purgeSessionKey`, `fetch`):** <br> Introdotto il timer attivo `sessionExpiryTimer` in `sessionKeyStore.set()` per cancellare automaticamente il record di sessione da IndexedDB allo scadere di `SESSION_TTL_MS`, affiancato al contatore atomico `vaultLockEpoch` (`purgeSessionKey`) per impedire che letture concorrenti ripristinino una chiave in RAM dopo un blocco. Rafforzato l'endpoint `__panzer_close_vault__` con verifica anti-CSRF (`mode !== 'navigate'` e controllo `referrer` Same-Origin), gestito il passthrough diretto in rete per richieste `POST` / non idempotenti e aggiunti gli header difensivi `Cross-Origin-Opener-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `X-XSS-Protection: 0` e CSP base in `injectSecurityHeaders`.
+
+   - ℹ️ **Perché è stato fatto:** garantisce che le sessioni scadano in modo affidabile anche quando il Service Worker resta attivo o riprende dopo un blocco, proteggendo al contempo le richieste mutanti e la navigazione da CSRF e clickjacking.
+
+<br>
+
+- 🖥️🔐 **Aggiornamento Pagina di Sblocco HTML (`generateUnlockPage` v2.3):** <br> Aggiornata l'interfaccia autonoma di sblocco nel Service Worker con gestione dello stato `prfLocked` (`PRF_CONFIG_RESULT`, `PRF_UNLOCK_RESULT`, `PRF_FAILURE_COUNTED`), segnalazione `REPORT_PRF_FAILURE` su fallimento/annullamento WebAuthn PRF, pulsante di svuotamento rapido campo PIN (`#clr`), pulizia preventiva degli appunti (`wipeClipboard`) e rimozione dei flag di blocco in `sessionStorage` a sblocco avvenuto.
+
+   - ℹ️ **Perché è stato fatto:** offre un'esperienza di sblocco coerente e sicura anche a caveau bloccato, gestendo in modo pulito sia il fallback su PIN sia la bonifica dei dati temporanei lato client.
+
+</details>
 <br>
 
 <details>
@@ -12,7 +60,7 @@
 
 - 🌊🔬 **Scansione & Decompressione Streaming Multi-Chunk PDF (`isValidBlob` v5.1 & `scanPdfStreamStreaming`):** <br> Risolto il limite nella FASE 3 (Analisi Profonda PDF) per cui uno stream `/FlateDecode` superiore a `1 MB` (`CHUNK_SIZE`) che chiudeva in un blocco successivo non veniva decompresso né ispezionato. Introdotto l'helper interno `scanPdfStreamStreaming` basato su `TransformStream` + `DecompressionStream` che legge il `Blob` PDF a blocchi da `1 MB` senza caricarlo integralmente in RAM, decomprime progressivamente i frammenti fino al marcatore `endstream` (rispettando il tetto `MAX_DECOMPRESSED_STREAM_SIZE` di **50 MB**), mantiene un overlap testuale di **64 caratteri** tra frammenti decompressi per rilevare pattern spezzati a cavallo dei chunk, verifica il carattere precedente al token `stream` (evitando falsi positivi come `downstream`), riallinea l'offset principale subito dopo `endstream` e respinge il PDF come malformato (`MalformedPdfStream`) se `endstream` manca fino a `EOF`.
 
-   - ℹ️ **Perché è stata fatta :** chiude il vettore di evasione su stream `/FlateDecode` multi-megabyte che potevano occultare payload attivi (`/javascript`, `/js`, `/launch`, `/submitform`, `/importdata`, `/uricall`) oltre il confine del singolo blocco da `1 MB`, mantenendo bassa l'impronta RAM, la cessione all'Event Loop (`waitTillIdle`), il rumore temporale anti-profiling (`injectTimingNoise`) e la bonifica binaria `.fill(0)` nei blocchi `finally`.
+   - ℹ️ **Perché è stato fatto:** chiude il vettore di evasione su stream `/FlateDecode` multi-megabyte che potevano occultare payload attivi (`/javascript`, `/js`, `/launch`, `/submitform`, `/importdata`, `/uricall`) oltre il confine del singolo blocco da `1 MB`, mantenendo bassa l'impronta RAM, la cessione all'Event Loop (`waitTillIdle`), il rumore temporale anti-profiling (`injectTimingNoise`) e la bonifica binaria `.fill(0)` nei blocchi `finally`.
 
 </details>
 <br>
@@ -24,7 +72,7 @@
 
 - 🔑📥 **Riferimento Dedicato di Chiave durante il Sync (`performSync`, `smartDownload` & `encryptBlob`):** <br> All'avvio di `performSync` (`INIT_DB`), se il caveau è verificato e sbloccato, il riferimento alla chiave attiva viene acquisito in una variabile locale dedicata (`syncEncryptionKey`), passata a `smartDownload` (`syncKey`) e `encryptBlob` (`overrideKey`) così che i download massivi in corso possano completarsi anche se il TTL della sessione standard (`SESSION_TTL_MS`) scade durante il ciclo, restando vincolata al segnale di abort del sync e azzerata (`clearSyncKey()`) su uscita anticipata, errore/`catch` e `finally` senza alterare `encryptionKey` globale o `sessionKeyStore` fuori dal sync.
 
-   - ℹ️ **Perché è stata fatta :** evita che un download massivo di documenti si interrompa a metà per scadenza del timer di sessione mentre è già in corso, **senza allungare il TTL globale del caveau** né esporre la chiave fuori dal perimetro del sync.
+   - ℹ️ **Perché è stato fatto:** evita che un download massivo di documenti si interrompa a metà per scadenza del timer di sessione mentre è già in corso, **senza allungare il TTL globale del caveau** né esporre la chiave fuori dal perimetro del sync.
 
 </details>
 <br>
@@ -36,21 +84,31 @@
 
 - 🌐🔐 **Filtro Online Selettivo a Caveau Chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`):** <br> Quando il caveau è chiuso (`!encryptionKey`), sul traffico online viene applicato il controllo `isVaultClosedCodeOnlineOnly` che lascia transitare via rete (`NetworkFirst` / `SWR_SAVE` con `checkRealOnline('fetch')`) **esclusivamente le estensioni dichiarate in `CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`** (`['html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest']`), mentre le risorse non ammesse a caveau chiuso restano bloccate/negate.
 
+   - ℹ️ **Perché è stato fatto:** limita l'accesso di rete a caveau chiuso ai soli file necessari per caricare o sbloccare l'interfaccia, impedendo l'esposizione di risorse protette quando la chiave non è attiva.
+
 <br>
 
 - ⏳🔑 **Ciclo di Vita Chiave, Sessione & Ripristino Caveau (`sessionKeyStore` / `SESSION_TTL_MS`):** <br> Rafforzati il ripristino della chiave di sessione dopo sospensione del Service Worker (`getStoredKey` / `sessionKeyStore` entro `SESSION_TTL_MS` di 10 minuti), la verifica di integrità del caveau (`verifyVaultIntegrity`), l'azzeramento di `vaultLocked = false` su reset/wipe o riapertura caveau e la sincronizzazione con `LOCK_VAULT`, `VAULT_LOCKED` e `CHECK_VAULT_STATUS`.
+
+   - ℹ️ **Perché è stato fatto:** mantiene la continuità operativa entro la finestra di sessione senza perdere la chiave a ogni sospensione del worker e allinea lo stato del caveau tra worker e client.
 
 <br>
 
 - 🕰️🔑 **Protezione Rollback Orologio in `sessionKeyStore`:** <br> Introdotta la gestione del rollback dell'orologio di sistema nella persistenza/verifica della chiave di sessione (`sessionKeyStore`), bloccando o invalidando la sessione in caso di retrodatazione/incoerenza temporale.
 
+   - ℹ️ **Perché è stato fatto:** impedisce che la modifica manuale dell'orologio di sistema verso il passato prolunghi indebitamente la validità temporale di una sessione scaduta.
+
 <br>
 
 - 🪳🔐🖥️ **Pagina di Sblocco HTML (`generateUnlockPage`), `navigationPreload` & Messaggistica IPC:** <br> Disattivata `navigationPreload` in `activate`, introdotta la generazione della pagina di sblocco HTML (`generateUnlockPage`) con nonce CSP casuale (`default-src 'none'`) e impostazione di `panzer_tab_active`, e rafforzata la verifica dell'origine sui messaggi in ingresso (`ALLOWED_IPC_TYPES`).
 
+   - ℹ️ **Perché è stato fatto:** elimina i fallimenti di navigazione offline legati al preload, protegge la pagina di sblocco con una CSP stretta e accetta solo comandi IPC provenienti da origini e tipi autorizzati.
+
 <br>
 
 - 🪳🧹🔐 **Bonifica RAM, Integrità Cache, Slicing Viste & Hardening Fallback (`ServiceWorker.js`):** <br> Consolidato l'azzeramento sistematico con `.fill(0)` nei blocchi `finally` per buffer sensibili (incluso il test canarino `vaultCanaryText: 'KANARY_OK_PANZER_KEY'`, buffer decifrati e intermedi, varianti immagine e placeholder), lo slicing esatto (`byteOffset` / `byteLength`) per `ArrayBuffer` e `ArrayBufferView`, la verifica d'integrità (`isValidBlob`, `getHash` con impronta contestuale/salt `PANZER_USERCACHE_SALT_V1` e header `X-PWA-Hash`, `sessionKeyStore`), la discriminazione mirata `isVaultError` (`VAULT_LOCKED_NO_KEY`), il controllo anticipato `MAX_ALLOWED_ASSETS = 500` con emissione `SYNC_RETRY`, l'allineamento `UNLOCK_PRF` / `REGISTER_PRF` (`PRF_UNLOCK_RESULT`) e l'hardening su `generateErrorPage`, `createCleanError`, `await CoreAssets_Destroy_Caches()`, `HEAD` su `503` e `injectSecurityHeaders`.
+
+   - ℹ️ **Perché è stato fatto:** riduce la permanenza di dati sensibili in memoria, evita falsi allarmi o letture parziali dei buffer e rende più coerenti le risposte di errore e sicurezza.
 
 </details>
 
@@ -63,13 +121,19 @@
 
 - 🧹🔐 **Bonifica RAM Garantita & Slicing Viste (`wrapMasterKeyWithPrf`, `wrapMasterKey`, `unwrapMasterKey`, `encryptBlob`, `getStoredKey`, `CHANGE_PIN`):** <br> Introdotto l'azzeramento sistematico con `.fill(0)` nei blocchi `finally` per i buffer sensibili temporanei (incluso il test canarino e i buffer cifrati/in chiaro intermedi) e lo slicing esatto (`byteOffset` / `byteLength`) per `ArrayBuffer` e viste `ArrayBufferView`.
 
+   - ℹ️ **Perché è stato fatto:** assicura che i byte sensibili vengano ripuliti in ogni percorso di esecuzione e che vengano elaborati solo i byte effettivamente appartenenti alla vista.
+
 <br>
 
 - 🗄️🛡️ **Hardening Cache Hit Layer, Varianti & Placeholder (`fetch`):** <br> Evitata la sovrascrittura prematura dei buffer decifrati prima della creazione dei `Blob`/`Response` dedicati, aggiunta la bonifica in `finally` anche su varianti immagine e placeholder, allineato il fallback `generateErrorPage` sulle richieste HTML non cifrate e sostituito il lancio di oggetti plain non-`Error` con risposte HTTP coerenti e log sterilizzati (`createCleanError`).
 
+   - ℹ️ **Perché è stato fatto:** previene corruzioni durante la costruzione delle risposte dalla cache e garantisce pagine di errore e log sicuri in caso di anomalie.
+
 <br>
 
 - 📡🚧 **Hardening Sezione V (Critical Fallback Block):** <br> Aggiunta l'attesa esplicita (`await`) su `CoreAssets_Destroy_Caches()`, distinta la segnalazione tra risorsa critica non recuperabile con rete attiva e rete offline, gestito il corpo `null` per richieste `HEAD` su risposta `503` e applicata `injectSecurityHeaders` sul fallback finale.
+
+   - ℹ️ **Perché è stato fatto:** evita corse sull'evacuazione dei file core, rispetta il protocollo HTTP per le richieste `HEAD` e mantiene gli header di sicurezza anche sulle risposte di fallback.
 
 </details>
 
@@ -82,13 +146,19 @@
 
 - 🔓🛡️ **Allineamento Stato Blocco Caveau & `LOCK_VAULT` (`ServiceWorker.js`):** <br> Aggiornata la verifica di integrità del caveau e il comando `LOCK_VAULT` per azzerare in modo coerente `encryptionKey`, `lastVaultCheck` e `sessionKeyStore`, notificando `VAULT_LOCKED` ai client ed evitando che una sessione bloccata o invalidata risulti erroneamente sbloccata.
 
+   - ℹ️ **Perché è stato fatto:** impedisce che una chiave o uno stato residuo restino attivi dopo un blocco o una scadenza di sessione.
+
 <br>
 
 - 🔐🧬 **Allineamento `UNLOCK_PRF` & `REGISTER_PRF` con `sessionKeyStore`:** <br> Uniformata la risposta `PRF_UNLOCK_RESULT` (`success`, `fallbackToPin`, `error`), il salvataggio della chiave di sessione cifrata tramite `sessionKeyStore.set(...)` dopo la verifica canarino e la bonifica sistematica dei buffer sensibili in RAM (`finally`).
 
+   - ℹ️ **Perché è stato fatto:** rende omogeneo lo sblocco tramite Passkey con quello tramite PIN e tutela i dati temporanei in memoria.
+
 <br>
 
 - 🧹🔐 **Pulizia Stato Blocco su Reset / Wipe & Riapertura Caveau:** <br> Allineato l'azzeramento del flag di blocco (`vaultLocked = false`) e delle chiavi in memoria durante il reset/purga o la riapertura del caveau, impedendo stati residui incoerenti tra `ServiceWorker.js` e il client SDK/App.
+
+   - ℹ️ **Perché è stato fatto:** evita che vecchi stati di blocco interferiscano con una nuova inizializzazione o riapertura del caveau.
 
 </details>
 
@@ -105,41 +175,49 @@
 
   - 🔓🖥️ **Pagina di Sblocco del Caveau (`generateUnlockPage`):** <br> Quando una navigazione HTML trova il Caveau bloccato (chiave assente in RAM o sessione scaduta), il Service Worker genera una pagina di sblocco PIN / Passkey PRF con lo stesso aspetto del modale dell'SDK, al posto della risposta `403` "Vault Error". Lo script inline è autorizzato da un **nonce CSP casuale per ogni risposta** (`default-src 'none'`). A sblocco avvenuto imposta `panzer_tab_active` e ricarica la pagina.
 
-    <br>
-
-    - **A cosa serve:** garantisce l'avvio offline dell'app senza rinunciare alla cifratura di tutti i file, core compresi. Le risorse non HTML restano negate (`403`) finché il Caveau è chiuso.
+    - ℹ️ **Perché è stato fatto:** garantisce l'avvio offline dell'app senza rinunciare alla cifratura di tutti i file, core compresi, mantenendo negate (`403`) le risorse non HTML finché il Caveau è chiuso.
 
   <br>
 
   - 🔑♻️ **Ripristino Chiave dopo Sospensione del SW (`verifyVaultIntegrity`):** <br> Se `encryptionKey` è `null` viene richiamato `getStoredKey()`, che ripristina la Master Key da `sessionKeyStore` ( *se il TTL di 10 minuti non è scaduto* ). Prima la chiave andava persa a ogni riavvio del Service Worker (~30 s di inattività) anche con sessione valida.
 
+    - ℹ️ **Perché è stato fatto:** evita richieste ripetute del PIN durante una sessione ancora valida quando il browser sospende il Service Worker per inattività.
+
   <br>
 
   - 🚫🛰️ **Navigation Preload Disattivata (`activate`):** <br> Sostituito `navigationPreload.enable()` con `disable()` e rimossa la lettura di `event.preloadResponse`. Offline la promise veniva rifiutata e la PWA mostrava `ERR_FAILED` prima di raggiungere la cache; inoltre il preload bypassava `processAndStore`, `isValidBlob` e la cifratura.
+
+    - ℹ️ **Perché è stato fatto:** impedisce errori di navigazione offline e garantisce che ogni risorsa passi sempre dai controlli forensi e dal salvataggio cifrato del Service Worker.
 
   <br>
 
   - 🎯🔐 **Discriminazione Errori di Caveau (`isVaultError`):** <br> Ora riconosce solo `VAULT_LOCKED_NO_KEY`. Prima ogni errore contenente "VAULT" ( *decrittazione fallita,* `VAULT_PLAINTEXT_DNA_CORRUPTED` ) era trattato come Caveau bloccato, rendendo irraggiungibile il ramo di eliminazione delle risorse corrotte nel Bunker.
 
+    - ℹ️ **Perché è stato fatto:** consente di distinguere tra caveau semplicemente chiuso e dati corrotti o manomessi da rimuovere dal Bunker.
+
 <br>
 
 - 🧬🗄️ **Impronta Vincolata a Contesto & Salt su `userCache` (`getHash`, `processAndStore` & `fetch`):** <br> Estesa `getHash` con supporto retrocompatibile alle modalità `'sign'` e `'verify'` legate a `path`, `type`, `date`, `lastMod` e a un salt deterministico derivato dalla `encryptionKey` in RAM (`PANZER_USERCACHE_SALT_V1` con IV fisso dedicato), salvato nell'header `X-PWA-Hash` in scrittura (`processAndStore`) e verificato in lettura/varianti a Caveau sbloccato con fallback a `isValidBlob` a Caveau bloccato e rimozione protetta (`try/catch`) delle risorse manomesse o corrotte.
 
-  <br>
-
-  - **A cosa serve:** accelera l'erogazione da `userCache` evitando di rieseguire `isValidBlob` a ogni hit a Caveau sbloccato, blocca file alterati/sostituiti o trapiantati su altro path/MIME e mantiene la scansione forense anti-avvelenamento quando il Caveau è bloccato.
+   - ℹ️ **Perché è stato fatto:** velocizza la lettura dalla cache a caveau sbloccato, rileva manomissioni o riutilizzi impropri su altri percorsi/MIME e mantiene la scansione forense quando il caveau è chiuso.
 
 <br>
 
 - 🔄🛑 **Validazione Anticipata del Limite Core Assets & Ripristino Stato Sync:** <br> Spostato il controllo `MAX_ALLOWED_ASSETS = 500` su `overrideCoreAssets` prima della mutazione dello stato globale (`isSyncing`), evitando che un payload fuori limite lasci `isSyncing = true`, e allineata la propagazione degli errori di caveau bloccato/bloccato-durante-sync (`VAULT_LOCKED_NO_KEY` / `VAULT`) verso il `catch` e il `finally` con emissione di `SYNC_RETRY`.
 
+   - ℹ️ **Perché è stato fatto:** impedisce che un manifesto non valido blocchi lo stato di sincronizzazione e assicura il reinvio del ciclo quando il caveau viene chiuso.
+
 <br>
 
 - 🔑⏳ **Gestione Esplicita Byte Grezzi in `sessionKeyStore`:** <br> Aggiornato `sessionKeyStore.set()` per richiedere esplicitamente `rawBytes` e bonificare con `.fill(0)` sia i buffer temporanei in scrittura che quelli decifrati in lettura (`sessionKeyStore.get()`).
 
+   - ℹ️ **Perché è stato fatto:** rende esplicito il passaggio dei byte da avvolgere e riduce l'esposizione di copie in chiaro in memoria.
+
 <br>
 
 - 💉🔰️ **Hardening `injectSecurityHeaders` su Risposte Vuote/Non Consumabili:** <br> Gestione esplicita delle risposte `204` e `304` (corpo `null`) e guardia su `response.bodyUsed` per evitare eccezioni in fase di riscrittura degli header difensivi.
+
+   - ℹ️ **Perché è stato fatto:** evita eccezioni runtime su risposte senza corpo o già consumate.
 
 </details>
 
@@ -152,6 +230,8 @@
 
 - 🧬🗄️ Introduzione iniziale della verifica d'impronta vincolata a contesto e salt su `userCache` (`getHash` in modalità `'sign'`/`'verify'`, header `X-PWA-Hash` e fallback su `isValidBlob`).
 
+   - ℹ️ **Perché è stato fatto:** introduce un controllo d'integrità rapido e legato al contesto sulle risorse non cifrate in cache.
+
 </details>
 
 <br>
@@ -162,6 +242,8 @@
 <br>
 
 - 🔐🧬 **Correzioni Flusso Passkey con Fallback su PIN:** <br> Rifinito il flusso Passkey/WebAuthn PRF introdotto nella `v7.9.40+` con ripiego automatico su authenticator esterno o su solo PIN quando la Passkey non è disponibile, non funziona o non supporta PRF, mantenendo invariato il canale IPC (`UNLOCK_PRF` con `fallbackToPin: true` e `REGISTER_PRF`).
+
+   - ℹ️ **Perché è stato fatto:** garantisce l'accesso al caveau anche quando l'authenticator biometrico o l'estensione PRF non sono disponibili.
 
 </details>
 
@@ -174,13 +256,19 @@
 
 - 🔐🧬 **Supporto WebAuthn PRF nel Caveau:** <br> Introdotti i comandi IPC `GET_PRF_CONFIG`, `UNLOCK_PRF` e `REGISTER_PRF` con derivazione KEK tramite `HKDF-SHA256` (`deriveKeyFromPrfBytes`), wrapping dedicato della Master Key (`wrapMasterKeyWithPrf`), verifica canarino e bonifica sistematica di tutti i buffer sensibili in RAM.
 
+   - ℹ️ **Perché è stato fatto:** consente di proteggere e sbloccare il caveau tramite Passkey/biometria con derivazione crittografica isolata.
+
 <br>
 
 - ⏳🔑 **Persistenza Chiave di Sessione con TTL (`sessionKeyStore`):** <br> Rafforzato il salvataggio e il ripristino della chiave di sessione (`SESSION_TTL_MS = 10 min`) in IndexedDB tramite chiave simmetrica dedicata con azzeramento dei buffer grezzi.
 
+   - ℹ️ **Perché è stato fatto:** mantiene la sessione attiva entro la finestra configurata proteggendo i dati in transito e ripulendo i buffer.
+
 <br>
 
 - 🛡️🔬 **DNA Check Post-Decrittazione & Bonifica:** <br> Aggiunta la verifica forense sul plaintext decifrato estratto dal Bunker (`VAULT_PLAINTEXT_DNA_CORRUPTED`) e il reset dello stato/sessione nelle routine di emergenza (`Destroy_ALL_Caches`).
+
+   - ℹ️ **Perché è stato fatto:** verifica che anche i dati decifrati rispettino i criteri forensi e ripulisce completamente lo stato in caso di emergenza.
 
 </details>
 
@@ -193,13 +281,19 @@
 
 - 🔬🧬 **Bug fix, scansione ( 🪵 Corpo ) modificata per escludere falsi positivi...**
 
+   - ℹ️ **Perché è stato fatto:** riduce i blocchi impropri su contenuti PDF legittimi durante l'analisi del corpo.
+
 <br>
 
 - 🪳🔑 **Creata Key sessione con scadenza 10min, per argirare il riposo del ServiceWorker dopo 30s.**
 
+   - ℹ️ **Perché è stato fatto:** evita di dover reinserire subito il PIN quando il browser mette in pausa il Service Worker per inattività.
+
 <br>
 
 - 🪳📥 **Bug fix, Sync Download.**
+
+   - ℹ️ **Perché è stato fatto:** migliora l'affidabilità del download sincronizzato delle risorse.
 
 </details>
 
@@ -212,6 +306,8 @@
 
 - 🔑🎁 **Key Wrapping Nativo con PBKDF2 :** <br> Introduzione del meccanismo di protezione a riposo della Master Key tramite cifratura AES-GCM (256-bit) derivata dai byte del PIN inserito dall'utente ( *100.000 iterazioni PBKDF2* ).
 
+   - ℹ️ **Perché è stato fatto:** evita di esporre la chiave principale in chiaro a riposo derivando la chiave di wrapping dal PIN utente.
+
 </details>
 
 <br>
@@ -223,13 +319,19 @@
 
 - 🧬🔬 **DNA Forensic** `IsvalidBlob` : migliore, bug fix, Hardening, e sbarramenti per decompressione fino a 50mb di PDF.
 
+   - ℹ️ **Perché è stato fatto:** rafforza i controlli sui file e limita la decompressione per prevenire consumi eccessivi di memoria.
+
 <br>
 
 - 💉🔰️ **Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser, esteso anche alle risorse in cache.**
 
+   - ℹ️ **Perché è stato fatto:** applica le intestazioni difensive in modo uniforme sia alle risposte di rete sia a quelle servite dalla cache.
+
 <br>
 
 - 🪳 **Bug fixed generali e minori...**
+
+   - ℹ️ **Perché è stato fatto:** corregge piccole anomalie emerse nell'uso quotidiano del Service Worker.
 
 </details>
 
@@ -246,6 +348,8 @@
 
   - Il controllo rigoroso tramite `isValidBlob` è stato esteso simmetricamente anche alle risorse non cifrate estratte dal Magazzino, con eliminazione automatica (`cache.delete`) e rilascio di risposta `404` in caso di file corrotti o manomessi sul disco.
 
+    - ℹ️ **Perché è stato fatto:** impedisce che file alterati o corrotti presenti nella cache utente vengano serviti all'applicazione.
+
 <br>
 
 - 🧹 **Bonifica RAM :**
@@ -254,6 +358,8 @@
 
   - Rafforzato l'azzeramento aggressivo con zeri (`fill(0)`) su tutti i buffer binari e sulle copie `.slice()` dedicate alla compatibilità con 🧭 **Safari**, gestito in modo sicuro sia nei flussi di successo che nei blocchi d'errore (`catch`).
 
+    - ℹ️ **Perché è stato fatto:** riduce la presenza di dati binari in memoria anche in presenza di errori o particolarità del motore Safari.
+
 <br>
 
 - 🧠 **Mitigazione Heap per Stringhe (`TextDecoder`):**
@@ -261,6 +367,8 @@
   <br>
 
   - Introdotta la nullificazione immediata (`= null`) di tutte le stringhe temporanee generate durante le ispezioni forensi e all'interno dei blocchi `finally`, forzando il rilascio tempestivo dei riferimenti da parte del Garbage Collector di V8.
+
+    - ℹ️ **Perché è stato fatto:** aiuta il Garbage Collector a liberare più rapidamente le stringhe grandi usate per l'ispezione.
 
 </details>
 
@@ -277,13 +385,19 @@
 
   - 🌐 **Same-Origin Check:** Controllo stringente per azzerare qualsiasi rischio di *Server-Side Request Forgery (SSRF)* verso domini esterni.
 
+    - ℹ️ **Perché è stato fatto:** impedisce che percorsi esterni o non appartenenti all'origine vengano trattati come risorse locali valide.
+
   <br>
 
   - 🛑 **Anti-Path Traversal:** Blocco tassativo e preventivo di sequenze di risalita directory (`../`, `..\`, `\0`).
 
+    - ℹ️ **Perché è stato fatto:** evita attraversamenti di percorso o caratteri nulli nei nomi file richiesti.
+
 <br>
 
 - 🛑 **Protezione Anti-DoS & Memory Exhaustion:** <br> Introduzione di un tetto massimo rigoroso (`MAX_ALLOWED_ASSETS = 500`) sul numero di risorse accettate dal manifesto e dai core assets.
+
+   - ℹ️ **Perché è stato fatto:** limita il carico massimo elaborabile in un singolo ciclo per proteggere memoria e reattività.
 
 </details>
 
@@ -296,13 +410,19 @@
 
 - 🪳 **Bug Fixed su Evento Fetch del SW:** <br> Ottimizzazione di *NetWorkFirst*, *SWR (Stale-While-Revalidate)*, *Regolatore di Flusso Polimorfo* e *Universal-Scan*.
 
+   - ℹ️ **Perché è stato fatto:** rende più reattiva e coerente la scelta della strategia di rete e la scoperta delle risorse.
+
 <br>
 
 - 🖼️🩹 **Gestione Placeholder:** <br> Risolto il comportamento sulle richieste `HEAD` per le risorse immagine (restituisce `404 Error` ❌ invece del placeholder).
 
+   - ℹ️ **Perché è stato fatto:** allinea la risposta `HEAD` all'assenza della risorsa senza restituire un corpo segnaposto improprio.
+
 <br>
 
 - ➕ **🧭 Safari:** <br> Avviato supporto in sperimentazione (escluso il Watchdog Anti-Incognito).
+
+   - ℹ️ **Perché è stato fatto:** permette di testare la PWA su Safari adattandosi alle specificità del browser.
 
 </details>
 
@@ -315,9 +435,13 @@
 
 - 🪳 **Evento Fetch:** <br> Aggiunto calcolo e invio corretto dell'header `Content-Length` nelle risposte servite dal Service Worker.
 
+   - ℹ️ **Perché è stato fatto:** fornisce al browser una lunghezza esplicita e coerente sulle risposte generate o elaborate dal worker.
+
 <br>
 
 - 🐺️🐤 **Watchdog di Sicurezza:** <br> Introdotta tolleranza a **3 tentativi** prima di dichiarare compromessa la chiave di cifratura della stiva (`🔑🗄️`).
+
+   - ℹ️ **Perché è stato fatto:** riduce il rischio di falsi allarmi distruttivi dovuti a temporanei rallentamenti di I/O o della CPU.
 
 </details>
 
@@ -330,9 +454,13 @@
 
 - 🚀 **SWR & Reti Degradate:** <br> Strategia migliorata e perfezionamento del *Regolatore di Flusso Polimorfo* per adattarsi dinamicamente alle connessioni instabili.
 
+   - ℹ️ **Perché è stato fatto:** migliora la fluidità d'uso quando la connessione è lenta o intermittente.
+
 <br>
 
 - 🎯 **Riorganizzazione Fetch:** <br> Ottimizzazione dei flussi *NetworkFirst/SaveBackground*, *SWR* e *CacheFirst (Off-line)*.
+
+   - ℹ️ **Perché è stato fatto:** rende più ordinato e prevedibile il percorso delle richieste tra rete e cache.
 
 </details>
 
@@ -349,13 +477,19 @@
 
   - 🧹 **SVG & Anti-Polyglot:** Blocco tag ostili (`<script>`, `<iframe>`), event handler inline (`onload=`) e signature di script in immagini raster (`PNG`, `WEBP`, `JPEG`).
 
+    - ℹ️ **Perché è stato fatto:** impedisce l'ingresso in cache di SVG attivi o file immagine alterati con codice eseguibile.
+
   <br>
 
   - 📄 **PDF, PAdES & CAdES De-Obfuscated:** Finestra di analisi estesa a **4096 byte** per header e footer (supporto firme digitali e buste `.p7m`), soglia minima a **2 KB**, decodifica esadecimale, strip commenti/spazi, blocco stream compressi (`/flatedecode`, `/lzwdecode`) e isolamento pattern malevoli.
 
+    - ℹ️ **Perché è stato fatto:** rende più difficile nascondere comandi o script nei PDF tramite formattazione, codifica o firme digitali.
+
   <br>
 
   - 🧠 **RAM Zero-Out:** Bonifica della memoria con `.fill(0)` sui buffer attivi gestita tramite blocchi `finally` sicuri.
+
+    - ℹ️ **Perché è stato fatto:** riduce i residui in memoria al termine dell'analisi forense.
 
 <br>
 
@@ -365,17 +499,25 @@
 
   - 🛑 **Cap Nodi & Profilo:** Limite massimo di **999 nodi per albero** e vincolo a **12 livelli** di profondità (*Anti-JSON-Bomb*).
 
+    - ℹ️ **Perché è stato fatto:** previene blocchi o eccessi di memoria su strutture JSON molto grandi o profondamente annidate.
+
   <br>
 
   - 🛡️ **Anti-Path Traversal:** Sanitizzazione e scarto di chiavi e percorsi con risalite directory (`../`, `..\`) o null byte (`\0`).
+
+    - ℹ️ **Perché è stato fatto:** esclude percorsi potenzialmente malevoli durante la scansione ricorsiva.
 
   <br>
 
   - ⚡ **CPU Yielding:** Pausa non-blocking dell'Event Loop ogni 10 nodi per preservare la reattività del thread worker.
 
+    - ℹ️ **Perché è stato fatto:** evita che la scansione saturi il thread del Service Worker bloccando altre operazioni.
+
 <br>
 
 - 🔒 **3. Iniezione Security Headers (`injectSecurityHeaders`):** <br> Riscrittura automatica in-flight degli header HTTP (`nosniff`, `DENY`, `strict-origin-when-cross-origin`, `same-origin`) su ogni risposta intercettata.
+
+   - ℹ️ **Perché è stato fatto:** rafforza la protezione del browser contro MIME sniffing, clickjacking e fughe di referrer.
 
 </details>
 
@@ -388,6 +530,8 @@
 
 - 🔬🧬 **SW Forensics (DNA Check & Binary Validation):** <br> Verifica dei Magic Bytes nei primi 512 byte (*Testa*), controllo terminatore finale via `blob.slice(-5).arrayBuffer()` (*Coda*) e scansione anti-offuscamento del corpo PDF (`/JS`, `/JavaScript`, `/OpenAction`, `/Launch`) con azzeramento memoria (`wipeRAM()`) in caso di fallimento.
 
+   - ℹ️ **Perché è stato fatto:** blocca file non conformi o contenenti azioni attive nei PDF prima che vengano salvati o serviti.
+
 </details>
 
 <br>
@@ -398,6 +542,8 @@
 <br>
 
 - 🏴‍☠️ **Protocolli Anti-Profiling:** <br> Conversione dei punti di errore in *Black Hole* informatici, sterilizzazione degli stack trace e iniezione di rumore temporale (`💉⏱️`) contro attacchi *side-channel*.
+
+   - ℹ️ **Perché è stato fatto:** riduce le informazioni interne esposte dagli errori e attenua le differenze di tempo osservabili dall'esterno.
 
 </details>
 
@@ -417,11 +563,17 @@
 
 - 🧮🛡️ **Codifica Reed-Solomon `RS(28, 22)` su `GF(256)` (`js/sandbox_viewer.js` `v1.6.3.0`):** <br> Integrato il calcolo di parità `computeEccParity6` su campo di Galois `GF(256)` (`polinomio primitivo 0x11d`) all'interno di `buildPayload32`: sui primi **22 byte** del payload vengono calcolati **6 byte di ridondanza ECC** (posizioni `22..27`), affiancati dal controllo di integrità **CRC32** finale (posizioni `28..31`), rendendo il watermark forense 64×64 resiliente fino a **3 byte corrotti** da compressione JPEG, ridimensionamento o rumore fotografico.
 
+   - ℹ️ **Perché è stato fatto:** consente di recuperare il watermark forense anche quando compressione o acquisizione fotografica alterano alcuni byte del payload.
+
 <br>
 
 - 🪳🫆🔐 **Supporto Esteso Derivazione `DEV-ID` (`deriveProfileDevIdFromPin`):** <br> Affiancato al `deviceSalt` già precalcolato il supporto alla derivazione diretta da oggetto `{ pin, profile }` tramite **HMAC-SHA256** (`PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) con azzeramento dei buffer sensibili nel blocco `finally`.
+
+   - ℹ️ **Perché è stato fatto:** permette di calcolare in modo coerente l'identificativo forense del profilo legandolo al PIN e bonificando i dati sensibili.
  
 - 🪳💧🫆 **Watermark Forense Strategico a Blocchi 64×64 & Carico 32 Byte (`js/sandbox_viewer.js` `v1.6.3.0`):** <br> Aggiunta l'impressione del watermark forense (`bakeForensicWatermark` / `bakeImageBufferWithWatermark`) su immagini e pagine PDF rasterizzate tramite matrice ripetitiva 64×64 (`256` sub-celle 4×4 con peso a campana e ordinamento `Mulberry32`) modulata per blocco (luminanza, varianza, gradiente e prossimità al centro), con payload compatto da **32 byte** protetto da **CRC32 + Reed-Solomon ECC** (`versione 3`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 8 byte, `CRC32` big-endian e **6 byte** di parità `Reed-Solomon`) e zeroization del pattern in `finally`.
+
+   - ℹ️ **Perché è stato fatto:** assicura la tracciabilità forense dei contenuti visualizzati distribuendo l'informazione in modo robusto e ripulendo i buffer usati per generarla.
 
 </details>
 <br>
@@ -433,15 +585,23 @@
 
 - 🫆🔐 **Derivazione & Persistenza DEV-ID Forense Legato al PIN (`app.js` `v2.4.6.2`):** <br> Introdotta `getOrCreateBrowserProfileSalt(pin)` che, alla creazione del caveau, calcola il `DEV-ID` deterministico a 4 byte (`8` caratteri hex) tramite **HMAC-SHA256** del PIN (con dominio `PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) combinato con i parametri fisici invarianti della postazione (`core`, `RAM`, `touch`, `schermo`, `colorDepth`, `platform`, `timeZone`), bonifica i buffer sensibili in `finally`, persiste il valore su `localStorage` e `OPFS` con riallineamento incrociato, stampa il `DEV-ID` nel registro IT e lo invia al visore (`deviceSalt`), affiancando tetto massimo di consultazione del visore (`VIEWER_MAX_SESSION_MS`) e avvisi dedicati di sessione/caveau.
 
+   - ℹ️ **Perché è stato fatto:** lega l'identificativo forense al PIN e alla postazione con persistenza ridondante e limiti di durata per la consultazione nel visore.
+
 <br>
 
 - 💧🫆 **Watermark Forense Strategico a Blocchi 64×64 & Carico 32 Byte (`js/sandbox_viewer.js` `v1.6.2.3`):** <br> Aggiunta l'impressione del watermark forense (`bakeForensicWatermark` / `bakeImageBufferWithWatermark`) su immagini e pagine PDF rasterizzate tramite matrice ripetitiva 64×64 (`256` sub-celle 4×4 con peso a campana e ordinamento `Mulberry32`) modulata per blocco (luminanza, varianza, gradiente e prossimità al centro), con payload compatto da **32 byte** protetto da **CRC32** (`versione 2`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 14 byte e `CRC32` big-endian) e zeroization del pattern in `finally`.
+
+   - ℹ️ **Perché è stato fatto:** incorpora un marcatore forense compatto e verificabile sulle immagini e sulle pagine PDF renderizzate.
 
 <br>
 
 - 🔌🛡️ **Canale `MessageChannel` Autenticato, PDF Ibrido & Kill-Switch DOM (`js/sandbox_viewer.js` `v1.6.2.3` & `app.js` `v2.4.6.2`):** <br> Introdotta la porta dedicata `MessageChannel` autenticata con `nonce` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`), la modalità PDF ibrida con buffer completi in RAM e finestra attiva anti-salto sullo scroll, la segnalazione attività con throttle (`PANZER_ACTIVITY`) e il kill-switch anti-tampering sul DOM (`MutationObserver` su `#panzer-viewer-root` con segnalazione `PANZER_VIEWER_ERR: DOM_TAMPER_DETECTED` e bonifica immediata `sealAndWipeViewer`).
 
+   - ℹ️ **Perché è stato fatto:** rende più sicuro lo scambio di messaggi con il visore, migliora la navigazione nei PDF e chiude/bonifica la vista in caso di manomissioni del DOM.
+
 - 🪳 **BUG FIX: Generali...**
+
+   - ℹ️ **Perché è stato fatto:** risolve piccole incongruenze di funzionamento tra dashboard e visore.
 
 </details>
 <br>
@@ -453,9 +613,13 @@
 
 - ❄️🛡️ **Congelamento Ricorsivo con `deepFreeze` (`app.js` `v2.4.6.0`):** <br> Introdotta la funzione ricorsiva `deepFreeze(obj)` per sigillare a runtime l'oggetto di configurazione `PIN_MODAL_THEME` e tutte le sue proprietà/oggetti annidati, rafforzando l'immutabilità contro manomissioni UI e *prototype pollution*.
 
+   - ℹ️ **Perché è stato fatto:** impedisce modifiche accidentali o malevole ai parametri del tema a runtime.
+
 <br>
 
 - 📚✨ **Documentazione JSDoc con Emoji sulle Funzioni (`app.js` `v2.4.6.0`):** <br> Aggiunte intestazioni JSDoc descrittive (con parametri, tipi di ritorno ed emoji identificative) sulle funzioni del controller per migliorare leggibilità e manutenibilità.
+
+   - ℹ️ **Perché è stato fatto:** facilita la lettura del codice e la manutenzione da parte di chi interviene sul modulo.
 
 </details>
 
@@ -468,25 +632,39 @@
 
 - 🔒📄 **Isolamento Esecutivo di PDF.js nel Visore Sandbox (`app.js` `v2.4.5.0` & `js/sandbox_viewer.js` `v1.0.3.0`):** <br> Spostati caricamento ed esecuzione di **PDF.js 6.2.108** (`js/pdf_min.js`, `js/pdf_worker_min.js` e risorse `js/pdfjs/`) dal contesto principale di `app.js` direttamente all'interno del visore isolato `js/sandbox_viewer.js` (`iframe` `sandbox="allow-scripts"`): `app.js` invia i dati binari via `postMessage` con `nonce`, mentre il parsing PDF e il rendering pagina-per-pagina avvengono interamente nel perimetro sandboxato del visore senza esporre il DOM principale.
 
+   - ℹ️ **Perché è stato fatto:** mantiene il parsing e il rendering dei PDF separati dal contesto principale dell'applicazione.
+
 <br>
 
 - 🔒🔔 **Avviso Dedicato per Chiusura del Caveau (`app.js` `v2.4.5.0` & `SDK.js` `v2.3.9.3` / `VaultManager v1.2.3`):** <br> Introdotto l'avviso dedicato quando il Caveau viene chiuso (per blocco/scadenza sessione, background lock o disattivazione), allineando notifica all'utente, apertura del modale di sblocco PIN/Passkey e pulizia dello stato senza doppi avvisi o ri-prompt spurii, includendo il generatore PIN a 32 caratteri in setup (conferma post-copia e bonifica temporanea) e la gestione coerente di refresh e cambio stato del Service Worker.
+
+   - ℹ️ **Perché è stato fatto:** rende chiaro all'utente quando il caveau si chiude ed evita sovrapposizioni tra modali o notifiche duplicate.
 
 <br>
 
 - 👁️⏳ **Avviso Dedicato per Inattività del Visore (`app.js` `v2.4.5.0`, `SDK.js` `v2.3.9.3` & `js/sandbox_viewer.js` `v1.0.3.0`):** <br> Introdotto l'avviso dedicato quando il visore va in inattività (`VIEWER_IDLE_MS`), informando l'utente della chiusura/messa in sicurezza del visore e bonificando risorse, DOM (`replaceChildren()`) e buffer binari (`Uint8Array.fill(0)`) tramite `PANZER_CLEAR_VIEWER` con controllo rigoroso su `event.source === window.parent`, `event.origin` e `nonce` (`PANZER_VIEWER_ERR`).
 
+   - ℹ️ **Perché è stato fatto:** chiude e ripulisce la vista quando il visore resta fermo oltre la soglia prevista, avvisando l'utente con un messaggio dedicato.
+
 <br>
 
 - 🔐🔄 **Coordinamento Sblocco PIN / Passkey PRF & Stato Caveau (`app.js` `v2.4.5.0` & `SDK.js` `v2.3.9.3`):** <br> Allineato il flusso di sblocco tra `onPromptPin`, `_promptUnlockIfLocked`, `initVaultCheck` e `handleForegroundVaultResume`, aggiornando coerentemente `_lastUnlockCompletedAt` e i flag di stato di blocco/visibilità per evitare doppi prompt o ri-blocchi spurii, sincronizzando i timer (`INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`), rafforzando il controllo origine sui messaggi SW con pulizia dei listener temporanei e consolidando `.fill(0)` e slicing esatto (`byteOffset` / `byteLength`) sui buffer sensibili (`prfOutputCopy`, `saltBytes` e copie/viste temporanee).
+
+   - ℹ️ **Perché è stato fatto:** riduce conflitti tra i diversi punti di controllo dello sblocco e garantisce una gestione ordinata di timer, eventi e buffer.
 
 <br>
 
 - 🪳🎲️ Validazione Pattern sul Generatore PIN a 32 Caratteri e Cambio PIN (`app.js` `v2.4.5.0`)
    * ✅🎲 **Validazione in generazione (`generateRandomStrongPin32`):** integrata la verifica tramite `validateNonTrivialPinString(pinStr).valid` — con limite di tentativi e bonifica zero-byte dei buffer temporanei — affinché il PIN casuale generato rispetti i requisiti di robustezza già in fase di creazione.
+
+     - ℹ️ **Perché è stato fatto:** assicura che anche i PIN generati automaticamente rispettino i criteri di complessità richiesti.
    * 📊♻️ **Riutilizzo nel cambio PIN:** la stessa logica di validazione viene impiegata anche durante il flusso di cambio PIN per garantire uniformità dei controlli di sicurezza.
 
+     - ℹ️ **Perché è stato fatto:** applica gli stessi criteri di robustezza sia alla creazione iniziale sia alla modifica del PIN.
+
 - 🪳 **BUG FIX: Generali...**
+
+   - ℹ️ **Perché è stato fatto:** corregge piccole imperfezioni sui flussi di interfaccia e gestione stato.
 
 </details>
 
@@ -503,9 +681,13 @@
 
   - 🎲🔐 **Generatore PIN a 32 Caratteri (`showPinModal` -> `mode === 'setup'`):** Aggiunto il pulsante `🎲 Genera random PIN (32)` sotto `Crea Caveau Cifrato` con pannello interno nella stessa card (campo `readOnly`, toggle `👁️`, `📋 Copia PIN (32)`, avviso con richiamo alla pulizia della clipboard su Android/iOS/Windows/macOS/Linux, checkbox `☑️` attivata solo dopo copia e `🧹 Pulisci e torna alla creazione` per precompilare i campi e bonificare il riquadro temporaneo).
 
+    - ℹ️ **Perché è stato fatto:** aiuta a creare PIN lunghi in modo comodo incoraggiando la copia e la pulizia dei dati temporanei.
+
   <br>
 
   - 🧾 **Perché e benefici:** Riduce l'errore umano nella creazione di PIN lunghi e complessi, riduce le distrazioni bloccando la conferma finché il PIN non è stato copiato e bonifica i dati temporanei prima di proseguire.
+
+    - ℹ️ **Perché è stato fatto:** accompagna il flusso di generazione con passaggi guidati per ridurre sviste durante l'inizializzazione.
 
 </details>
 <br>
@@ -521,9 +703,13 @@
 
   - 🧹 **Bonifica Completa Risorse e Buffer alla Chiusura (`PANZER_CLEAR_VIEWER`):** Rafforzata la pulizia dei contenitori DOM e il rilascio/azzeramento dei riferimenti binari (`Uint8Array.fill(0)`) prima di svuotare la vista del visore.
 
+    - ℹ️ **Perché è stato fatto:** assicura che i contenuti visualizzati vengano ripuliti in modo completo quando il visore viene chiuso.
+
   <br>
 
   - 🔒 **Controllo Rigoroso Origine e Nonce:** Mantenuta la verifica stringente su `event.source === window.parent`, `event.origin` e `nonce` di sessione su ogni messaggio (`PANZER_RENDER_VIEWER`, `PANZER_CLEAR_VIEWER`), con segnalazione esplicita di errore (`PANZER_VIEWER_ERR`) in caso di payload non valido.
+
+    - ℹ️ **Perché è stato fatto:** impedisce che messaggi privi di validazione o provenienti da origini non attese alterino il visore.
 
 <br>
 
@@ -533,9 +719,13 @@
 
   - 🔐 **Gestione Allineata dello Stato Caveau / Blocco & Refresh:** Aggiornato il coordinamento tra stato del caveau, apertura del modale PIN/Passkey e ciclo di vita della sessione all'avvio, al refresh (senza chiusure spurie) e al rientro in primo piano / cambio stato del Service Worker (`controllerchange` / `pageshow` / `visibilitychange`), evitando aperture duplicate o stalli quando il caveau risulta bloccato.
 
+    - ℹ️ **Perché è stato fatto:** mantiene il comportamento dell'interfaccia allineato allo stato reale del caveau durante ricaricamenti e cambi di stato.
+
   <br>
 
   - 🐺 **Allineamento Watchdog Stiva & Risincronizzazione:** Perfezionata la reazione della Dashboard ai controlli di integrità su `PWA_Vault` e `Cache Storage`, mantenendo coerenti i badge di stato, i log e i flussi di ripristino/risincronizzazione.
+
+    - ℹ️ **Perché è stato fatto:** evita disallineamenti visivi o operativi quando cambiano le condizioni di integrità o cache.
 
 <br>
 
@@ -545,17 +735,25 @@
 
   - 🪳⏱️ **Blocco in Background Dopo 60s su Desktop e Mobile (`_initListeners`, `_handleForegroundResume`, `_lockForBackground`):** Rimossa la chiusura distruttiva su `pagehide` durante i normali refresh; introdotti il timestamp persistente in `localStorage` (`panzer_hidden_at_v1`, `panzer_vault_locked_v1`) e la combinazione `visibilitychange` + `pageshow` + `focus` con guardia anti-duplicato (`_lastResumeHandledAt`) e tracciamento reale dell'uscita in background (`_wentHiddenInSession`, `_lastHiddenAt`) per rilevare il rientro dopo almeno 60 secondi anche quando Chrome mobile congela i timer JS, attivando il blocco già al primo rientro.
 
+    - ℹ️ **Perché è stato fatto:** consente di applicare il blocco dopo 60 secondi in background anche quando i timer in memoria vengono sospesi dal browser mobile, evitando blocchi indesiderati durante un normale refresh.
+
   <br>
 
   - 🪳🛡️ **Prevenzione Doppio Prompt PIN/Passkey Offline e al Rientro (`_promptUnlockIfLocked`, `_activeUnlockPromise`):** Introdotto un controllo preventivo sullo stato reale del caveau (`checkStatus`) e sullo sblocco appena completato (`_lastUnlockCompletedAt` vs `_lastHiddenAt`), abbinato a una guardia *single-flight* (`_isUnlockPromptActive`, `_activeUnlockPromise`) e al dispatcher centralizzato su `onPromptPin`, impedendo richieste duplicate o ri-blocchi accidentali tra Service Worker, `PanzerVaultManager` e UI dell'app (inclusa la gestione silenziosa dell'inattività a scheda nascosta).
+
+    - ℹ️ **Perché è stato fatto:** evita che più eventi ravvicinati aprano più volte la richiesta di sblocco o ri-blocchino subito una sessione appena sbloccata.
 
   <br>
 
   - 🔄 **Allineamento Comandi IPC e Stato Caveau:** Aggiornato il bridge di `PanzerVaultManager` per gestire con maggiore precisione gli esiti di `CHECK_VAULT_STATUS`, `SUBMIT_PIN`, `CHANGE_PIN`, `LOCK_VAULT`, `UNLOCK_PRF` e `REGISTER_PRF` senza lasciare stati pendenti o chiavi/buffer non bonificati in caso di errore o annullamento, eliminando anche definizioni duplicate interne.
 
+    - ℹ️ **Perché è stato fatto:** rende più ordinata la comunicazione con il Service Worker e riduce gli stati residui in caso di annullamento o errore.
+
   <br>
 
   - 🧹 **Bonifica Buffer Sensibili nei Percorsi di Errore/Fallback:** Rafforzato l'azzeramento preventivo (`fill(0)`) dei buffer PIN/PRF e dei dati temporanei nei blocchi `finally` e nei percorsi di fallback.
+
+    - ℹ️ **Perché è stato fatto:** assicura la pulizia dei dati sensibili anche quando un'operazione termina con errore o ripiega su un percorso alternativo.
 
 </details>
 
@@ -572,6 +770,8 @@
 
   - 🚫🖱️ **Blocco `contextmenu`, `dragstart`, `selectstart` via `addEventListener`:** <br> Gli attributi inline (`oncontextmenu`, `ondragstart`, `onselectstart`) sul `<body>` del `srcdoc` erano bloccati dalla CSP senza effetto. I listener sono ora registrati dentro il visore.
 
+    - ℹ️ **Perché è stato fatto:** applica effettivamente il blocco delle interazioni all'interno del visore nel rispetto della CSP.
+
 <br>
 
 - 🪳 `app.js` (`🔒👁️ Visore Sandbox Offline`) :
@@ -580,13 +780,19 @@
 
   - 🔒📥 **Script del Visore Letto dal Contesto Principale (`renderAndMountSandbox`):** <br> Con `sandbox="allow-scripts"` l'iframe ha origine opaca e non è controllato dal Service Worker: offline `js/sandbox_viewer.js` non si caricava e non arrivava alcun `PANZER_RENDER_ACK`. Lo script ora viene letto da `app.js` ( *quindi servito dal SW e decifrato dal Bunker* ) e incorporato nel `srcdoc` come `data:` URL, già ammesso da `script-src`. L'iframe resta **opaco**, senza `allow-same-origin` e senza hash CSP da rigenerare.
 
+    - ℹ️ **Perché è stato fatto:** permette al visore di funzionare anche offline pur mantenendo l'isolamento dell'iframe.
+
 <br>
 
 - 🛡️ **Allineamento Controllo Stato Caveau all'Avvio (`app.js` `v2.4.3.5`):** <br> Introdotta la guardia anti-rientro `vaultCheckRunning` su `initVaultCheck()`, il controllo su `pageshow` (`event.persisted`) e l'ascolto di `controllerchange` sul Service Worker per aprire tempestivamente il modale di setup o sblocco PIN quando non già visibile.
 
+   - ℹ️ **Perché è stato fatto:** evita verifiche sovrapposte all'avvio e intercetta prontamente i cambi di stato o di controller.
+
 <br>
 
 - 🔐🧬 **Hardening & Bonifica Buffer PRF (`SDK.js` `v2.3.8.3`):** <br> Rafforzata la bonifica dei buffer sensibili in `PanzerVaultManager` (`prfOutputCopy`, `challenge`, `userId`, `credIdCopy`, `saltCopy`, `prfCopy`, `pinBytes`, `prfSalt`) nei blocchi `try/finally` e garantito lo zero-out preventivo del `prfBuffer` in `_sendPrfUnlockToSW` in caso di mancata disponibilità del controller o buffer non valido.
+
+   - ℹ️ **Perché è stato fatto:** riduce la permanenza in memoria dei dati usati per la verifica o registrazione PRF anche in caso di errore.
 
 </details>
 
@@ -599,13 +805,19 @@
 
 - 🧹 **Eliminazione Completa di `innerHTML` (`app.js` `v2.4.3.4` & `js/sandbox_viewer.js` `v1.0.1.0`):** <br> Sostituiti tutti gli svuotamenti e i montaggi HTML tramite `replaceChildren()` e `DocumentFragment` in `renderStorageTable` (riga vuota e badge di stato cache), `btnClearLog`, `showPinModal` / flusso PRF e nel visore `js/sandbox_viewer.js` (`PANZER_CLEAR_VIEWER`, `PANZER_RENDER_VIEWER` e montaggio pagine PDF).
 
+   - ℹ️ **Perché è stato fatto:** evita l'inserimento di markup HTML tramite `innerHTML` e semplifica la pulizia dei nodi DOM.
+
 <br>
 
 - 🔒👁️ **Aggiornamento Visore Isolato `js/sandbox_viewer.js` (`v1.0.1.0`):** <br> Allineata la versione del modulo `js/sandbox_viewer.js` con bonifica DOM nativa (`replaceChildren()` / `DocumentFragment`) mantenendo invariati il controllo `nonce`, la verifica `event.source === window.parent`, la sigillatura `channelSealed`, la revoca degli Object URL e la gestione zoom/panning.
 
+   - ℹ️ **Perché è stato fatto:** allinea il modulo del visore alle nuove modalità di pulizia DOM senza alterarne le regole di sicurezza e interazione.
+
 <br>
 
 - 🪳 **Bug Fix: SDK (`v2.3.8.2`)**
+
+   - ℹ️ **Perché è stato fatto:** corregge alcune piccole anomalie del modulo SDK.
 
 </details>
 
@@ -618,13 +830,19 @@
 
 - 🔒👁️ **Visore Isolato con `srcdoc` e Modulo `js/sandbox_viewer.js` (`v1.0.0.4`):** <br> Separato il codice del visore nel file esterno `js/sandbox_viewer.js` (incluso in `getDefinedCoreAssets` in `app.js` `v2.4.3.3`) con `iframe` `sandbox="allow-scripts"` senza script inline.
 
+   - ℹ️ **Perché è stato fatto:** separa il codice del visore in un modulo dedicato e mantiene l'esecuzione isolata.
+
 <br>
 
 - 🤝📩 **Handshake su `nonce` & Trasferimento `ArrayBuffer`:** <br> Sincronizzazione tramite `PANZER_VIEWER_READY`, `PANZER_RENDER_VIEWER`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR` e `PANZER_CLEAR_VIEWER` con invio di copie `ArrayBuffer` (`.slice(0)` e `pageBlob.arrayBuffer()`).
 
+   - ℹ️ **Perché è stato fatto:** coordina il passaggio dei dati al visore verificando l'abbinamento di sessione tramite `nonce`.
+
 <br>
 
 - 🔭🖐️ **Zoom Stabile (`1.0`–`3.0`) e Panning Desktop/Mobile:** <br> Ripristino pulito al `100%`, trascinamento tramite pointer/touch quando `zoom > 1.0` e soglia minima di `currentZoom` fissata a `1.0` sui pulsanti `+`/`-`.
+
+   - ℹ️ **Perché è stato fatto:** rende più agevole l'ispezione ravvicinata dei documenti su schermi touch e desktop.
 
 </details>
 
@@ -637,9 +855,13 @@
 
 - 🔐🧬 **Sblocco e Registrazione WebAuthn PRF (`SDK v2.3.8.1`):** <br> Aggiunti in `PanzerVaultManager` i metodi `canUsePrf()`, `_getPrfConfigFromSW()`, `_sendPrfUnlockToSW()`, `unlockVaultWithFallback()` e `registerPrfCredential()` con fallback automatico su authenticator esterni (`USB/NFC/QR`), gestione dei casi senza `prf` in creazione, ripiego sicuro sul PIN e bonifica dei buffer in RAM.
 
+   - ℹ️ **Perché è stato fatto:** permette di usare le passkey dove supportate con un ripiego ordinato verso il PIN quando necessario.
+
 <br>
 
 - 🎛️ **UI Passkey / Biometria & Gestione Scheda (`APP v2.4.3.1`):** <br> Aggiornato `showPinModal` con la modalità `register-prf`, il pulsante di sblocco rapido via Passkey/Biometria nella schermata `unlock`, il flusso post-setup per associare una Passkey e il controllo del ciclo di vita scheda (`panzer_tab_active` e blocco su `beforeunload`).
+
+   - ℹ️ **Perché è stato fatto:** integra nella dashboard le opzioni di registrazione e sblocco con Passkey e il controllo del ciclo di vita della scheda.
 
 </details>
 
@@ -652,6 +874,8 @@
 
 - 🪳🔑 **Bug fix, gestione chiave di sessione, allineata al SW.**
 
+   - ℹ️ **Perché è stato fatto:** allinea la gestione della sessione tra SDK e Service Worker.
+
 </details>
 
 <br>
@@ -663,9 +887,13 @@
 
 - 🔏🔒 **PanzerVaultManager & Gestione Sessione PIN ( SDK v2.3.7 ) :** <br> Implementazione del gestore di sicurezza per il timer di inattività a 10 minuti (con auto-lock della RAM), il bridge IPC asincrono e la gestione trasparente del wrapping della chiave basato su PIN (`wrapped_master_key`).
 
+   - ℹ️ **Perché è stato fatto:** centralizza la gestione della sessione con PIN e il blocco automatico dopo un periodo di inattività.
+
 <br>
 
 - 🛡️ **Risoluzione Stallo Post-Refresh ( `initVaultCheck` & `app.js` v2.4.2 ) :** <br> Ottimizzazione del controllo dello stato del caveau all'avvio: se il sistema rileva che la stiva è configurata ma bloccata dopo un refresh ( `unlocked: false` ), forza l'apertura immediata del modale di sblocco PIN ( `showPinModal('unlock')` ), eliminando lo stallo indefinito sul log *"In attesa dell'avvio del modulo applicativo PA..."*.
+
+   - ℹ️ **Perché è stato fatto:** evita che l'applicazione resti in attesa all'avvio quando il caveau risulta già configurato ma bloccato.
 
 </details>
 
@@ -678,6 +906,8 @@
 
 - 🔒 **Visore Sandbox Protetto (`openInSandbox`):** *Fix, apertura immediata del visore con loader di attesa del caricamento del PDF rasterizato.*
 
+   - ℹ️ **Perché è stato fatto:** offre un riscontro visivo immediato durante il caricamento e la rasterizzazione del PDF.
+
 </details>
 
 <br>
@@ -689,13 +919,19 @@
 
 - 🔒 **Visore Sandbox Protetto (`openInSandbox`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) e zoom universale istantaneo su Blob rasterizzato.
 
+   - ℹ️ **Perché è stato fatto:** isola il visore e consente di ingrandire rapidamente le pagine rasterizzate.
+
 <br>
 
 - 💻 **Gestione Sicura RAM (`closeSandbox`):** <br> Controllo `!activeRawBuffer.detached` e sanitizzazione Heap con `Uint8Array.fill(0)` prima del rilascio definitivo.
 
+   - ℹ️ **Perché è stato fatto:** ripulisce i buffer ancora attivi prima di chiudere il visore.
+
 <br>
 
 - ❄️ **Deep Freeze:** <br> Configurazioni e manifesto PA congelati in sola lettura all'avvio.
+
+   - ℹ️ **Perché è stato fatto:** protegge le configurazioni iniziali da modifiche a runtime.
 
 </details>
 
@@ -708,9 +944,13 @@
 
 - 🛡️ **Watchdog Integrità Stiva Anti-Wipe:** <br> Protezione intelligente contro lo svuotamento imprevisto della memoria, resilienza al riavvio e popup di ripristino guidato con un click.
 
+   - ℹ️ **Perché è stato fatto:** aiuta a rilevare e gestire eventuali svuotamenti inattesi della cache o della stiva.
+
 <br>
 
 - 🪨 **Hardening GUI DashBoard (`app.js`):** <br> Aggiornamenti di sicurezza sull'interfaccia.
+
+   - ℹ️ **Perché è stato fatto:** rafforza la gestione dei dati e dei controlli nell'interfaccia della dashboard.
 
 </details>
 
@@ -723,9 +963,13 @@
 
 - 🔒 **Immutabilità Totale (`Object.freeze`):** <br> Sigillatura dei modali di blocco (`incognitoBlocker`, `cacheWipeBlocker`, `purgeSuccessBlocker`), dei Core Assets e del payload IPC (`safePayload`).
 
+   - ℹ️ **Perché è stato fatto:** impedisce alterazioni a runtime delle strutture di blocco e dei dati scambiati.
+
 <br>
 
 - 💻 **Dashboard Client Hardening (`app.js`):** <br> Sanitizzazione input di ricerca (`filterQuery`) da caratteri di controllo ASCII e sostituzione di `innerHTML` con `document.createElement` e `textContent` in `renderStorageTable` per prevenire DOM-based XSS.
+
+   - ℹ️ **Perché è stato fatto:** riduce il rischio di iniezioni DOM nella visualizzazione dei contenuti in cache.
 
 </details>
 
@@ -738,6 +982,8 @@
 
 - ⚡ Ottimizzazione delle prestazioni visive di `renderStorageTable()` su dispositivi datati tramite `DocumentFragment`.
 
+   - ℹ️ **Perché è stato fatto:** riduce i reflow durante l'aggiornamento della tabella su dispositivi meno potenti.
+
 </details>
 
 <br>
@@ -749,13 +995,19 @@
 
 - ⚡ **Controllo Ciclo di Vita:** <br> Aggiunta opzione `autoInit` nel costruttore e metodo pubblico `destroy()` per la pulizia sicura di timer ed event listener.
 
+   - ℹ️ **Perché è stato fatto:** consente di controllare l'inizializzazione e ripulire risorse e listener quando necessario.
+
 <br>
 
 - 🧱 **Motore Grafico Modale Unificato (`_renderModalBlocker`):** <br> Gestione centralizzata dei modali e ripristino automatico dello scroll.
 
+   - ℹ️ **Perché è stato fatto:** uniforma la visualizzazione dei modali di blocco e ripristina correttamente lo scorrimento della pagina.
+
 <br>
 
 - 📚 **JSDoc Completo:** <br> Integrazione di `@typedef`, `@param`, `@returns` per supporto IntelliSense negli IDE.
+
+   - ℹ️ **Perché è stato fatto:** migliora la documentazione delle interfacce e l'assistenza durante lo sviluppo.
 
 </details>
 
@@ -768,17 +1020,25 @@
 
 - 🐺🗄️ **Watchdog Integrità Stiva:** <br> Monitoraggio periodico della cache con popup personalizzabile per purga volontaria o involontaria.
 
+   - ℹ️ **Perché è stato fatto:** permette di verificare periodicamente la presenza dei dati e guidare l'utente in caso di svuotamento.
+
 <br>
 
 - 🕵️‍♂️ **Rilevamento Incognito Selettivo:** <br> Controllo mirato esclusivamente su motori Chromium/Blink.
+
+   - ℹ️ **Perché è stato fatto:** applica il controllo solo sui browser per cui è previsto, riducendo falsi riscontri altrove.
 
 <br>
 
 - 🌐🔄 **Gestione Rete Resiliente:** <br> Badge dinamico On-line/Off-line e auto-risincronizzazione della stiva al ritorno della rete.
 
+   - ℹ️ **Perché è stato fatto:** aggiorna lo stato di connessione e riprende l'allineamento quando torna la rete.
+
 <br>
 
 - 📌🗄️ **Prefisso Cache Parametrico:** <br> Gestione centralizzata (`PA_PANZER_ENGINE_v` / `user_PA_PANZER_ENGINE_v`).
+
+   - ℹ️ **Perché è stato fatto:** semplifica l'aggiornamento e la distinzione dei nomi delle cache tra versioni.
 
 </details>
 
@@ -791,9 +1051,12 @@
 
 - 🔧 Fix generali su `SDK.js`, `ServiceWorker.js`, Sandbox Visore, Sync Stiva Bunker e aggiornamento GUI Dashboard (`app.js`).
 
+   - ℹ️ **Perché è stato fatto:** allinea e stabilizza i diversi moduli dopo le modifiche introdotte nella versione.
+
 </details>
 
 </details>
+
 <br>
 
 <details>
@@ -808,11 +1071,15 @@
 
   - ℹ️ **Cosa fa:** consente di ispezionare nel dettaglio il tag 64×64 rilevato senza sovrapporre scritte all'anteprima del residuo.
 
+  - ℹ️ **Perché è stato fatto:** permette di leggere con chiarezza il tag estratto senza ingombrare la vista d'insieme del residuo.
+
 <br>
 
 - 🖼️🛡️ **Validazione Formati Immagine, Magic Bytes & Fallback Decodifica (<code>isSupportedImageBlob</code>, <code>matchesKnownImageMagicBytes</code>, <code>loadImageBlob</code>):** <br> Aggiunto il controllo dimensionale (tetto a 64 MB), l'esclusione di <code>SVG</code>, la verifica delle firme binarie (<em>magic bytes</em>) e dell'estensione, oltre al blocco temporaneo dei controlli di acquisizione e al ripiego su <code>FileReader</code> (DataURL) in caso di errore di decodifica da <em>Object URL</em>.
 
   - ℹ️ **Cosa fa:** previene l'acquisizione di file non supportati o sovradimensionati e rende più affidabile il caricamento locale delle immagini.
+
+  - ℹ️ **Perché è stato fatto:** evita analisi su file non adatti o troppo pesanti e gestisce eventuali limiti di decodifica locale.
 
 </details>
 <br>
@@ -826,6 +1093,8 @@
 
   - ℹ️ **Cosa fa:** riduce la superficie di attacco DOM-based XSS mantenendo l'esecuzione autonoma <em>offline</em> (zero dipendenze esterne) e la bonifica esplicita dei buffer in RAM.
 
+  - ℹ️ **Perché è stato fatto:** previene l'iniezione di codice tramite attributi o schemi pericolosi nella generazione dinamica degli elementi.
+
 </details>
 <br>
 
@@ -838,11 +1107,15 @@
 
   - ℹ️ **Cosa fa:** riduce i tempi sui riscontri a reticolo o inclinazione nota e aumenta il recupero su foto sfocate, inclinate o danneggiate localmente prima di passare alle ricerche a scala.
 
+  - ℹ️ **Perché è stato fatto:** accelera l'individuazione del watermark quando la geometria è nota o recuperabile localmente, evitando ricerche lunghe non necessarie.
+
 <br>
 
 - 🟩🔬 **Panoramica con Riquadro Verde & Dettaglio alla Scala Vincente (<code>showFoundResidual</code>, <code>renderFoundDetail</code>):** <br> Aggiornata la visualizzazione finale del <em>Residuo High-Pass</em> mostrando la panoramica dell'immagine con rettangolo verde (o poligono ruotato per le finestre fotografiche) sull'area vincente e miniatura del residuo alla scala rilevata.
 
   - ℹ️ **Cosa fa:** rende immediata l'individuazione visiva della porzione d'immagine in cui è stato estratto il watermark verificato.
+
+  - ℹ️ **Perché è stato fatto:** aiuta a verificare visivamente dove è stato trovato il segnale all'interno dell'immagine analizzata.
 
 <br>
 
@@ -850,11 +1123,15 @@
 
   - ℹ️ **Cosa fa:** mantiene fluida l'analisi su immagini ad altissima risoluzione e traccia in modo coerente fase, regione e ingrandimento di ciascun riscontro.
 
+  - ℹ️ **Perché è stato fatto:** impedisce rallentamenti o saturazioni di memoria sulle foto molto grandi e conserva una traccia chiara dell'esito.
+
 <br>
 
 - 🪟🎛️ **Chiusura Modale Break-Glass con <code>ESC</code>, Blocco Scroll Sfondo & Aggiornamento Automatico (<code>openModal</code>, <code>closeModal</code>, <code>syncAuditWithExtracted</code>):** <br> Aggiunta la chiusura tramite tasto <code>Escape</code>, il blocco dello scorrimento esterno durante l'apertura del modale, il ripristino del focus sul pulsante di apertura e l'allineamento automatico del confronto <code>DEV-ID</code> calcolato vs estratto al mutare della tabella forense o all'inserimento di un nuovo PIN.
 
   - ℹ️ **Cosa fa:** migliora l'ergonomia e la sicurezza della verifica <em>Break-Glass</em> evitando scroll accidentali e mantenendo sincronizzato l'esito del confronto.
+
+  - ℹ️ **Perché è stato fatto:** rende più agevole la chiusura del modale e mantiene aggiornato il riscontro al cambiare dei dati o del PIN.
 
 </details>
 <br>
@@ -868,17 +1145,23 @@
 
   - ℹ️ **Cosa fa:** aumenta la tolleranza ai byte alterati durante l'estrazione del payload forense mantenendo la verifica finale d'integrità `CRC32`.
 
+  - ℹ️ **Perché è stato fatto:** permette di recuperare il payload anche in presenza di piccoli errori sui byte codificati.
+
 <br>
 
 - 🛑🎛️ **Controllo Ciclo di Scansione, Blocco Input & Stima Scale Periodiche (`isScanCancelled`, `scanToken`, `setScanProfileLock`, `syncScanButtonState`, `estimatePeriodicScaleHints`):** <br> Introdotti il token progressivo di sessione per l'interruzione pulita delle routine asincrone, il blocco/sblocco coerente di caricamento immagine e selettore profilo, la stima periodica delle scale candidate e il raggruppamento degli aggiornamenti di stato/cronometro per mantenere fluida l'interfaccia.
 
   - ℹ️ **Cosa fa:** evita sovrapposizioni tra scansioni o modifiche accidentali durante l'analisi e riduce i ridisegni UI durante il calcolo.
 
+  - ℹ️ **Perché è stato fatto:** impedisce interferenze tra cicli di scansione e mantiene reattiva l'interfaccia durante l'elaborazione.
+
 <br>
 
 - 📋🗂️ **Copia Log Visibile & Sincronizzazione Titolo (`copyLogBtn`, `syncHeadingFromDocumentTitle`):** <br> Aggiunta la copia del registro di audit in ordine cronologico sulle sole righe visibili (`📋 Copia`) e l'allineamento automatico dell'intestazione `<h1>` al `<title>` del documento tramite `MutationObserver`.
 
   - ℹ️ **Cosa fa:** permette di esportare rapidamente il log filtrato di sessione e mantiene sincronizzati titolo scheda e intestazione principale.
+
+  - ℹ️ **Perché è stato fatto:** facilita la condivisione delle sole voci visibili e tiene allineati titolo e intestazione della pagina.
 
 </details>
 <br>
@@ -892,17 +1175,23 @@
 
   - ℹ️ **Cosa fa:** aggancia il reticolo anche su foto grandi, inclinate, compresse ( **come quelle inviate tramite WhatsApp** ) o con ingrandimenti marcati.
 
+  - ℹ️ **Perché è stato fatto:** consente di ritrovare il reticolo anche quando l'immagine è ruotata, compressa o ritagliata.
+
 <br>
 
 - 🧩🔀 **Tessere Indipendenti & Incrocio di Fase su Aree Degradate (`runPhotoTiles`, `enhanceLocalContrast`, `rotateBilinear`, `runPhonePhotoStage`):** <br> Valuta e ordina le finestre del reticolo per energia, raffina scala e inclinazione sulle tessere migliori, applica filtro fine per immagini molto compresse/sfocate/sovraesposte, allinea per fase le finestre coerenti (`foto·incrocio`) e affianca contrasto locale anti-riflesso e rotazioni angolari.
 
   - ℹ️ **Cosa fa:** recupera il payload anche quando porzioni dell'immagine sono sfocate, sovraesposte, con riflessi o compresse, isolando le finestre sane o sommando solo quelle coerenti.
 
+  - ℹ️ **Perché è stato fatto:** migliora la lettura su porzioni degradate dell'immagine evitando che le aree danneggiate coprano quelle leggibili.
+
 <br>
 
 - 🔬🎯 **Stima Periodica Scale, Residuo Mirato & Gestione Foto Pesanti (`estimatePeriodicScaleHints`, `showFoundResidual`):** <br> Affianca suggerimenti di scala basati sulla periodicità del residuo, mostra nel riquadro High-Pass il residuo dell'area e della scala effettivamente vincenti e riduce la risoluzione di lavoro oltre i 16 MP per mantenere fluida la scansione sulle foto ad alta risoluzione.
 
   - ℹ️ **Cosa fa:** velocizza la ricerca delle scale probabili, rende leggibile il residuo del riscontro trovato e previene blocchi o lentezze sulle foto molto grandi.
+
+  - ℹ️ **Perché è stato fatto:** riduce i tempi d'attesa e mantiene l'analisi gestibile anche su file fotografici molto pesanti.
 
 </details>
 <br>
@@ -916,11 +1205,15 @@
 
   - ℹ️ **Cosa fa:** trova prima il passo del reticolo sull'immagine riducendo drasticamente i tempi sulle scansioni standard.
 
+  - ℹ️ **Perché è stato fatto:** evita di percorrere tutte le scale quando il reticolo è già individuabile rapidamente.
+
 <br>
 
 - 🖋️🔇 **Ripiegamento Pesato sui Bordi & Cessione Fluida (`foldEdgeWeighted`, `tick`, `scanProgress`):** <br> Introdotto il ripiegamento pesato inversamente all'energia locale insieme a barra di avanzamento, timer con stima residua (`ETA`) e cessione non bloccante tramite `MessageChannel` / `requestAnimationFrame`.
 
   - ℹ️ **Cosa fa:** attenua l'effetto di testo e bordi sui documenti e mantiene reattiva l'interfaccia durante il calcolo.
+
+  - ℹ️ **Perché è stato fatto:** riduce l'interferenza dei bordi/testi e impedisce che il calcolo blocchi l'interfaccia.
 
 <br>
 
@@ -928,11 +1221,15 @@
 
   - ℹ️ **Cosa fa:** tiene traccia dei riscontri della sessione e permette di filtrare, copiare o espandere risultati e anteprime.
 
+  - ℹ️ **Perché è stato fatto:** aiuta a consultare meglio i risultati e a isolare quelli validati.
+
 <br>
 
 - 🧯🔓 **Interruzione Sicura & Sblocco Pulsanti (`wipeRam`, `setScanProfileLock`, `syncScanButtonState`):** <br> Aggiornata l'interruzione/bonifica con `🧯 Interrompi e bonifica`, riabilitando subito caricamento immagine e selezione profilo a fine scansione e mantenendo l'avviso su cambio PIN quando un `DEV-ID` Break-Glass è già calcolato.
 
   - ℹ️ **Cosa fa:** ferma e pulisce la memoria in sicurezza e sblocca i controlli senza lasciare lo stato bloccato.
+
+  - ℹ️ **Perché è stato fatto:** evita che i pulsanti restino disabilitati dopo un'interruzione o il completamento del ciclo.
 
 </details>
 
@@ -945,13 +1242,25 @@
 
 - 🧮🛡️ **Decodifica & Correzione Errori Reed-Solomon `RS(28, 22)` su `GF(256)` :** <br> Integrato il motore matematico `recoverBlock28WithEcc` su campo di Galois `GF(256)` (sindromi `GF_EXP`, algoritmo di *Berlekamp-Massey*, ricerca radici di *Chien* e correzione ampiezza errori di *Forney*) in `parsePayload32`, consentendo di riparare automaticamente fino a **3 byte alterati** nel blocco da 28 byte prima della verifica finale **CRC32** (`bytes 28..31`), aumentando drasticamente il tasso di recupero su foto di schermo, screenshot compressi e ritagli parziali.
 
+  - ℹ️ **Cosa fa:** aumenta la probabilità di ricostruire il payload anche su acquisizioni parziali o compresse.
+
+  - ℹ️ **Perché è stato fatto:** compensa le piccole alterazioni introdotte da fotocamere, schermi o compressioni.
+
 <br>
 
 - 📊🗂️ **Tabella Risultati Multi-Riga & Esportazione :** <br> Aggiornato `setFoundTable` per accodare progressivamente ogni nuovo ritrovamento valido nella tabella forense, sincronizzando dinamicamente i riferimenti all'ultima riga (`syncLatestRowRefs` / `getLatestRowFormattedLine`) con numero riga, badge di stato e data/ora locale di rilevamento.
 
+  - ℹ️ **Cosa fa:** conserva l'elenco dei ritrovamenti validi della sessione mantenendo aggiornati i riferimenti all'ultimo esito.
+
+  - ℹ️ **Perché è stato fatto:** consente di tenere traccia di più riscontri consecutivi senza sovrascrivere i precedenti.
+
 <br>
 
 - 🔒🖼️ **Lock Controlli Immagine & Sblocco Su Bonifica :** <br> Introdotto il blocco preventivo dei controlli di caricamento (`isImageLocked` / `setImageInputLock`) durante ed al termine della scansione per proteggere i risultati estratti da sovrascritture accidentali fino all'esecuzione di `Bonifica e stop`.
+
+  - ℹ️ **Cosa fa:** impedisce di sostituire l'immagine durante o subito dopo una scansione prima della bonifica.
+
+  - ℹ️ **Perché è stato fatto:** evita di perdere per distrazione i risultati appena estratti.
 
 </details>
 
@@ -966,19 +1275,29 @@
 
   - 👉📥 [PANZER_ANALISI_FORENSE_DEMO.html](/PANZER_ANALISI_FORENSE_DEMO.html)
 
+  - ℹ️ **Perché è stato fatto:** fornisce uno strumento autonomo per verificare l'identificativo forense anche offline a partire dal PIN.
+
 <br>
 
 - 📋🛡️ **Intestazione Documentale & Metadati Istituzionali (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Aggiunta l'intestazione commentata a inizio file con quadro d'insieme dell'ecosistema, nota sperimentale, riferimenti di licenza (**EUPL v1.2** / **Linee Guida AgID Art. 68–69 CAD**), descrizione operativa e sintesi dei 4 moduli principali (acquisizione/parsing multi-profilo, estrazione watermark 64×64 con CRC32, audit Break-Glass `DEV-ID` e bonifica RAM).
+
+  - ℹ️ **Perché è stato fatto:** chiarisce finalità, perimetro e riferimenti del tool direttamente nel file.
 
 <br>
 
 - 📚✨ **Documentazione JSDoc con Emoji sugli Script (`PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Integrate intestazioni **JSDoc** complete (`@param`, `@returns`, `@async` ed emoji identificative) su tutte le funzioni e routine degli script inline (motore di decodifica High-Pass/fold 64×64, profili di scansione graduale/Robot/foto, gestione cronometro/UI, calcolo `HMAC-SHA256` per il `DEV-ID` Break-Glass e bonifica buffer `Uint8Array.fill(0)`).
 
+  - ℹ️ **Perché è stato fatto:** rende più semplice comprendere e aggiornare le funzioni del tool.
+
 <br>
 
 - 🪳 **BUG FIX: Generali...**
 
+  - ℹ️ **Perché è stato fatto:** sistema piccole anomalie iniziali del tool.
+
 - 🪳🚀 **BUG FIX: Velocità Scansione Forense.**
+
+  - ℹ️ **Perché è stato fatto:** riduce i tempi di elaborazione durante l'analisi delle immagini.
 
 </details>
 
