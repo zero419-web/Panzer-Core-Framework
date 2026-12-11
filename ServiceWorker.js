@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.67+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.64+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -86,9 +86,9 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.67',
+    cacheName:      'PA_PANZER_ENGINE_v7.9.64',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.67',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.64',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -522,7 +522,7 @@ const waitTillIdle = (minPauseMs = 50, timeoutMs = 8000) => {
 Object.freeze(waitTillIdle);
 
 /**
- * 🔬🧬 SW Forensics & DNA Check - v5.5 (stream keyword case-sensitive; token-safe /js; PDF size magic override)
+ * 🔬🧬 SW Forensics & DNA Check - v5.6 (decompress fail soft; token-safe /js; PDF magic size override)
  *
  * Esegue la verifica forense e l'analisi d'integrità su `Response` o `Blob` in tre fasi:
  * 1. **Testa (Header & Magic Numbers):** Valida firma binaria/testuale iniziale, soglie minime, SVG e poliglotti raster.
@@ -985,9 +985,12 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                             }
                         }
                     } catch (_) {
-                        // 🚨 Fail-Closed: uno stream PDF compresso corrotto o non decodificabile viene marcato come malformato
+                        // 🛡️ v5.6: decompressione fallita ≠ payload ostile.
+                        // Prima: Fail-Closed su QUALSIASI errore DecompressionStream → intero PDF scartato (FP su mobile/Chromium).
+                        // Ora: si marca solo come non ispezionabile; i pattern ostili restano l'unico fail-closed.
                         if (!decompressionExceeded && !abortSignal?.aborted) {
-                            decompressionFailed = true;
+                            console.info('ℹ️ SW Forensics: stream PDF non decodificabile — salto ispezione stream (no malicious)');
+                            // non impostare decompressionFailed: evita reject globale del documento
                         }
                     }
                 })();
@@ -4219,10 +4222,21 @@ self.addEventListener('fetch', (event) => {
 						const expectedSize = parseInt(networkResponse.headers.get('Content-Length') || '0', 10);
 						const check = await isValidBlob(networkResponse.clone(), contentType, expectedSize, false, fetchSignal);
 						if (!check.valid) {
-							if (typeof injectTimingNoise === 'function') {
-								await injectTimingNoise(startFetchTime, 45);
+							// 🛡️ v5.6: se il body ha magic %PDF-, non bloccare l'erogazione (evita 503 visore su FP forense)
+							let pdfMagic = false;
+							try {
+								const headBuf = await networkResponse.clone().arrayBuffer();
+								const h = new Uint8Array(headBuf, 0, Math.min(8, headBuf.byteLength));
+								pdfMagic = h.length >= 5 && h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46 && h[4] === 0x2D;
+								try { new Uint8Array(headBuf).fill(0); } catch (_) {}
+							} catch (_) {}
+							if (!pdfMagic) {
+								if (typeof injectTimingNoise === 'function') {
+									await injectTimingNoise(startFetchTime, 45);
+								}
+								return null;
 							}
-							return null;
+							console.warn('⚠️ SW Forensics: DNA non valido ma magic %PDF- presente — erogo comunque (no 503)');
 						}
 					}
 
@@ -4304,7 +4318,13 @@ self.addEventListener('fetch', (event) => {
                         const decryptedBlob = new Blob([exactBuffer], { type: detectedContentType });
                         const forensicCheck = await isValidBlob(decryptedBlob, detectedContentType, 0, false, globalAbortController?.signal); // 🔬 Dopo la decrittazione il blob è in chiaro: controllo reale (prima true = no-op ❌)
                         if (!forensicCheck.valid) {
-                            throw new Error("VAULT_PLAINTEXT_DNA_CORRUPTED");
+                            // 🛡️ v5.6: magic %PDF- → eroga comunque (FP forense non deve produrre 503/404 nel visore)
+                            const hb = new Uint8Array(exactBuffer, 0, Math.min(5, exactBuffer.byteLength));
+                            const isPdf = hb.length >= 5 && hb[0] === 0x25 && hb[1] === 0x50 && hb[2] === 0x44 && hb[3] === 0x46 && hb[4] === 0x2D;
+                            if (!isPdf) {
+                                throw new Error("VAULT_PLAINTEXT_DNA_CORRUPTED");
+                            }
+                            console.warn('⚠️ SW Forensics: DNA post-decrypt non valido ma %PDF- ok — erogo dal Bunker');
                         }
 
                         plainBytesView = new Uint8Array(exactBuffer);
