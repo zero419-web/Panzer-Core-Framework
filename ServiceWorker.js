@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.67+ ( v2.x SDK ⛓️ )
  *
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -86,9 +86,9 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.66',
+    cacheName:      'PA_PANZER_ENGINE_v7.9.67',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.66',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.67',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -230,7 +230,7 @@ const CONFIG = {
             // 🚨 Keyword PDF attive/ostili bloccate sia nel corpo in chiaro sia negli stream decompressi
             'pdfMaliciousPatterns': [
                 '/javascript',
-                '/js',
+                '/js',           // ⚠️ matchato solo come token PDF (vedi isPdfNameToken) — evita FP su binari
                 '/launch',
                 '/submitform',
                 '/importdata',
@@ -239,6 +239,8 @@ const CONFIG = {
                 '/richmedia',    // 🎞️ Contenuti attivi embedded
                 '/embeddedfile'  // 📎 Allegati nascosti
             ],
+            // Pattern corti (/js) che in binari casuali generano falsi positivi se cercati con includes()
+            'pdfShortPatterns': ['/js'],
             // 🗜️ Filtri di codifica/compressione PDF riconosciuti dalla pipeline di ispezione
             'compressedStreamPatterns': [
                 '/flatedecode',
@@ -520,7 +522,7 @@ const waitTillIdle = (minPauseMs = 50, timeoutMs = 8000) => {
 Object.freeze(waitTillIdle);
 
 /**
- * 🔬🧬 SW Forensics & DNA Check - v5.4 (PDF stream keyword case-sensitive; /Type /Stream guard)
+ * 🔬🧬 SW Forensics & DNA Check - v5.5 (stream keyword case-sensitive; token-safe /js; PDF size magic override)
  *
  * Esegue la verifica forense e l'analisi d'integrità su `Response` o `Blob` in tre fasi:
  * 1. **Testa (Header & Magic Numbers):** Valida firma binaria/testuale iniziale, soglie minime, SVG e poliglotti raster.
@@ -850,12 +852,31 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
          * @param {string} textChunk - Nuovo frammento testuale da ispezionare.
          * @returns {string|null} Il pattern rilevato oppure `null` se assente.
          */
+        const shortPatterns = new Set((CONFIG?.minSizeMap?.pdf?.pdfShortPatterns || ['/js']).map(p => p.toLowerCase()));
+        /**
+         * 🛡️ Per pattern corti (/js): richiedi confine da nome PDF (non lettera/digit prima e dopo il match)
+         * così payload binari (font/JPEG deflate) non generano falsi positivi.
+         */
+        const isPdfNameToken = (hay, idx, len) => {
+            const before = idx > 0 ? hay[idx - 1] : '';
+            const after = idx + len < hay.length ? hay[idx + len] : '';
+            const badBefore = before && /[a-z0-9_#]/.test(before);
+            const badAfter = after && /[a-z0-9_]/.test(after);
+            return !badBefore && !badAfter;
+        };
         const containsMaliciousPattern = (textChunk) => {
             if (!textChunk) return null;
             const combined = normalizePdfFragment(overlapText + textChunk);
             for (const pattern of maliciousPatterns) {
-                if (pattern && combined.includes(pattern)) {
-                    return pattern;
+                if (!pattern) continue;
+                let from = 0;
+                while (from <= combined.length) {
+                    const idx = combined.indexOf(pattern, from);
+                    if (idx === -1) break;
+                    if (!shortPatterns.has(pattern) || isPdfNameToken(combined, idx, pattern.length)) {
+                        return pattern;
+                    }
+                    from = idx + pattern.length;
                 }
             }
             overlapText = combined.slice(-STREAM_TEXT_OVERLAP);
@@ -1156,9 +1177,22 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
         if (isEncrypted || isTransformed) minSize = universal.minAbsoluteByte || 64;
 
         if (blob.size < minSize) {
-            await injectTimingNoise(startForensicTime, timingNoiseMs);
-            console.warn("⚠️ SW Forensics: Asset scartato per dimensione insufficiente", createCleanError("SizeCheckFailed", "Dimensione inferiore alla soglia minima"));
-            return result;
+            // 🛡️ v5.5: se è un PDF con magic %PDF- valido, non scartare solo per mismatch Content-Length
+            // (proxy/CDN mobile spesso inviano CL errati; la forense strutturale resta obbligatoria sotto)
+            let pdfMagicOk = false;
+            try {
+                const probeN = Math.min(8, blob.size);
+                if (probeN >= 5) {
+                    const head = new Uint8Array(await blob.slice(0, probeN).arrayBuffer());
+                    pdfMagicOk = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D; // %PDF-
+                }
+            } catch (_) { pdfMagicOk = false; }
+            if (!pdfMagicOk) {
+                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                console.warn("⚠️ SW Forensics: Asset scartato per dimensione insufficiente", createCleanError("SizeCheckFailed", "Dimensione inferiore alla soglia minima"));
+                return result;
+            }
+            console.info("ℹ️ SW Forensics: Size sotto soglia CL ma magic %PDF- ok — proseguo forense strutturale");
         }
 
         // 🛡️ FASE 1: ANALISI MAGIC NUMBERS & SIGNATURES...
