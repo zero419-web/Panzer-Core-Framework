@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.6.2
+ * v2.4.6.5
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -133,6 +133,10 @@ const PIN_MODAL_THEME = deepFreeze({
         genCopiedManual: '⚠️ Copia manuale dal campo (👁️ per visualizzare).',
         prfUnlockFallback: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
         prfUnlockError: '⚠️ Errore Passkey: inserisci il PIN.',
+        // 🧬🔒 Allineato a CONFIG.MAX_PRF_ATTEMPTS del Service Worker (biometria sospesa → solo PIN)
+        prfLocked: '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.',
+        // ⏱️🧬 Allineato a CONFIG.PRF_MIN_INTERVAL_MS (anti-hammering SW)
+        prfRateLimited: '⏱️🧬 Tentativi Passkey troppo ravvicinati: attendi un momento oppure usa il PIN.',
         vaultWiped: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
         wrongPinFallback: 'PIN errato. Riprova.',
         changePinErrorFallback: 'Vecchio PIN errato o errore interno.',
@@ -1873,42 +1877,142 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
-        // 🔐🧬 Sblocco rapido tramite WebAuthn PRF (con fallback automatico al PIN)
+                // 🔐🧬 Sblocco rapido tramite WebAuthn PRF (allineato a policy SW: lock + rate-limit)
         const prfBtn = document.getElementById('pa-prf-unlock-btn');
+        // ⏱️ Gate UI anti-doppio-click (specchio soft di CONFIG.PRF_MIN_INTERVAL_MS = 500)
+        let lastPrfUiAttemptAt = 0;
+        const PRF_UI_MIN_INTERVAL_MS = 500;
+
+        /**
+         * 🧬🔒 Nasconde il bottone Passkey e invita al PIN (policy MAX_PRF_ATTEMPTS / prfLocked).
+         * @returns {void}
+         */
+        const hidePrfButtonForPinOnly = () => {
+            if (!prfBtn) return;
+            prfBtn.style.display = 'none';
+            prfBtn.disabled = true;
+        };
+
+        /**
+         * 🧬📦 Normalizza l'esito PRF dell'SDK (boolean legacy oppure oggetto SW).
+         * @param {*} raw - true/false oppure { success, prfLocked, rateLimited, waitMs, error }
+         * @returns {{ ok: boolean, prfLocked: boolean, rateLimited: boolean, waitMs: number, error: string }}
+         */
+        const normalizePrfUnlockResult = (raw) => {
+            if (raw === true) {
+                return { ok: true, prfLocked: false, rateLimited: false, waitMs: 0, error: '' };
+            }
+            if (raw && typeof raw === 'object') {
+                const ok = raw.success === true || raw.unlocked === true || raw.ok === true;
+                return {
+                    ok,
+                    prfLocked: Boolean(raw.prfLocked),
+                    rateLimited: Boolean(raw.rateLimited),
+                    waitMs: Math.max(0, Number(raw.waitMs) || 0),
+                    error: typeof raw.error === 'string' ? raw.error : ''
+                };
+            }
+            return { ok: false, prfLocked: false, rateLimited: false, waitMs: 0, error: '' };
+        };
+
         if (mode === 'unlock' && prfBtn && sdk && sdk.vaultManager && typeof sdk.vaultManager.canUsePrf === 'function') {
-            sdk.vaultManager.canUsePrf().then((supported) => {
-                if (supported && pinModal.style.display !== 'none') {
-                    prfBtn.style.display = 'block';
-                }
-            });
+            // 👁️ Mostra Passkey solo se supportata e non sospesa (prfLocked dal SW / SDK)
+            (async () => {
+                try {
+                    let supported = await sdk.vaultManager.canUsePrf();
+                    let prfLocked = false;
+                    // 🔧 Se l'SDK espone lo stato PRF (GET_PRF_CONFIG), rispetta prfLocked
+                    if (typeof sdk.vaultManager.getPrfConfig === 'function') {
+                        try {
+                            const cfg = await sdk.vaultManager.getPrfConfig();
+                            if (cfg && typeof cfg === 'object') {
+                                if (cfg.enabled === false && cfg.prfLocked === true) {
+                                    supported = false;
+                                    prfLocked = true;
+                                } else if (cfg.prfLocked === true) {
+                                    supported = false;
+                                    prfLocked = true;
+                                } else if (cfg.enabled === false) {
+                                    supported = false;
+                                }
+                            }
+                        } catch (_) { /* best-effort */ }
+                    }
+                    if (supported && !prfLocked && pinModal.style.display !== 'none') {
+                        prfBtn.style.display = 'block';
+                        prfBtn.disabled = false;
+                    } else if (prfLocked) {
+                        hidePrfButtonForPinOnly();
+                        setModalFeedback(themeMessages.prfLocked || themeMessages.prfUnlockFallback, themeColors.warning);
+                    }
+                } catch (_) { /* silenzioso: resta solo PIN */ }
+            })();
 
             prfBtn.addEventListener('click', async () => {
                 if (!sdk || !sdk.vaultManager || typeof sdk.vaultManager.unlockVaultWithFallback !== 'function') return;
+
+                const now = Date.now();
+                if (lastPrfUiAttemptAt > 0 && (now - lastPrfUiAttemptAt) < PRF_UI_MIN_INTERVAL_MS) {
+                    setModalFeedback(themeMessages.prfRateLimited || themeMessages.prfUnlockFallback, themeColors.warning);
+                    logToTerminal('info', `⏱️🧬 [ PASSKEY ] Tentativo PRF troppo ravvicinato (UI gate)\n` +
+            `   └─ Attendi o usa il PIN`);
+                    if (pin1Input) pin1Input.focus();
+                    return;
+                }
+                lastPrfUiAttemptAt = now;
+
                 prfBtn.disabled = true;
                 const origText = prfBtn.textContent;
                 prfBtn.textContent = themeBusy.verifyingPrf;
 
                 try {
-                    const unlocked = await sdk.vaultManager.unlockVaultWithFallback(() => {});
-                    if (unlocked) {
+                    const raw = await sdk.vaultManager.unlockVaultWithFallback(() => {});
+                    const res = normalizePrfUnlockResult(raw);
+
+                    if (res.ok) {
                         closeModalCleanly();
                         logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
-            `   └─ Autenticazione biometrica/passkey completata`)
+            `   └─ Autenticazione biometrica/passkey completata`);
                         resumePendingOpen();
+                        return;
+                    }
+
+                    prfBtn.textContent = origText;
+
+                    if (res.prfLocked) {
+                        hidePrfButtonForPinOnly();
+                        setModalFeedback(res.error || themeMessages.prfLocked || themeMessages.prfUnlockFallback, themeColors.warning);
+                        logToTerminal('warn', `🔒🧬 [ PASSKEY ] Biometria sospesa (prfLocked)\n` +
+            `   └─ Richiesto sblocco con PIN`);
+                    } else if (res.rateLimited) {
+                        prfBtn.disabled = false;
+                        const waitHint = res.waitMs > 0 ? ` (~${Math.ceil(res.waitMs / 100) / 10}s)` : '';
+                        setModalFeedback(
+                            (themeMessages.prfRateLimited || themeMessages.prfUnlockFallback) + waitHint,
+                            themeColors.warning
+                        );
+                        logToTerminal('info', `⏱️🧬 [ PASSKEY ] Rate-limit PRF dal Service Worker\n` +
+            `   └─ waitMs=${res.waitMs || 0}`);
                     } else {
                         prfBtn.disabled = false;
-                        prfBtn.textContent = origText;
-                        setModalFeedback(themeMessages.prfUnlockFallback, themeColors.warning);
+                        setModalFeedback(res.error || themeMessages.prfUnlockFallback, themeColors.warning);
                         logToTerminal('info', `🔐🔑 [ FALLBACK PIN ] Sblocco Passkey PRF non completato\n` +
-            `   └─ Fallback all'inserimento del PIN`)
-                        if (pin1Input) pin1Input.focus();
+            `   └─ Fallback all'inserimento del PIN`);
                     }
-                } catch (_) {
+                    if (pin1Input) pin1Input.focus();
+                } catch (err) {
                     prfBtn.disabled = false;
                     prfBtn.textContent = origText;
-                    setModalFeedback(themeMessages.prfUnlockError, themeColors.warning);
+                    const msg = (err && typeof err.message === 'string' && err.message) ? err.message : '';
+                    const locked = /prfLocked|Troppi tentativi con Passkey/i.test(msg);
+                    if (locked) {
+                        hidePrfButtonForPinOnly();
+                        setModalFeedback(themeMessages.prfLocked || themeMessages.prfUnlockError, themeColors.warning);
+                    } else {
+                        setModalFeedback(themeMessages.prfUnlockError, themeColors.warning);
+                    }
                     logToTerminal('warn', `⚠️🧬 [ PASSKEY ] Errore durante lo sblocco PRF\n` +
-            `   └─ Fallback all'inserimento del PIN`)
+            `   └─ Fallback all'inserimento del PIN`);
                     if (pin1Input) pin1Input.focus();
                 }
             });

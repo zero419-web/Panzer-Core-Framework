@@ -1,5 +1,5 @@
 /**
- * ⚙️🪖🛡️ PanzerSDK - v2.3.9.3
+ * ⚙️🪖🛡️ PanzerSDK - v2.3.9.5
  * 
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -972,19 +972,21 @@ export class PanzerVaultManager {
     }
 
     /**
-     * 🔑🧬 Richiede al Service Worker l'eventuale configurazione PRF salvata nel caveau.
-     * @returns {Promise<{enabled: boolean, credentialId: ArrayBuffer|Uint8Array|null, salt: ArrayBuffer|Uint8Array|null}>}
+     * 🔑🧬 Richiede al Service Worker la configurazione PRF (credentialId, salt, prfLocked).
+     * Allineato a GET_PRF_CONFIG / PRF_CONFIG_RESULT del SW (MAX_PRF_ATTEMPTS).
+     * @returns {Promise<{enabled: boolean, prfLocked: boolean, credentialId: ArrayBuffer|Uint8Array|null, salt: ArrayBuffer|Uint8Array|null}>}
+     * @private
      */
     async _getPrfConfigFromSW() {
         const sw = navigator.serviceWorker?.controller;
         if (!sw) {
-            return { enabled: false, credentialId: null, salt: null };
+            return { enabled: false, prfLocked: false, credentialId: null, salt: null };
         }
 
         return await new Promise((resolve) => {
             const timeoutId = setTimeout(() => {
                 navigator.serviceWorker.removeEventListener('message', onMsg);
-                resolve({ enabled: false, credentialId: null, salt: null });
+                resolve({ enabled: false, prfLocked: false, credentialId: null, salt: null });
             }, 2500);
 
             const onMsg = (event) => {
@@ -994,6 +996,7 @@ export class PanzerVaultManager {
                     navigator.serviceWorker.removeEventListener('message', onMsg);
                     resolve({
                         enabled: Boolean(event.data.enabled),
+                        prfLocked: Boolean(event.data.prfLocked),
                         credentialId: event.data.credentialId || null,
                         salt: event.data.salt || null
                     });
@@ -1005,22 +1008,70 @@ export class PanzerVaultManager {
     }
 
     /**
-     * 📥🧬 Invia al SW il buffer PRF via postMessage con transfer list e attende l'esito.
-     * Azzera il buffer locale in caso di mancata trasferibilità o fallimento.
+     * 🔑🧬 API pubblica: stato PRF del caveau (per UI / app.js).
+     * @returns {Promise<{enabled: boolean, prfLocked: boolean, credentialId: ArrayBuffer|Uint8Array|null, salt: ArrayBuffer|Uint8Array|null}>}
+     */
+    async getPrfConfig() {
+        return await this._getPrfConfigFromSW();
+    }
+
+    /**
+     * 🧬⚠️ Segnala al SW un fallimento Passkey lato browser (cancel / sensore / errore).
+     * Non distruttivo: incrementa failed_prf_attempts fino a MAX_PRF_ATTEMPTS.
+     * @returns {Promise<{prfLocked: boolean, remaining: number, rateLimited?: boolean, waitMs?: number}>}
+     * @private
+     */
+    async _reportPrfFailureToSW() {
+        const sw = navigator.serviceWorker?.controller;
+        if (!sw) {
+            return { prfLocked: false, remaining: 9 };
+        }
+        return await new Promise((resolve) => {
+            const timeoutId = setTimeout(() => {
+                navigator.serviceWorker.removeEventListener('message', onMsg);
+                resolve({ prfLocked: false, remaining: 9 });
+            }, 2500);
+            const onMsg = (event) => {
+                if (event.origin && event.origin !== window.location.origin) return;
+                if (event.data?.type === 'PRF_FAILURE_COUNTED') {
+                    clearTimeout(timeoutId);
+                    navigator.serviceWorker.removeEventListener('message', onMsg);
+                    resolve({
+                        prfLocked: Boolean(event.data.prfLocked),
+                        remaining: Number.isFinite(event.data.remaining) ? event.data.remaining : 0,
+                        rateLimited: Boolean(event.data.rateLimited),
+                        waitMs: Math.max(0, Number(event.data.waitMs) || 0)
+                    });
+                }
+            };
+            navigator.serviceWorker.addEventListener('message', onMsg);
+            try {
+                sw.postMessage({ type: 'REPORT_PRF_FAILURE' });
+            } catch (_) {
+                clearTimeout(timeoutId);
+                navigator.serviceWorker.removeEventListener('message', onMsg);
+                resolve({ prfLocked: false, remaining: 9 });
+            }
+        });
+    }
+
+    /**
+     * 📥🧬 Invia al SW il buffer PRF e propaga l'esito completo (lock / rate-limit).
      * @param {ArrayBuffer} prfBuffer
-     * @returns {Promise<{success: boolean, fallbackToPin: boolean, error?: string}>}
+     * @returns {Promise<{success: boolean, fallbackToPin: boolean, prfLocked?: boolean, rateLimited?: boolean, waitMs?: number, prfAttemptsLeft?: number, error?: string|null}>}
+     * @private
      */
     async _sendPrfUnlockToSW(prfBuffer) {
         const sw = navigator.serviceWorker?.controller;
         if (!sw || !(prfBuffer instanceof ArrayBuffer)) {
             try { if (prfBuffer instanceof ArrayBuffer) new Uint8Array(prfBuffer).fill(0); } catch (_) {}
-            return { success: false, fallbackToPin: true, error: "SW non disponibile" };
+            return { success: false, fallbackToPin: true, error: 'SW non disponibile' };
         }
 
         return await new Promise((resolve) => {
             const timeoutId = setTimeout(() => {
                 navigator.serviceWorker.removeEventListener('message', onMsg);
-                resolve({ success: false, fallbackToPin: true, error: "Timeout sblocco PRF" });
+                resolve({ success: false, fallbackToPin: true, error: 'Timeout sblocco PRF' });
             }, 5000);
 
             const onMsg = (event) => {
@@ -1031,6 +1082,12 @@ export class PanzerVaultManager {
                     resolve({
                         success: Boolean(event.data.success),
                         fallbackToPin: event.data.fallbackToPin !== false,
+                        prfLocked: Boolean(event.data.prfLocked),
+                        rateLimited: Boolean(event.data.rateLimited),
+                        waitMs: Math.max(0, Number(event.data.waitMs) || 0),
+                        prfAttemptsLeft: Number.isFinite(event.data.prfAttemptsLeft)
+                            ? event.data.prfAttemptsLeft
+                            : undefined,
                         error: event.data.error || null
                     });
                 }
@@ -1042,26 +1099,53 @@ export class PanzerVaultManager {
     }
 
     /**
-     * 🔓🧬🛡️ Tenta lo sblocco del caveau tramite WebAuthn PRF e, in caso di assenza
-     * di supporto, annullamento o esito negativo, ripiega automaticamente sul PIN.
-     * @param {Function|null} [onPinFallback=null] - Callback opzionale per mostrare la UI del PIN.
-     * @returns {Promise<boolean>}
+     * 🔓🧬🛡️ Sblocco caveau via WebAuthn PRF con fallback PIN.
+     * Restituisce boolean (legacy) oppure oggetto allineato al SW/app.js:
+     * `{ success, unlocked, prfLocked, rateLimited, waitMs, error, fallbackToPin }`.
+     * @param {Function|null} [onPinFallback=null] - Callback UI PIN (se null usa onPromptPinCallback).
+     * @returns {Promise<boolean|{success: boolean, unlocked?: boolean, prfLocked?: boolean, rateLimited?: boolean, waitMs?: number, error?: string|null, fallbackToPin?: boolean}>}
      */
     async unlockVaultWithFallback(onPinFallback = null) {
         if (this._activeUnlockPromise) {
             return await this._activeUnlockPromise;
         }
         if (this._isUnlockPromptActive || (Date.now() - this._lastUnlockCompletedAt < 2000)) {
-            return true;
+            return { success: true, unlocked: true };
         }
 
         this._activeUnlockPromise = (async () => {
             this._isUnlockPromptActive = true;
             let prfOutputCopy = null;
+            /**
+             * 🧬📦 Esito negativo PRF strutturato (UI: prfLocked / rateLimited).
+             * @param {Object} [extra]
+             * @returns {Object}
+             */
+            const failPrf = (extra = {}) => ({
+                success: false,
+                unlocked: false,
+                fallbackToPin: true,
+                prfLocked: Boolean(extra.prfLocked),
+                rateLimited: Boolean(extra.rateLimited),
+                waitMs: Math.max(0, Number(extra.waitMs) || 0),
+                prfAttemptsLeft: extra.prfAttemptsLeft,
+                error: extra.error || null
+            });
+
             try {
                 const supported = await this.canUsePrf();
                 if (supported) {
                     const prfCfg = await this._getPrfConfigFromSW();
+
+                    // 🔒🧬 Biometria sospesa dal SW: non aprire WebAuthn, solo PIN
+                    if (prfCfg.prfLocked) {
+                        this._isUnlockPromptActive = false;
+                        return failPrf({
+                            prfLocked: true,
+                            error: 'Troppi tentativi con Passkey/Biometria: inserisci il PIN'
+                        });
+                    }
+
                     if (prfCfg.enabled && prfCfg.credentialId && prfCfg.salt) {
                         const credIdBytes = prfCfg.credentialId instanceof ArrayBuffer
                             ? new Uint8Array(prfCfg.credentialId)
@@ -1072,24 +1156,39 @@ export class PanzerVaultManager {
 
                         const challenge = crypto.getRandomValues(new Uint8Array(32));
                         try {
-                            const assertion = await navigator.credentials.get({
-                                publicKey: {
-                                    challenge,
-                                    rpId: window.location.hostname,
-                                    userVerification: 'required',
-                                    allowCredentials: [{
-                                        type: 'public-key',
-                                        id: credIdBytes
-                                    }],
-                                    extensions: {
-                                        prf: {
-                                            eval: {
-                                                first: saltBytes
+                            let assertion = null;
+                            try {
+                                assertion = await navigator.credentials.get({
+                                    publicKey: {
+                                        challenge,
+                                        rpId: window.location.hostname,
+                                        userVerification: 'required',
+                                        allowCredentials: [{
+                                            type: 'public-key',
+                                            id: credIdBytes
+                                        }],
+                                        extensions: {
+                                            prf: {
+                                                eval: {
+                                                    first: saltBytes
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            });
+                                });
+                            } catch (webAuthnErr) {
+                                // 🧬⚠️ Cancel / sensore: conta fallimento non distruttivo sul SW
+                                const counted = await this._reportPrfFailureToSW();
+                                this._isUnlockPromptActive = false;
+                                return failPrf({
+                                    prfLocked: counted.prfLocked,
+                                    rateLimited: counted.rateLimited,
+                                    waitMs: counted.waitMs,
+                                    error: counted.prfLocked
+                                        ? 'Troppi tentativi con Passkey/Biometria: inserisci il PIN'
+                                        : 'Passkey annullata o non disponibile: inserisci il PIN'
+                                });
+                            }
 
                             challenge.fill(0);
 
@@ -1112,16 +1211,36 @@ export class PanzerVaultManager {
                                     this.inactivityTimer = null;
                                     this._lastUnlockCompletedAt = Date.now();
                                     this.resetInactivityTimer();
-                                    return true;
+                                    return { success: true, unlocked: true };
                                 }
+
+                                // 🛡️ Esito SW negativo: non aprire un secondo modale se la UI PIN è già aperta
+                                this._isUnlockPromptActive = false;
+                                return failPrf({
+                                    prfLocked: swRes.prfLocked,
+                                    rateLimited: swRes.rateLimited,
+                                    waitMs: swRes.waitMs,
+                                    prfAttemptsLeft: swRes.prfAttemptsLeft,
+                                    error: swRes.error
+                                });
                             }
+
+                            // PRF extension senza output: conta come fallimento soft
+                            const countedEmpty = await this._reportPrfFailureToSW();
+                            this._isUnlockPromptActive = false;
+                            return failPrf({
+                                prfLocked: countedEmpty.prfLocked,
+                                rateLimited: countedEmpty.rateLimited,
+                                waitMs: countedEmpty.waitMs,
+                                error: 'Authenticator senza risultato PRF: inserisci il PIN'
+                            });
                         } finally {
                             try { challenge.fill(0); } catch (_) {}
                         }
                     }
                 }
             } catch (_) {
-                // 🔁 Fallback silenzioso e sicuro al PIN (non brucia i tentativi PIN)
+                // 🔁 Errore tecnico: non brucia PIN; fallback strutturato
             } finally {
                 if (prfOutputCopy instanceof ArrayBuffer) {
                     try { new Uint8Array(prfOutputCopy).fill(0); } catch (_) {}
@@ -1130,7 +1249,22 @@ export class PanzerVaultManager {
             }
 
             this._isUnlockPromptActive = false;
-            return await this._promptUnlockIfLocked('unlock', '🔐 Inserisci il PIN per sbloccare il caveau:', onPinFallback);
+
+            // Fallback PIN solo se il chiamante ha una UI dedicata (non no-op) o callback globale
+            const hasRealPinUi = typeof onPinFallback === 'function'
+                ? onPinFallback !== null && onPinFallback.toString().replace(/\s/g, '') !== '()=>{}'
+                : true;
+            if (hasRealPinUi) {
+                const pinOk = await this._promptUnlockIfLocked(
+                    'unlock',
+                    '🔐 Inserisci il PIN per sbloccare il caveau:',
+                    onPinFallback
+                );
+                return pinOk
+                    ? { success: true, unlocked: true }
+                    : failPrf({ error: 'Sblocco PIN non completato' });
+            }
+            return failPrf({ error: 'Passkey non disponibile o annullata: inserisci il PIN' });
         })();
 
         try {
