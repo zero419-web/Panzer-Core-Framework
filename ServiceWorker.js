@@ -4957,14 +4957,6 @@ const QuotaExceeded_User_Assets = async (e) => {
 };
 Object.freeze(QuotaExceeded_User_Assets);
 
-/**
- * 🗑️ EVACUAZIONE E AGGIORNAMENTO: Purga mirata dei file d'infrastruttura critica.
- * Interviene in caso di Major Update o disallineamento atomico per distruggere esclusivamente i Core Assets da tutte le cache di sistema.
- * Invia una notifica di emergenza in broadcast a tutti i client attivi imponendo il ricaricamento forzato (Reload) dell'applicazione.
- * Protegge il browser da attacchi di Denial of Service interni bloccando l'esecuzione se richiamata a distanza inferiore di 20 secondi dall'ultima esecuzione.
- * @param {string|null} [serverV=null] - Stringa identificativa della nuova versione telematica rilevata dal Radar del server.
- * @returns {Promise<void>}
- */
 let lastReloadCommandTime = 0;
 /**
  * 💥🗂️ Purga selettivamente dalla cache principale (`CONFIG.cacheName`) gli asset core
@@ -5199,16 +5191,11 @@ const deepVaultValidation = async () => {
 };
 Object.freeze(deepVaultValidation);
 
-/**
- * 🗄️⏳ VERIFICA: Controllo Temporizzato del Caveau.
- * Gestisce l'ancora temporale del Watchdog assicurando la validità della chiave a intervalli regolari.
- * @returns {Promise<boolean>} Esito dello stato di sblocco e integrità del caveau.
- */
 let lastVaultCheck = 0;
 let isCanaryLock = false;
 const CHECK_INTERVAL = 300000;
 /**
- * 🛡️🐺 Verifica l'integrità operativa del caveau e la validità temporale della sessione attiva,
+ * ⏳🛡️🐺 Verifica l'integrità operativa del caveau e la validità temporale della sessione attiva,
  * ripristinando la chiave da `sessionKeyStore` se necessario ed eseguendo periodicamente
  * `deepVaultValidation` con semaforo anti-concorrenza (`isCanaryLock`).
  * @returns {Promise<boolean>} `true` se il caveau è sbloccato e integro, `false` altrimenti.
@@ -5497,7 +5484,7 @@ const purgeSessionKey = () => {
 
 const sessionKeyStore = {
     /**
-     * Salva in IndexedDB la chiave di sessione avvolta con AES-GCM, ancorando
+     * 💾🔑⏳ Salva in IndexedDB la chiave di sessione avvolta con AES-GCM, ancorando
      * l'istante di creazione (`createdAt`) e la scadenza temporale (`expiresAt`).
      * @param {CryptoKey|null} key - Chiave simmetrica non esportabile attiva in sessione.
      * @param {number} [ttlMs=SESSION_TTL_MS] - Durata della validità in millisecondi (default 10 minuti).
@@ -5588,7 +5575,7 @@ const sessionKeyStore = {
     },
 
     /**
-     * Recupera e scompatta la chiave di sessione da IndexedDB se valida.
+     * 🔑⚙️ Recupera e scompatta la chiave di sessione da IndexedDB se valida.
      * Se il TTL è superato o viene rilevato un rollback dell'orologio di sistema
      * (`Date.now() < createdAt - CLOCK_ROLLBACK_TOLERANCE_MS`), elimina il record e restituisce null.
      * @returns {Promise<CryptoKey|null>} Chiave AES-GCM non esportabile ripristinata, oppure null.
@@ -5665,7 +5652,7 @@ const sessionKeyStore = {
     },
 
     /**
-     * Cancella in modo esplicito chiave di wrapping e record di sessione da IndexedDB.
+     * 🧹🔑 Cancella in modo esplicito chiave di wrapping e record di sessione da IndexedDB.
      * @returns {Promise<void>}
      */
     async clear() {
