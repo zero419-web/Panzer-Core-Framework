@@ -2,7 +2,8 @@
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
  * ⚙️ CORE: 🪖 PANZER v7.9.65+ ( v2.x SDK ⛓️ )
- *
+ * Fix: 001
+ * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
  *   1. 🧱🔀 PERIMETRO E ISOLAMENTO FLUSSI :
@@ -593,7 +594,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
      * 🚰📦 Crea un sink a blocchi (massimo 64 KB) collegato al `TransformStreamDefaultController`
      * per inoltrare i byte decodificati in modo controllato senza saturare la memoria.
      * @param {TransformStreamDefaultController} controller - Controller dello stream di uscita.
-     * @returns {{ put: Function, fill: Function, write: Function, flush: Function }}
+     * @returns {{ put: Function, fill: Function, write: Function, flush: Function, wipe: Function }}
      */
     const createByteSink = (controller) => {
         const CAP = 65536;
@@ -614,7 +615,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
     /**
      * 🗜️🔄 Crea un `TransformStream` stateful per decodificare un singolo filtro PDF
      * (`/ASCIIHexDecode`, `/ASCII85Decode`, `/RunLengthDecode`, `/LZWDecode`, `/FlateDecode`).
-     * @param {{ name: string, useRaw?: boolean }} filter - Descrittore del filtro da applicare.
+     * @param {{ name: string, useRaw?: boolean, early?: number }} filter - Descrittore del filtro da applicare.
      * @returns {TransformStream} Stream di trasformazione pronto per la pipeline.
      */
     const createPdfFilterStream = (filter) => {
@@ -733,7 +734,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             };
             /**
              * 📚➕ Inserisce una nuova voce `(p, firstOfNew)` nel dizionario LZW aggiornando
-             * `nextCode` e la larghezza in bit (`codeSize`).
+             * `nextCode` e la larghezza in bit (`codeLen`).
              * @param {number} p - Codice prefisso precedente.
              * @param {number} firstOfNew - Primo byte della nuova stringa.
              * @returns {void}
@@ -789,7 +790,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
     /**
      * 🌊🔬 Scansiona in streaming uno stream PDF a partire da un offset assoluto del `Blob`,
      * leggendo blocchi da `chunkSize` byte fino a individuare `endstream`.
-     * Decomprime progressivamente i dati (se `/FlateDecode`) tramite `TransformStream` + `DecompressionStream`
+     * Decomprime progressivamente i dati (se `/FlateDecode` o catena filtri) tramite `TransformStream`
      * rispettando `maxDecompressedSize`, mantenendo un overlap di 64 caratteri tra frammenti decompressi
      * e verificando tutti i pattern in `maliciousPatterns`.
      *
@@ -798,7 +799,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
      * @param {number} chunkSize - Dimensione del blocco di lettura a fette in byte (es. 1 MB).
      * @param {number} maxDecompressedSize - Limite massimo in byte decomprimibili per singolo stream (50 MB).
      * @param {string[]} maliciousPatterns - Elenco di pattern ostili normalizzati in minuscolo da cercare.
-     * @param {boolean} isCompressedStream - `true` se il dizionario precedente allo stream dichiara `/FlateDecode`.
+     * @param {boolean|Array<{name: string, early?: number}>} isCompressedStream - Catena filtri o flag compressione.
      * @param {AbortSignal|null} abortSignal - Segnale di interruzione per abortire immediatamente la scansione.
      * @returns {Promise<{malicious: boolean, malformed: boolean, nextAbsoluteOffset: number}>}
      */
@@ -852,16 +853,15 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             return norm;
         };
 
-        /**
-         * 🕵️🚨 Verifica se il chunk testuale (combinato con la coda `overlapText`) contiene
-         * uno dei `maliciousPatterns` PDF configurati.
-         * @param {string} textChunk - Nuovo frammento testuale da ispezionare.
-         * @returns {string|null} Il pattern rilevato oppure `null` se assente.
-         */
         const shortPatterns = new Set((CONFIG?.minSizeMap?.pdf?.pdfShortPatterns || ['/js']).map(p => p.toLowerCase()));
+
         /**
-         * 🛡️ Per pattern corti (/js): richiedi confine da nome PDF (non lettera/digit prima e dopo il match)
-         * così payload binari (font/JPEG deflate) non generano falsi positivi.
+         * 🛡️🏷️ Verifica che un pattern corto (es. `/js`) abbia confini da nome PDF valido
+         * per evitare falsi positivi su flussi binari casuali (font, immagini deflate).
+         * @param {string} hay - Testo normalizzato in cui effettuare la ricerca.
+         * @param {number} idx - Indice di occorrenza del pattern.
+         * @param {number} len - Lunghezza del pattern cercato.
+         * @returns {boolean} `true` se il match è un token PDF autonomo.
          */
         const isPdfNameToken = (hay, idx, len) => {
             const before = idx > 0 ? hay[idx - 1] : '';
@@ -870,6 +870,13 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             const badAfter = after && /[a-z0-9_]/.test(after);
             return !badBefore && !badAfter;
         };
+
+        /**
+         * 🕵️🚨 Verifica se il chunk testuale (combinato con la coda `overlapText`) contiene
+         * uno dei `maliciousPatterns` PDF configurati.
+         * @param {string} textChunk - Nuovo frammento testuale da ispezionare.
+         * @returns {string|null} Il pattern rilevato oppure `null` se assente.
+         */
         const containsMaliciousPattern = (textChunk) => {
             if (!textChunk) return null;
             const combined = normalizePdfFragment(overlapText + textChunk);
@@ -991,9 +998,7 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                             }
                         }
                     } catch (_) {
-                        // 🛡️ v5.6: decompressione fallita ≠ payload ostile.
-                        // Prima: Fail-Closed su QUALSIASI errore DecompressionStream → intero PDF scartato (FP su mobile/Chromium).
-                        // Ora: si marca solo come non ispezionabile; i pattern ostili restano l'unico fail-closed.
+                        // 🛡️ Decompressione fallita ≠ payload ostile: si marca come non ispezionabile
                         if (!decompressionExceeded && !abortSignal?.aborted) {
                             if (CONFIG?.minSizeMap?.pdf?.rejectOnDecompressFailure === true) {
                                 console.warn('⚠️ SW Forensics: decompress fallita e rejectOnDecompressFailure=true');
@@ -1130,6 +1135,664 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
         }
     };
 
+    /**
+     * 🖼️🛡️ Valida in modo approfondito i documenti vettoriali SVG:
+     * consente i file SVG legittimi (inclusi prologo `<?xml ...?>`, `<!DOCTYPE svg>`, BOM UTF-8,
+     * commenti XML, attributi standard, `<defs>`, `<style>` sicuri e `<use href="#id">` interni)
+     * bloccando qualsiasi vettore malevolo (script, foreignObject, handler `on*=`, URI eseguibili,
+     * animazioni SMIL su `href`, `<use>` esterni/data, CSS `@import`/`expression`/`javascript:`,
+     * entità offuscate o file troncati/fuori soglia).
+     * @param {Blob} targetBlob - Il Blob SVG da ispezionare.
+     * @param {Object} activeSection - Sezione di configurazione attiva (`minSizeMap.image`).
+     * @returns {Promise<boolean>} `true` se l'SVG è strutturalmente valido e privo di payload ostili.
+     */
+    const validateSvgForensics = async (targetBlob, activeSection) => {
+        const maxSvgBytes = activeSection?.maxSvgBytes || 2097152;
+        if (targetBlob.size > maxSvgBytes || targetBlob.size < 20) {
+            return false;
+        }
+
+        let svgBuffer = await targetBlob.slice(0, targetBlob.size).arrayBuffer();
+        activeBuffers.push(svgBuffer);
+        const svgArray = new Uint8Array(svgBuffer);
+
+        // 🚫 Rileva byte nulli (0x00) nel flusso testuale UTF-8: vettore tipico di smuggling/bypass parser
+        for (let i = 0; i < svgArray.length; i++) {
+            if (svgArray[i] === 0x00) {
+                try { svgArray.fill(0); } catch (_) {}
+                return false;
+            }
+        }
+
+        // 🧹 Rimuove eventuale BOM UTF-8 iniziale prima della decodifica
+        const startOffset = (svgArray.length >= 3 && svgArray[0] === 0xEF && svgArray[1] === 0xBB && svgArray[2] === 0xBF) ? 3 : 0;
+        const rawSvgText = new TextDecoder('utf-8', { fatal: false }).decode(svgArray.subarray(startOffset));
+        try { svgArray.fill(0); } catch (_) {}
+        svgBuffer = null;
+
+        // 🧬 Decodifica iterativa (fino a 3 passaggi contro doppia/tripla codifica) delle entità XML/HTML
+        /**
+         * 🔓🔤 Decodifica iterativamente entità esadecimali, decimali e nominate per neutralizzare
+         * tentativi di offuscamento di tag o schemi URI pericolosi negli attributi SVG.
+         * @param {string} inputStr - Testo SVG grezzo da normalizzare.
+         * @returns {string} Testo SVG decodificato.
+         */
+        const decodeSvgEntities = (inputStr) => {
+            const namedMap = {
+                colon: ':',
+                tab: '\t',
+                newline: '\n',
+                lt: '<',
+                gt: '>',
+                quot: '"',
+                apos: "'",
+                amp: '&'
+            };
+            let current = inputStr;
+            for (let pass = 0; pass < 3; pass++) {
+                const next = current
+                    .replace(/&#x([0-9a-f]{1,6});?/gi, (_, hex) => {
+                        const cp = parseInt(hex, 16);
+                        return Number.isFinite(cp) && cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : '';
+                    })
+                    .replace(/&#([0-9]{1,7});?/g, (_, dec) => {
+                        const cp = parseInt(dec, 10);
+                        return Number.isFinite(cp) && cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : '';
+                    })
+                    .replace(/&(colon|tab|newline|lt|gt|quot|apos|amp);/gi, (_, name) => namedMap[name.toLowerCase()] || '');
+                if (next === current) break;
+                current = next;
+            }
+            return current;
+        };
+
+        // 🧼 Rimozione commenti XML e sezioni CDATA per ispezionare il contenuto effettivo
+        const strippedComments = rawSvgText.replace(/<!--[\s\S]*?-->/g, ' ');
+        const decodedSvgText = decodeSvgEntities(strippedComments);
+        const lowerRaw = strippedComments.toLowerCase();
+        const lowerDecoded = decodedSvgText.toLowerCase();
+
+        // 📐 Verifica strutturale dell'involucro SVG legittimo:
+        // ammette prologo <?xml ...?> e <!DOCTYPE svg ...> prima del tag radice <svg ...> e chiusura </svg>
+        const trimmedHead = strippedComments.trimStart();
+        const withoutProlog = trimmedHead
+            .replace(/^(<\?xml[\s\S]*?\?>\s*)+/i, '')
+            .replace(/^(<!doctype\s+svg[\s\S]*?>\s*)+/i, '')
+            .trimStart();
+
+        const hasValidSvgRoot = /^<(?:[a-z0-9_-]+:)?svg(?=[\s>\/])/i.test(withoutProlog);
+        const hasValidSvgClosing = /<\/(?:[a-z0-9_-]+:)?svg\s*>\s*$/i.test(strippedComments);
+        if (!hasValidSvgRoot || !hasValidSvgClosing) {
+            return false;
+        }
+
+        // 🚫 Controllo DOCTYPE pericoloso (blocca ENTITY esterne / XXE / parameter entities)
+        if (/<!doctype[\s\S]*?(\[|<!entity|system\s+["']|public\s+["'])/i.test(trimmedHead)) {
+            return false;
+        }
+
+        const svgPats = activeSection?.svgPatterns || {};
+        const forbiddenTags = svgPats.forbiddenTags || /<\s*(?:[a-z0-9_-]+:)?(script|foreignobject|embed|object|iframe|link|meta|base|handler|listener|applet|frame|frameset|audio|video|canvas)[\s>\/]/i;
+        const forbiddenEvents = svgPats.forbiddenEvents || /[\s\/"'`]on[a-z0-9_-]+\s*=/i;
+        const forbiddenUri = svgPats.forbiddenUri || /(href|xlink:href|src|action|formaction|values|to|from)\s*=\s*["'`]?[\s\u0000-\u001f]*(j[\s\u0000-\u001f]*a[\s\u0000-\u001f]*v[\s\u0000-\u001f]*a[\s\u0000-\u001f]*s[\s\u0000-\u001f]*c[\s\u0000-\u001f]*r[\s\u0000-\u001f]*i[\s\u0000-\u001f]*p[\s\u0000-\u001f]*t|data:\s*(text\/html|image\/svg|application\/xhtml)|vbscript:)/i;
+        const forbiddenAnimHref = svgPats.forbiddenAnimHref || /<\s*(?:[a-z0-9_-]+:)?(set|animate|animatetransform|animatemotion)[^>]*attributename\s*=\s*["'`]?\s*(?:xlink:)?(href|on[a-z0-9_-]+)/i;
+
+        // 🔗 Controllo <use>: ammette riferimenti interni (#id), blocca URL esterni o data: URI su <use>
+        const forbiddenExternalUse = /<\s*(?:[a-z0-9_-]+:)?use\b[^>]*?\b(?:xlink:)?href\s*=\s*["'`]\s*(?!#)[^"'`]+["'`]/i;
+
+        // 🎨 Controllo <style> e attributi style="": permette CSS vettoriale legittimo (fill, stroke, opacity, transform),
+        // ma blocca @import esterni, expression(), -moz-binding, behavior: e url(javascript:/data:text/html)
+        const forbiddenCssVectors = /(@import\b|expression\s*\(|-moz-binding\s*:|behavior\s*:|url\s*\(\s*["']?\s*(?:javascript:|vbscript:|data:\s*(?:text\/html|image\/svg|application\/xhtml)))/i;
+
+        // 🧬 Controllo entità di offuscamento caratteri di controllo/due punti nel sorgente grezzo
+        const suspiciousObfuscatedEntities = /&(colon|tab|newline);|&#x?0*(58|9|10|13|3a|a|d);?/i;
+
+        if (
+            forbiddenTags.test(lowerRaw) || forbiddenTags.test(lowerDecoded) ||
+            forbiddenEvents.test(lowerRaw) || forbiddenEvents.test(lowerDecoded) ||
+            forbiddenUri.test(lowerRaw) || forbiddenUri.test(lowerDecoded) ||
+            forbiddenAnimHref.test(lowerRaw) || forbiddenAnimHref.test(lowerDecoded) ||
+            forbiddenExternalUse.test(lowerRaw) || forbiddenExternalUse.test(lowerDecoded) ||
+            forbiddenCssVectors.test(lowerRaw) || forbiddenCssVectors.test(lowerDecoded) ||
+            suspiciousObfuscatedEntities.test(lowerRaw)
+        ) {
+            return false;
+        }
+
+        return true;
+    };
+
+    /**
+     * 🖼️🎭 Scansiona testa e coda dei file immagine raster (PNG, WebP, JPEG, AVIF)
+     * per rilevare payload poliglotti HTML/JS/eseguibili accodati o incorporati.
+     * @param {Blob} targetBlob - Il Blob immagine raster da verificare.
+     * @param {Object} activeSection - Sezione di configurazione attiva (`minSizeMap.image`).
+     * @returns {Promise<boolean>} `true` se l'immagine raster non contiene firme eseguibili.
+     */
+    const validateRasterPolyglot = async (targetBlob, activeSection) => {
+        const maxRasterBytes = activeSection?.maxRasterBytes || 65536;
+        const execSig = activeSection?.rasterPatterns?.executableSignatures || /<script|javascript:|data:\s*text\/html|eval\(|function\s*\(/i;
+
+        // 🤯 Scansione testa raster
+        const headSampleSize = Math.min(targetBlob.size, maxRasterBytes);
+        let headSampleBuffer = await targetBlob.slice(0, headSampleSize).arrayBuffer();
+        activeBuffers.push(headSampleBuffer);
+        const headSampleView = new Uint8Array(headSampleBuffer);
+        let headBodyText = new TextDecoder('utf-8', { fatal: false }).decode(headSampleView).toLowerCase();
+        try { headSampleView.fill(0); } catch (_) {}
+        headSampleBuffer = null;
+
+        // 🚓 Scansione coda raster (cattura payload ZIP/HTML/JS appesi dopo IEND o FFD9)
+        let tailHasPolyglot = false;
+        if (targetBlob.size > headSampleSize) {
+            const tailStart = Math.max(headSampleSize, targetBlob.size - maxRasterBytes);
+            let tailSampleBuffer = await targetBlob.slice(tailStart, targetBlob.size).arrayBuffer();
+            activeBuffers.push(tailSampleBuffer);
+            const tailSampleView = new Uint8Array(tailSampleBuffer);
+            let tailBodyText = new TextDecoder('utf-8', { fatal: false }).decode(tailSampleView).toLowerCase();
+            try { tailSampleView.fill(0); } catch (_) {}
+            tailSampleBuffer = null;
+            tailHasPolyglot = execSig.test(tailBodyText);
+            tailBodyText = null;
+        }
+
+        const hasExec = execSig.test(headBodyText) || tailHasPolyglot;
+        headBodyText = null;
+        return !hasExec;
+    };
+
+    /**
+     * 🔏🤯 Verifica i Magic Number di testa del file rispetto alle firme configurate
+     * (escludendo i documenti SVG già validati strutturalmente con supporto prologo XML/DOCTYPE).
+     * @param {Object} activeSection - Sezione di configurazione forense attiva.
+     * @param {string} headerHex - Rappresentazione esadecimale maiuscola dei byte di testa.
+     * @param {string} headerText - Decodifica ISO-8859-1 dei byte di testa.
+     * @param {string} resolvedMime - MIME type normalizzato della risorsa.
+     * @param {boolean} pdfMode - `true` se il contesto corrente è identificato come PDF/PKCS#7.
+     * @param {boolean} svgMode - `true` se il contesto corrente è un file vettoriale SVG.
+     * @returns {boolean} `true` se la firma iniziale è valida o non richiesta.
+     */
+    const validateHeaderMagic = (activeSection, headerHex, headerText, resolvedMime, pdfMode, svgMode) => {
+        if (svgMode) return true;
+
+        const isTextOrCode = resolvedMime.includes('text/') ||
+                             resolvedMime.includes('json') ||
+                             resolvedMime.includes('javascript') ||
+                             resolvedMime.includes('manifest') ||
+                             !activeSection?.magicNumbers?.header ||
+                             activeSection.magicNumbers.header.length === 0;
+
+        const magicSource = isTextOrCode ? { header: [] } : (activeSection?.magicNumbers || {});
+        const supportedSignatures = isTextOrCode ? [] : (activeSection?.supportedSignatures || []);
+
+        if (!activeSection || (magicSource?.header?.length === 0 && supportedSignatures.length === 0)) {
+            return true;
+        }
+
+        let hasValidSig = magicSource?.header?.some(sig => {
+            const cleanSig = sig.toUpperCase();
+            if (headerHex.startsWith(cleanSig)) return true;
+            try {
+                const literalStr = cleanSig.match(/.{1,2}/g).map(byte => String.fromCharCode(parseInt(byte, 16))).join('');
+                return headerText.startsWith(literalStr);
+            } catch (_) {
+                return false;
+            }
+        }) || false;
+
+        if (!hasValidSig && pdfMode) {
+            hasValidSig = headerHex.startsWith('25504446') || headerText.startsWith('%PDF');
+        }
+
+        if (!hasValidSig && supportedSignatures.length > 0) {
+            hasValidSig = supportedSignatures.some(sigPattern => {
+                const patternLower = sigPattern.toLowerCase();
+                return headerText.toLowerCase().includes(patternLower) || resolvedMime.toLowerCase().includes(patternLower);
+            });
+        }
+
+        if (!hasValidSig && !pdfMode && (magicSource?.header?.length > 0 || supportedSignatures.length > 0)) {
+            return false;
+        }
+
+        return true;
+    };
+
+    /**
+     * 🔏🚓 Verifica i marcatori di chiusura (footer / `%%EOF` / chiusura busta ASN.1 PKCS#7)
+     * nella coda del Blob e rileva l'eventuale presenza di wrapper CAdES/P7M.
+     * @param {Blob} targetBlob - Il Blob da ispezionare.
+     * @param {Object} activeSectionFooter - Sezione di configurazione attiva per il footer.
+     * @param {Object} universalCfg - Configurazione fallback universale.
+     * @param {string} resolvedMime - MIME type normalizzato della risorsa.
+     * @param {boolean} pdfMode - `true` se il contesto corrente è PDF/PKCS#7.
+     * @param {boolean} svgMode - `true` se il contesto corrente è SVG (già verificato strutturalmente).
+     * @returns {Promise<{valid: boolean, isCadesWrapper: boolean}>} Esito verifica coda e flag busta CAdES.
+     */
+    const validateFooterMagic = async (targetBlob, activeSectionFooter, universalCfg, resolvedMime, pdfMode, svgMode) => {
+        const magicSourceFooter = activeSectionFooter?.magicNumbers;
+        if (svgMode) {
+            return { valid: true, isCadesWrapper: false };
+        }
+        if (!(magicSourceFooter?.footer?.length > 0 || pdfMode)) {
+            return { valid: true, isCadesWrapper: false };
+        }
+
+        const maxFooterBytes = activeSectionFooter?.maxFooterBytes || universalCfg?.maxFooterBytes || 16384;
+        const fetchSize = Math.min(targetBlob.size, maxFooterBytes);
+        tailBuffer = await targetBlob.slice(-fetchSize).arrayBuffer();
+        activeBuffers.push(tailBuffer);
+
+        const tailBytes = new Uint8Array(tailBuffer);
+        const tailHex = Array.from(tailBytes)
+            .map(b => b.toString(16).padStart(2, '0'))
+            .join('').toUpperCase();
+        let tailText = new TextDecoder('iso-8859-1', { fatal: false }).decode(tailBytes);
+
+        let hasValidFooter = false;
+        if (magicSourceFooter?.footer?.length > 0) {
+            hasValidFooter = magicSourceFooter.footer.some(foot => {
+                const cleanFoot = foot.toUpperCase();
+                if (tailHex.includes(cleanFoot)) return true;
+                try {
+                    const literalFoot = cleanFoot.match(/.{1,2}/g).map(byte => String.fromCharCode(parseInt(byte, 16))).join('');
+                    return tailText.includes(literalFoot);
+                } catch (_) {
+                    return false;
+                }
+            });
+        }
+
+        if (!hasValidFooter && pdfMode) {
+            hasValidFooter = tailText.includes('%%EOF') || tailHex.includes('2525454F46');
+        }
+
+        const headerBytesCheck = headerBuffer ? new Uint8Array(headerBuffer) : new Uint8Array(0);
+        let headerTextCheck = new TextDecoder('iso-8859-1', { fatal: false }).decode(headerBytesCheck);
+        const headerHexCheck = Array.from(headerBytesCheck).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        // ✍️ CAdES/P7M: busta ASN.1 DER o MIME smime.p7m / pkcs7 (flag usato in FASE 3)
+        const cadesDetected = headerTextCheck.includes('smime.p7m') ||
+            headerHexCheck.startsWith('3082') || headerHexCheck.startsWith('3081') ||
+            (resolvedMime || '').toLowerCase().includes('pkcs7') ||
+            (resolvedMime || '').toLowerCase().includes('p7m');
+
+        headerTextCheck = null;
+        tailText = null;
+
+        return {
+            valid: hasValidFooter || cadesDetected,
+            isCadesWrapper: cadesDetected
+        };
+    };
+
+    /**
+     * 📄🔬 Esegue l'analisi strutturale completa di documenti PDF e buste firmate (PAdES / CAdES / P7M),
+     * ispezionando dizionari, keyword attive e decompressione streaming multi-chunk.
+     * @param {Blob} targetBlob - Il Blob PDF da analizzare.
+     * @param {Object} pdfConfig - Sezione `minSizeMap.pdf` del file di configurazione.
+     * @param {boolean} isCadesWrapper - `true` se rilevata busta CAdES/P7M in FASE 2.
+     * @param {AbortSignal|null} abortSignal - Segnale di interruzione atomica.
+     * @returns {Promise<{valid: boolean, errorName?: string, errorMessage?: string}>}
+     */
+    const validatePdfStructure = async (targetBlob, pdfConfig, isCadesWrapper, abortSignal) => {
+        const configPdfPatterns = (pdfConfig.pdfMaliciousPatterns || [
+            '/javascript', '/js', '/launch', '/submitform', '/importdata', '/uricall'
+        ]).map(p => p.toLowerCase());
+
+        let isSignedDocument = false;
+        let signatureKind = null; // 'pades' | 'cades' | null
+        let hasPdfMagicMarker = false;
+
+        /**
+         * ✍️🔍 Rileva marcatori strutturali di firma digitale PAdES (`/ByteRange`, `/Type /Sig`, SubFilter).
+         * @param {string} raw - Porzione testuale del PDF.
+         * @returns {boolean} `true` se rileva una firma PAdES.
+         */
+        const detectPadesMarkers = (raw) => {
+            if (!raw || typeof raw !== 'string') return false;
+            const t = raw.toLowerCase();
+            const hasByteRange = t.includes('/byterange');
+            const hasSigType = /\/type\s*\/sig(?![a-z0-9])/.test(t);
+            const hasContents = /\/contents\s*[<(]/.test(t);
+            const sigs = pdfConfig.supportedSignatures || [];
+            const hasSubFilter = sigs.some((s) => s && t.includes(String(s).toLowerCase()));
+            return hasByteRange && (hasSigType || hasSubFilter || hasContents);
+        };
+
+        /**
+         * ⚖️🔒 Determina se uno stream non decodificabile debba essere rifiutato in base alla policy PDF/firma.
+         * @param {boolean} signed - `true` se il documento è firmato digitalmente.
+         * @returns {boolean} `true` se lo stream non ispezionabile va scartato.
+         */
+        const shouldRejectUndecodableStream = (signed) => {
+            if (signed) return pdfConfig.rejectSignedIfUndecodable === true;
+            return pdfConfig.rejectUndecodableFilters !== false;
+        };
+
+        try {
+            if (headerBuffer) {
+                const hb = new Uint8Array(headerBuffer);
+                hasPdfMagicMarker = hb.length >= 5 && hb[0] === 0x25 && hb[1] === 0x50 &&
+                    hb[2] === 0x44 && hb[3] === 0x46 && hb[4] === 0x2D;
+            }
+            if (!hasPdfMagicMarker && targetBlob.size >= 5) {
+                const head = new Uint8Array(await targetBlob.slice(0, Math.min(8, targetBlob.size)).arrayBuffer());
+                hasPdfMagicMarker = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D;
+                try { head.fill(0); } catch (_) {}
+            }
+            if (isCadesWrapper) {
+                isSignedDocument = true;
+                signatureKind = 'cades';
+            }
+            const sampleParts = [];
+            if (headerBuffer) {
+                sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(headerBuffer)));
+            }
+            if (tailBuffer) {
+                sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(tailBuffer)));
+            }
+            if (!sampleParts.length && targetBlob.size > 0) {
+                const n = Math.min(targetBlob.size, 16384);
+                const headB = await targetBlob.slice(0, n).arrayBuffer();
+                sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(headB)));
+                try { new Uint8Array(headB).fill(0); } catch (_) {}
+                if (targetBlob.size > n) {
+                    const tailB = await targetBlob.slice(-n).arrayBuffer();
+                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(tailB)));
+                    try { new Uint8Array(tailB).fill(0); } catch (_) {}
+                }
+            }
+            if (detectPadesMarkers(sampleParts.join('\n'))) {
+                isSignedDocument = true;
+                if (signatureKind !== 'cades') signatureKind = 'pades';
+            }
+        } catch (_) {}
+
+        if (signatureKind === 'cades' && !hasPdfMagicMarker) {
+            if (pdfConfig.rejectSignedIfUndecodable === true) {
+                return { valid: false, errorName: 'SignedPdfUndecodable', errorMessage: 'Contenuto firmato non verificabile' };
+            }
+            console.info("ℹ️ SW Forensics: CAdES/P7M puro — policy firma consente passaggio senza scan stream");
+            return { valid: true };
+        }
+
+        const MAX_DECOMPRESSED_STREAM_SIZE = 50 * 1024 * 1024; // 50 MB tetto massimo
+        const STREAM_DICT_WINDOW = Math.max(300, pdfConfig.streamContextWindow || 300, 2048);
+        const PDF_FILTER_ALIAS = { ahx: 'asciihexdecode', a85: 'ascii85decode', lzw: 'lzwdecode', fl: 'flatedecode', rl: 'runlengthdecode' };
+        const PDF_DECODABLE_FILTERS = ['asciihexdecode', 'ascii85decode', 'lzwdecode', 'flatedecode', 'runlengthdecode'];
+
+        /**
+         * 🔎📑 Estrae ed espande la catena di filtri `/Filter` dal dizionario PDF precedente
+         * all'indice `streamIdx` per determinare se lo stream è decodificabile o non supportato.
+         * @param {string} text - Testo del chunk PDF ispezionato.
+         * @param {number} streamIdx - Posizione della keyword `stream` nel chunk.
+         * @returns {{ chain: Array<{name: string, early: number}>, undecodable: boolean }}
+         */
+        const readStreamFilters = (text, streamIdx) => {
+            const from = Math.max(0, streamIdx - STREAM_DICT_WINDOW);
+            let win = text.substring(from, streamIdx).toLowerCase();
+            win = win.replace(/#([0-9a-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).toLowerCase();
+
+            let lastObj = -1;
+            const objRe = /\d+\s+\d+\s+obj(?![a-z])/g;
+            let om;
+            while ((om = objRe.exec(win)) !== null) lastObj = om.index;
+            const dict = lastObj >= 0 ? win.substring(lastObj) : win;
+
+            const names = [];
+            let undecodable = false;
+            const fm = dict.match(/\/filter\s*(\[[^\]]*\]|\/[a-z0-9]+|\d+\s+\d+\s+r)/);
+            if (fm) {
+                if (/^\d/.test(fm[1])) undecodable = true;
+                else for (const n of fm[1].matchAll(/\/([a-z0-9]+)/g)) names.push(PDF_FILTER_ALIAS[n[1]] || n[1]);
+            }
+
+            const early = (() => { const em = dict.match(/\/earlychange\s*(\d)/); return em ? parseInt(em[1], 10) : 1; })();
+            const chain = [];
+            for (const n of names) {
+                if (n === 'crypt') { undecodable = true; break; }
+                if (PDF_DECODABLE_FILTERS.includes(n)) { chain.push({ name: n, early }); continue; }
+                break;
+            }
+
+            const pm = dict.match(/\/predictor\s*(\d+)/);
+            if (dict.includes('/objstm') && pm && parseInt(pm[1], 10) > 1) undecodable = true;
+
+            return { chain, undecodable };
+        };
+
+        // ⏳💤 Attende che l'Event Loop sia libero prima di avviare la scansione profonda
+        if (typeof waitTillIdle === 'function') {
+            const idleMin = pdfConfig.idleMinMs || 200;
+            const idleTimeout = pdfConfig.idleTimeoutMs || 8000;
+            await waitTillIdle(idleMin, idleTimeout);
+        }
+
+        const CHUNK_SIZE = pdfConfig.chunkSize || (1024 * 1024);
+        const OVERLAP_SIZE = pdfConfig.overlapSize || 4096;
+        let offset = 0;
+        let chunkStartTime = performance.now();
+
+        while (offset < targetBlob.size) {
+            if (abortSignal?.aborted) {
+                return { valid: false, errorName: 'Aborted', errorMessage: 'Scansione interrotta' };
+            }
+
+            // ⏳💤 Cede il controllo all'Event Loop se il ciclo supera la soglia di 50 ms
+            if (performance.now() - chunkStartTime > 50) {
+                if (typeof waitTillIdle === 'function') {
+                    await waitTillIdle(10, 500);
+                }
+                chunkStartTime = performance.now();
+            }
+
+            let chunkBuffer = null;
+            const chunkBuffersToClean = [];
+            let rawChunkText = null;
+            let pdfStructureOnly = "";
+            let nextOffsetOverride = null;
+
+            try {
+                const end = Math.min(offset + CHUNK_SIZE, targetBlob.size);
+                chunkBuffer = await targetBlob.slice(offset, end).arrayBuffer();
+                chunkBuffersToClean.push(chunkBuffer);
+                const chunkArray = new Uint8Array(chunkBuffer);
+
+                rawChunkText = new TextDecoder('iso-8859-1', { fatal: false }).decode(chunkArray);
+                const lowerRawChunk = rawChunkText.toLowerCase();
+
+                // 🔍 Estrae la struttura PDF fuori dagli stream per il controllo comandi/pattern strutturali
+                let structPos = 0;
+                while (structPos < rawChunkText.length) {
+                    const sIdx = lowerRawChunk.indexOf('stream', structPos);
+                    if (sIdx === -1) {
+                        pdfStructureOnly += rawChunkText.substring(structPos);
+                        break;
+                    }
+                    const prevChar = sIdx > 0 ? rawChunkText[sIdx - 1] : '';
+                    const nextChar = sIdx + 6 < rawChunkText.length ? rawChunkText[sIdx + 6] : '';
+                    const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
+                    const exactKeyword = rawChunkText.substring(sIdx, sIdx + 6) === 'stream';
+                    const isValidStreamBoundary = exactKeyword && prevChar !== '/' && !isPrevWordChar && (
+                        nextChar === '\r' || nextChar === '\n' || nextChar === ' ' || nextChar === '\t' || sIdx + 6 === rawChunkText.length
+                    );
+
+                    if (!isValidStreamBoundary) {
+                        pdfStructureOnly += rawChunkText.substring(structPos, sIdx + 6);
+                        structPos = sIdx + 6;
+                        continue;
+                    }
+
+                    pdfStructureOnly += rawChunkText.substring(structPos, sIdx);
+                    let dataStartIdx = sIdx + 6;
+                    if (rawChunkText[dataStartIdx] === '\r') dataStartIdx++;
+                    if (rawChunkText[dataStartIdx] === '\n') dataStartIdx++;
+
+                    const eIdx = lowerRawChunk.indexOf('endstream', dataStartIdx);
+                    if (eIdx !== -1) {
+                        structPos = eIdx + 9;
+                    } else {
+                        // 🌊 Lo stream prosegue oltre il blocco corrente da 1 MB: lo scansiona in streaming fino a `endstream`
+                        const streamAbsStart = offset + dataStartIdx;
+                        const streamFilters = readStreamFilters(rawChunkText, sIdx);
+                        if (streamFilters.undecodable) {
+                            if (!isSignedDocument && pdfStructureOnly && detectPadesMarkers(pdfStructureOnly)) {
+                                isSignedDocument = true;
+                                signatureKind = signatureKind || 'pades';
+                            }
+                            if (shouldRejectUndecodableStream(isSignedDocument)) {
+                                return {
+                                    valid: false,
+                                    errorName: isSignedDocument ? 'SignedPdfUndecodable' : 'PdfUndecodableFilter',
+                                    errorMessage: 'Stream non supportato dalla scansione'
+                                };
+                            }
+                        }
+
+                        const streamReport = await scanPdfStreamStreaming(
+                            targetBlob,
+                            streamAbsStart,
+                            CHUNK_SIZE,
+                            MAX_DECOMPRESSED_STREAM_SIZE,
+                            configPdfPatterns,
+                            streamFilters.chain,
+                            abortSignal
+                        );
+
+                        if (streamReport.malicious) {
+                            return { valid: false, errorName: 'PdfPatternDetected', errorMessage: 'Pattern ostile rilevato nello stream PDF' };
+                        }
+
+                        if (streamReport.malformed) {
+                            return { valid: false, errorName: 'MalformedPdfStream', errorMessage: 'Marcatore endstream assente prima di EOF' };
+                        }
+
+                        nextOffsetOverride = streamReport.nextAbsoluteOffset;
+                        structPos = rawChunkText.length;
+                        break;
+                    }
+                }
+
+                pdfStructureOnly = pdfStructureOnly.toLowerCase();
+                pdfStructureOnly = pdfStructureOnly.replace(/#([0-9a-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)).toLowerCase());
+                pdfStructureOnly = pdfStructureOnly.replace(/\/\*[\s\S]*?\*\//g, '');
+                pdfStructureOnly = pdfStructureOnly.replace(/\s+/g, ' ');
+
+                for (const pattern of configPdfPatterns) {
+                    if (pdfStructureOnly.includes(pattern)) {
+                        const patternIdx = pdfStructureOnly.indexOf(pattern);
+                        const surroundingContext = pdfStructureOnly.substring(
+                            Math.max(0, patternIdx - 15),
+                            Math.min(pdfStructureOnly.length, patternIdx + pattern.length + 15)
+                        );
+
+                        const isStructuralCommand = surroundingContext.includes('/') ||
+                                                      surroundingContext.includes('<<') ||
+                                                      surroundingContext.includes('>>') ||
+                                                      surroundingContext.includes('obj');
+
+                        if (isStructuralCommand) {
+                            return { valid: false, errorName: 'PdfPatternDetected', errorMessage: `Pattern strutturale: ${pattern}` };
+                        }
+                    }
+                }
+
+                // 🔬 Scansione degli stream completi all'interno del blocco corrente
+                let pos = 0;
+                while (pos < chunkArray.length) {
+                    const streamMarkerIdx = lowerRawChunk.indexOf('stream', pos);
+                    if (streamMarkerIdx === -1) break;
+
+                    const prevChar = streamMarkerIdx > 0 ? rawChunkText[streamMarkerIdx - 1] : '';
+                    const nextChar = streamMarkerIdx + 6 < rawChunkText.length ? rawChunkText[streamMarkerIdx + 6] : '';
+                    const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
+                    const exactKeyword = rawChunkText.substring(streamMarkerIdx, streamMarkerIdx + 6) === 'stream';
+
+                    if (!exactKeyword || prevChar === '/' || isPrevWordChar || (nextChar !== '\r' && nextChar !== '\n' && nextChar !== ' ' && nextChar !== '\t' && streamMarkerIdx + 6 < rawChunkText.length)) {
+                        pos = streamMarkerIdx + 6;
+                        continue;
+                    }
+
+                    let streamStartCharIdx = streamMarkerIdx + 6;
+                    if (rawChunkText[streamStartCharIdx] === '\r') streamStartCharIdx++;
+                    if (rawChunkText[streamStartCharIdx] === '\n') streamStartCharIdx++;
+
+                    const endStreamIdx = lowerRawChunk.indexOf('endstream', streamStartCharIdx);
+                    if (endStreamIdx === -1) {
+                        pos = streamMarkerIdx + 6;
+                        continue;
+                    }
+
+                    let streamEndCharIdx = endStreamIdx;
+                    if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\n') {
+                        streamEndCharIdx--;
+                        if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\r') {
+                            streamEndCharIdx--;
+                        }
+                    } else if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\r') {
+                        streamEndCharIdx--;
+                    }
+
+                    const streamFiltersIn = readStreamFilters(rawChunkText, streamMarkerIdx);
+                    if (streamFiltersIn.undecodable) {
+                        if (!isSignedDocument && rawChunkText && detectPadesMarkers(rawChunkText)) {
+                            isSignedDocument = true;
+                            signatureKind = signatureKind || 'pades';
+                        }
+                        if (shouldRejectUndecodableStream(isSignedDocument)) {
+                            return {
+                                valid: false,
+                                errorName: isSignedDocument ? 'SignedPdfUndecodable' : 'PdfUndecodableFilter',
+                                errorMessage: 'Stream non supportato dalla scansione'
+                            };
+                        }
+                    }
+
+                    if (streamEndCharIdx > streamStartCharIdx) {
+                        const streamAbsStart = offset + streamStartCharIdx;
+                        const streamReport = await scanPdfStreamStreaming(
+                            targetBlob,
+                            streamAbsStart,
+                            CHUNK_SIZE,
+                            MAX_DECOMPRESSED_STREAM_SIZE,
+                            configPdfPatterns,
+                            streamFiltersIn.chain,
+                            abortSignal
+                        );
+
+                        if (streamReport.malicious) {
+                            return { valid: false, errorName: 'PdfPatternDetected', errorMessage: 'Script attivo rilevato nello stream PDF' };
+                        }
+                        if (streamReport.malformed) {
+                            return { valid: false, errorName: 'PdfInspectionLimit', errorMessage: 'Stream non ispezionabile entro i limiti' };
+                        }
+                    }
+
+                    pos = endStreamIdx + 9;
+                }
+
+                if (nextOffsetOverride !== null) {
+                    offset = nextOffsetOverride;
+                } else {
+                    if (end >= targetBlob.size) break;
+                    offset = Math.max(0, end - OVERLAP_SIZE);
+                }
+            } finally {
+                // 🧹 BONIFICA RAM: rilascia riferimenti testuali e azzera i buffer temporanei del chunk
+                rawChunkText = null;
+                pdfStructureOnly = null;
+                while (chunkBuffersToClean.length > 0) {
+                    const buf = chunkBuffersToClean.pop();
+                    if (buf) {
+                        try { new Uint8Array(buf).fill(0); } catch (_) {}
+                    }
+                }
+            }
+        }
+
+        return { valid: true };
+    };
+
     try {
         let mainType = (contentType || '').split('/')[0]?.toLowerCase() || '';
         let subType = (contentType || '').split('/')[1]?.split(';')[0]?.toLowerCase() || '';
@@ -1141,7 +1804,6 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
                              (contentType || '').toLowerCase().includes('pdf') ||
                              (contentType || '').toLowerCase().includes('pkcs7') ||
                              (contentType || '').toLowerCase().includes('p7m');
-        // ✍️ Flag busta CAdES/P7M (valorizzato in FASE 2, usato in FASE 3 per policy firma)
         let isCadesWrapper = false;
 
         const section = isPdfContext ? pdfConfig : (minMap[mainType] || minMap[subType] || minMap['code'] || universal);
@@ -1151,14 +1813,12 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             if (signal?.aborted || input.bodyUsed) return result;
             originalResponse = input;
             isResponseInput = true;
-            // 🛡️ Il body di fetch() è GIÀ decodificato dal browser: Content-Encoding non va usato per saltare la forense
-            // (prima un 'gzip' reale o forgiato ad arte bypassava le fasi 1-3 ❌). Ora ispezioniamo sempre i byte veri ✅.
+            // 🛡️ Il body di fetch() è GIÀ decodificato dal browser: ispezioniamo sempre i byte veri
             encoding = null;
             finalContentType = contentType || input.headers.get('Content-Type') || '';
             try {
                 blob = await input.clone().blob();
             } catch (e) {
-                // 🏴‍☠️ ANTI-PROFILING: rumore temporale su errore di lettura risposta
                 await injectTimingNoise(startForensicTime, timingNoiseMs);
                 return result;
             }
@@ -1168,7 +1828,6 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             finalContentType = contentType || input.type || '';
             blob = input.slice(0, input.size, finalContentType);
         } else {
-            // 🏴‍☠️ ANTI-PROFILING: rumore temporale su input non supportato
             await injectTimingNoise(startForensicTime, timingNoiseMs);
             return result;
         }
@@ -1192,14 +1851,13 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
         if (isEncrypted || isTransformed) minSize = universal.minAbsoluteByte || 64;
 
         if (blob.size < minSize) {
-            // 🛡️ v5.5: se è un PDF con magic %PDF- valido, non scartare solo per mismatch Content-Length
-            // (proxy/CDN mobile spesso inviano CL errati; la forense strutturale resta obbligatoria sotto)
             let pdfMagicOk = false;
             try {
                 const probeN = Math.min(8, blob.size);
                 if (probeN >= 5) {
                     const head = new Uint8Array(await blob.slice(0, probeN).arrayBuffer());
-                    pdfMagicOk = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D; // %PDF-
+                    pdfMagicOk = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D;
+                    try { head.fill(0); } catch (_) {}
                 }
             } catch (_) { pdfMagicOk = false; }
             if (!pdfMagicOk) {
@@ -1210,7 +1868,9 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             console.info("ℹ️ SW Forensics: Size sotto soglia CL ma magic %PDF- ok — proseguo forense strutturale");
         }
 
-        // 🛡️ FASE 1: ANALISI MAGIC NUMBERS & SIGNATURES...
+        let isSvg = false;
+
+        // 🛡️ FASE 1: ANALISI MAGIC NUMBERS, SVG & POLIGLOTTI RASTER
         if (!isEncrypted && !isTransformed) {
             const maxHeaderBytes = section?.maxHeaderBytes || universal?.maxHeaderBytes || 4096;
             const headerSliceSize = Math.min(blob.size, maxHeaderBytes);
@@ -1228,584 +1888,72 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
             }
 
             const activeSection = isPdfContext ? pdfConfig : section;
-            const isSvg = subType === 'svg' || finalContentType.includes('svg');
-            const isRasterImage = ['image/png', 'image/webp', 'image/jpeg', 'image/avif'].some(t => finalContentType.includes(t)) || ['png', 'webp', 'jpg', 'jpeg', 'avif'].includes(subType);
+            const headCleanForSvg = headerText.replace(/^\uFEFF/, '').trimStart().toLowerCase();
+            const looksLikeSvgMarkup = headCleanForSvg.startsWith('<svg') ||
+                (headCleanForSvg.startsWith('<?xml') && headCleanForSvg.includes('<svg')) ||
+                (headCleanForSvg.startsWith('<!doctype svg'));
+            isSvg = subType === 'svg' || subType === 'svg+xml' || finalContentType.toLowerCase().includes('svg') || looksLikeSvgMarkup;
+            const isRasterImage = !isSvg && (
+                ['image/png', 'image/webp', 'image/jpeg', 'image/avif'].some(t => finalContentType.toLowerCase().includes(t)) ||
+                ['png', 'webp', 'jpg', 'jpeg', 'avif'].includes(subType)
+            );
 
             if (isSvg) {
-                const svgSliceSize = Math.min(blob.size, activeSection?.maxSvgBytes || 65536);
-                let svgBuffer = await blob.slice(0, svgSliceSize).arrayBuffer();
-                activeBuffers.push(svgBuffer);
-                const svgArray = new Uint8Array(svgBuffer);
-                const rawSvgText = new TextDecoder('utf-8', { fatal: false }).decode(svgArray).toLowerCase();
-                try { svgArray.fill(0); } catch (_) {}
-                svgBuffer = null;
-
-                // 🧬 Normalizza commenti XML e entità numeriche/esadecimali prima dell'analisi strutturale
-                let normalizedSvgText = rawSvgText
-                    .replace(/<!--[\s\S]*?-->/g, ' ')
-                    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
-                        const cp = parseInt(hex, 16);
-                        return Number.isFinite(cp) && cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : '';
-                    })
-                    .replace(/&#([0-9]+);?/g, (_, dec) => {
-                        const cp = parseInt(dec, 10);
-                        return Number.isFinite(cp) && cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : '';
-                    });
-
-                const svgPats = activeSection?.svgPatterns || {};
-                const forbiddenTags = svgPats.forbiddenTags || /<\s*(script|foreignobject|embed|object|iframe|link|meta|base)[\s>\/]/i;
-                const forbiddenEvents = svgPats.forbiddenEvents || /[\s\/"'`]on[a-z0-9_-]+\s*=/i;
-                const forbiddenUri = svgPats.forbiddenUri || /(href|xlink:href)\s*=\s*["'`]?\s*(javascript:|data:text\/html)/i;
-                const forbiddenAnimHref = svgPats.forbiddenAnimHref || /<\s*(set|animate)[^>]*attributename\s*=\s*["'`]?\s*(xlink:)?href/i;
-                const forbiddenEntities = svgPats.forbiddenEntities || /&(colon|tab|newline);/i;
-
-                // 📏 SVG più grande della finestra di scansione: non lo possiamo verificare tutto → scartato (no payload "oltre il limite")
-                const svgTooBigToScan = blob.size > svgSliceSize;
-
-                if (
-                    svgTooBigToScan ||
-                    forbiddenTags.test(rawSvgText) || forbiddenTags.test(normalizedSvgText) ||
-                    forbiddenEvents.test(rawSvgText) || forbiddenEvents.test(normalizedSvgText) ||
-                    forbiddenUri.test(rawSvgText) || forbiddenUri.test(normalizedSvgText) ||
-                    forbiddenAnimHref.test(rawSvgText) || forbiddenAnimHref.test(normalizedSvgText) ||
-                    forbiddenEntities.test(rawSvgText)
-                ) {
-                    normalizedSvgText = null;
+                const svgOk = await validateSvgForensics(blob, activeSection);
+                if (!svgOk) {
+                    headerText = null;
                     await injectTimingNoise(startForensicTime, timingNoiseMs);
                     console.warn("⚠️ SW Security: Blocco SVG con elementi/handler non sicuri", createCleanError("SvgMalwareDetected", "Tag o evento ostile rilevato nell'SVG"));
                     return result;
                 }
-                normalizedSvgText = null;
             }
 
             if (isRasterImage) {
-                const maxRasterBytes = activeSection?.maxRasterBytes || 65536;
-                const execSig = activeSection?.rasterPatterns?.executableSignatures || /<script|javascript:|data:\s*text\/html|eval\(|function\s*\(/i;
-
-                // 🤯 Scansione testa raster
-                const headSampleSize = Math.min(blob.size, maxRasterBytes);
-                let headSampleBuffer = await blob.slice(0, headSampleSize).arrayBuffer();
-                activeBuffers.push(headSampleBuffer);
-                const headSampleView = new Uint8Array(headSampleBuffer);
-                let headBodyText = new TextDecoder('utf-8', { fatal: false }).decode(headSampleView).toLowerCase();
-                try { headSampleView.fill(0); } catch (_) {}
-                headSampleBuffer = null;
-
-                // 🚓 Scansione coda raster (cattura payload ZIP/HTML/JS appesi dopo IEND o FFD9)
-                let tailHasPolyglot = false;
-                if (blob.size > headSampleSize) {
-                    const tailStart = Math.max(headSampleSize, blob.size - maxRasterBytes);
-                    let tailSampleBuffer = await blob.slice(tailStart, blob.size).arrayBuffer();
-                    activeBuffers.push(tailSampleBuffer);
-                    const tailSampleView = new Uint8Array(tailSampleBuffer);
-                    let tailBodyText = new TextDecoder('utf-8', { fatal: false }).decode(tailSampleView).toLowerCase();
-                    try { tailSampleView.fill(0); } catch (_) {}
-                    tailSampleBuffer = null;
-                    tailHasPolyglot = execSig.test(tailBodyText);
-                    tailBodyText = null;
-                }
-
-                if (execSig.test(headBodyText) || tailHasPolyglot) {
-                    headBodyText = null;
+                const rasterOk = await validateRasterPolyglot(blob, activeSection);
+                if (!rasterOk) {
+                    headerText = null;
                     await injectTimingNoise(startForensicTime, timingNoiseMs);
                     console.warn("⚠️ SW Security: Blocco file poliglotta", createCleanError("PolyglotDetected", "Signature di codice eseguibile nei dati immagine"));
                     return result;
                 }
-                headBodyText = null;
             }
 
-            const isTextOrCode = finalContentType.includes('text/') ||
-                                 finalContentType.includes('json') ||
-                                 finalContentType.includes('javascript') ||
-                                 finalContentType.includes('manifest') ||
-                                 !activeSection?.magicNumbers?.header ||
-                                 activeSection.magicNumbers.header.length === 0;
-
-            const magicSource = isTextOrCode ? { header: [] } : (activeSection?.magicNumbers || {});
-            const supportedSignatures = isTextOrCode ? [] : (activeSection?.supportedSignatures || []);
-
-            if (activeSection && (magicSource?.header?.length > 0 || supportedSignatures.length > 0)) {
-                if (signal?.aborted) {
-                    headerText = null;
-                    return result;
-                }
-
-                let hasValidSig = magicSource?.header?.some(sig => {
-                    const cleanSig = sig.toUpperCase();
-                    if (headerHex.startsWith(cleanSig)) return true;
-                    try {
-                        const literalStr = cleanSig.match(/.{1,2}/g).map(byte => String.fromCharCode(parseInt(byte, 16))).join('');
-                        return headerText.startsWith(literalStr);
-                    } catch (_) {
-                        return false;
-                    }
-                }) || false;
-
-                if (!hasValidSig && isPdfContext) {
-                    hasValidSig = headerHex.startsWith('25504446') || headerText.startsWith('%PDF');
-                }
-
-                if (!hasValidSig && supportedSignatures.length > 0) {
-                    hasValidSig = supportedSignatures.some(sigPattern => {
-                        const patternLower = sigPattern.toLowerCase();
-                        return headerText.toLowerCase().includes(patternLower) || finalContentType.toLowerCase().includes(patternLower);
-                    });
-                }
-
-                if (!hasValidSig && !isPdfContext && (magicSource?.header?.length > 0 || supportedSignatures.length > 0)) {
-                    headerText = null;
-                    await injectTimingNoise(startForensicTime, timingNoiseMs);
-                    console.warn("⚠️ SW Security: Firma header non valida", createCleanError("HeaderCheckFailed", "Mismatch firma binaria di testa"));
-                    return result;
-                }
+            if (signal?.aborted) {
+                headerText = null;
+                return result;
             }
+
+            const headerValid = validateHeaderMagic(activeSection, headerHex, headerText, finalContentType, isPdfContext, isSvg);
             headerText = null;
-        }
-
-        // 🛡️ FASE 2: ANALISI MARCATORI DI CODA.
-        const activeSectionFooter = isPdfContext ? pdfConfig : section;
-        const magicSourceFooter = activeSectionFooter?.magicNumbers;
-        if (!isEncrypted && !isTransformed && (magicSourceFooter?.footer?.length > 0 || isPdfContext)) {
-            if (signal?.aborted) return result;
-
-            const maxFooterBytes = activeSectionFooter?.maxFooterBytes || universal?.maxFooterBytes || 16384;
-            const fetchSize = Math.min(blob.size, maxFooterBytes);
-            tailBuffer = await blob.slice(-fetchSize).arrayBuffer();
-            activeBuffers.push(tailBuffer);
-
-            const tailBytes = new Uint8Array(tailBuffer);
-            const tailHex = Array.from(tailBytes)
-                .map(b => b.toString(16).padStart(2, '0'))
-                .join('').toUpperCase();
-            let tailText = new TextDecoder('iso-8859-1', { fatal: false }).decode(tailBytes);
-
-            let hasValidFooter = false;
-            if (magicSourceFooter?.footer?.length > 0) {
-                hasValidFooter = magicSourceFooter.footer.some(foot => {
-                    const cleanFoot = foot.toUpperCase();
-                    if (tailHex.includes(cleanFoot)) return true;
-                    try {
-                        const literalFoot = cleanFoot.match(/.{1,2}/g).map(byte => String.fromCharCode(parseInt(byte, 16))).join('');
-                        return tailText.includes(literalFoot);
-                    } catch (_) {
-                        return false;
-                    }
-                });
-            }
-
-            if (!hasValidFooter && isPdfContext) {
-                hasValidFooter = tailText.includes('%%EOF') || tailHex.includes('2525454F46');
-            }
-
-            const headerBytesCheck = headerBuffer ? new Uint8Array(headerBuffer) : new Uint8Array(0);
-            let headerTextCheck = new TextDecoder('iso-8859-1', { fatal: false }).decode(headerBytesCheck);
-            const headerHexCheck = Array.from(headerBytesCheck).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-            // ✍️ CAdES/P7M: busta ASN.1 DER o MIME smime.p7m / pkcs7 (flag usato in FASE 3)
-            isCadesWrapper = headerTextCheck.includes('smime.p7m') ||
-                headerHexCheck.startsWith('3082') || headerHexCheck.startsWith('3081') ||
-                (finalContentType || '').toLowerCase().includes('pkcs7') ||
-                (finalContentType || '').toLowerCase().includes('p7m');
-
-            headerTextCheck = null;
-            tailText = null;
-
-            if (!hasValidFooter && !isCadesWrapper) {
+            if (!headerValid) {
                 await injectTimingNoise(startForensicTime, timingNoiseMs);
-                console.warn("⚠️ SW Security: Firma footer fallita", createCleanError("FooterCheckFailed", "Marcatore %%EOF non trovato nella coda del file"));
+                console.warn("⚠️ SW Security: Firma header non valida", createCleanError("HeaderCheckFailed", "Mismatch firma binaria di testa"));
                 return result;
             }
         }
 
-        // 🛡️ FASE 3: ANALISI PROFONDA PDF (STRUTTURA + STREAM MULTI-CHUNK IN STREAMING).
+        // 🛡️ FASE 2: ANALISI MARCATORI DI CODA
+        if (!isEncrypted && !isTransformed) {
+            if (signal?.aborted) return result;
+            const activeSectionFooter = isPdfContext ? pdfConfig : section;
+            const footerCheck = await validateFooterMagic(blob, activeSectionFooter, universal, finalContentType, isPdfContext, isSvg);
+            isCadesWrapper = footerCheck.isCadesWrapper;
+            if (!footerCheck.valid) {
+                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                console.warn("⚠️ SW Security: Firma footer fallita", createCleanError("FooterCheckFailed", "Marcatore di chiusura non trovato nella coda del file"));
+                return result;
+            }
+        }
+
+        // 🛡️ FASE 3: ANALISI PROFONDA PDF (STRUTTURA + STREAM MULTI-CHUNK IN STREAMING)
         if (!isEncrypted && !isTransformed && isPdfContext) {
             if (signal?.aborted) return result;
-
-            const configPdfPatterns = (pdfConfig.pdfMaliciousPatterns || [
-                '/javascript', '/js', '/launch', '/submitform', '/importdata', '/uricall'
-            ]).map(p => p.toLowerCase());
-
-            // ✍️🔏 RAMO FIRMA DIGITALE (PAdES / CAdES / P7M)
-            let isSignedDocument = false;
-            let signatureKind = null; // 'pades' | 'cades' | null
-            let hasPdfMagicMarker = false;
-            let skipPdfStreamScan = false;
-
-            const detectPadesMarkers = (raw) => {
-                if (!raw || typeof raw !== 'string') return false;
-                const t = raw.toLowerCase();
-                const hasByteRange = t.includes('/byterange');
-                const hasSigType = /\/type\s*\/sig(?![a-z0-9])/.test(t);
-                const hasContents = /\/contents\s*[<(]/.test(t);
-                const sigs = pdfConfig.supportedSignatures || [];
-                const hasSubFilter = sigs.some((s) => s && t.includes(String(s).toLowerCase()));
-                return hasByteRange && (hasSigType || hasSubFilter || hasContents);
-            };
-
-            const shouldRejectUndecodableStream = (signed) => {
-                if (signed) return pdfConfig.rejectSignedIfUndecodable === true;
-                return pdfConfig.rejectUndecodableFilters !== false;
-            };
-
-            try {
-                if (headerBuffer) {
-                    const hb = new Uint8Array(headerBuffer);
-                    hasPdfMagicMarker = hb.length >= 5 && hb[0] === 0x25 && hb[1] === 0x50 &&
-                        hb[2] === 0x44 && hb[3] === 0x46 && hb[4] === 0x2D;
-                }
-                if (!hasPdfMagicMarker && blob.size >= 5) {
-                    const head = new Uint8Array(await blob.slice(0, Math.min(8, blob.size)).arrayBuffer());
-                    hasPdfMagicMarker = head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46 && head[4] === 0x2D;
-                    try { head.fill(0); } catch (_) {}
-                }
-                if (isCadesWrapper) {
-                    isSignedDocument = true;
-                    signatureKind = 'cades';
-                }
-                const sampleParts = [];
-                if (headerBuffer) {
-                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(headerBuffer)));
-                }
-                if (tailBuffer) {
-                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(tailBuffer)));
-                }
-                if (!sampleParts.length && blob.size > 0) {
-                    const n = Math.min(blob.size, 16384);
-                    const headB = await blob.slice(0, n).arrayBuffer();
-                    sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(headB)));
-                    try { new Uint8Array(headB).fill(0); } catch (_) {}
-                    if (blob.size > n) {
-                        const tailB = await blob.slice(-n).arrayBuffer();
-                        sampleParts.push(new TextDecoder('iso-8859-1', { fatal: false }).decode(new Uint8Array(tailB)));
-                        try { new Uint8Array(tailB).fill(0); } catch (_) {}
-                    }
-                }
-                if (detectPadesMarkers(sampleParts.join('\n'))) {
-                    isSignedDocument = true;
-                    if (signatureKind !== 'cades') signatureKind = 'pades';
-                }
-            } catch (_) {}
-
-            if (signatureKind === 'cades' && !hasPdfMagicMarker) {
-                if (pdfConfig.rejectSignedIfUndecodable === true) {
-                    await injectTimingNoise(startForensicTime, timingNoiseMs);
-                    console.warn("⚠️ SW Security: Busta CAdES/P7M non ispezionabile (rejectSignedIfUndecodable)", createCleanError("SignedPdfUndecodable", "Contenuto firmato non verificabile"));
-                    return result;
-                }
-                console.info("ℹ️ SW Forensics: CAdES/P7M puro — policy firma consente passaggio senza scan stream");
-                skipPdfStreamScan = true;
+            const pdfReport = await validatePdfStructure(blob, pdfConfig, isCadesWrapper, signal);
+            if (!pdfReport.valid) {
+                await injectTimingNoise(startForensicTime, timingNoiseMs);
+                console.warn(`⚠️ SW Security: ${pdfReport.errorMessage}`, createCleanError(pdfReport.errorName || "PdfSecurityError", pdfReport.errorMessage || "Violazione strutturale PDF"));
+                return result;
             }
-
-            if (!skipPdfStreamScan) {
-            const MAX_DECOMPRESSED_STREAM_SIZE = 50 * 1024 * 1024; // 50 MB tetto massimo
-
-            // 🧬 Dizionario dello stream: dall'ULTIMO "N G obj" fino al marker 'stream' (finestra configurabile).
-            // Estrae la catena ORDINATA dei filtri (/Filter nome oppure array), risolve gli alias (/A85, /LZW...)
-            // e le obfuscation con #XX nei nomi. Ora ASCIIHex / ASCII85 / LZW / RunLength / Flate vengono DECODIFICATI e ispezionati ✅
-            const STREAM_DICT_WINDOW = Math.max(300, pdfConfig.streamContextWindow || 300, 2048);
-            const PDF_FILTER_ALIAS = { ahx: 'asciihexdecode', a85: 'ascii85decode', lzw: 'lzwdecode', fl: 'flatedecode', rl: 'runlengthdecode' };
-            const PDF_DECODABLE_FILTERS = ['asciihexdecode', 'ascii85decode', 'lzwdecode', 'flatedecode', 'runlengthdecode'];
-            /**
-             * 🔎📑 Estrae ed espande la catena di filtri `/Filter` dal dizionario PDF precedente
-             * all'indice `streamIdx` per determinare se lo stream è decodificabile o non supportato.
-             * @param {string} text - Testo del chunk PDF ispezionato.
-             * @param {number} streamIdx - Posizione della keyword `stream` nel chunk.
-             * @returns {{ filterChain: Array<{name: string}>, canDecompress: boolean, hasUnknownFilter: boolean, hasUncompressedWithUnknown: boolean }}
-             */
-            const readStreamFilters = (text, streamIdx) => {
-                const from = Math.max(0, streamIdx - STREAM_DICT_WINDOW);
-                let win = text.substring(from, streamIdx).toLowerCase();
-                win = win.replace(/#([0-9a-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).toLowerCase(); // 🎭 /#46lateDecode = /FlateDecode
-
-                let lastObj = -1;
-                const objRe = /\d+\s+\d+\s+obj(?![a-z])/g;
-                let om;
-                while ((om = objRe.exec(win)) !== null) lastObj = om.index;
-                const dict = lastObj >= 0 ? win.substring(lastObj) : win;
-
-                const names = [];
-                let undecodable = false;
-                const fm = dict.match(/\/filter\s*(\[[^\]]*\]|\/[a-z0-9]+|\d+\s+\d+\s+r)/);
-                if (fm) {
-                    // 🔗 /Filter indiretto (es. "7 0 R"): non risolvibile qui → non ispezionabile → rifiutato
-                    if (/^\d/.test(fm[1])) undecodable = true;
-                    else for (const n of fm[1].matchAll(/\/([a-z0-9]+)/g)) names.push(PDF_FILTER_ALIAS[n[1]] || n[1]);
-                }
-
-                const early = (() => { const em = dict.match(/\/earlychange\s*(\d)/); return em ? parseInt(em[1], 10) : 1; })();
-                const chain = [];
-                for (const n of names) {
-                    if (n === 'crypt') { undecodable = true; break; }          // 🔒 cifrato: non ispezionabile
-                    if (PDF_DECODABLE_FILTERS.includes(n)) { chain.push({ name: n, early }); continue; }
-                    break; // 🖼️ codec immagine (DCT/JPX/CCITT/JBIG2): si ispeziona l'output dei filtri precedenti e ci si ferma
-                }
-
-                // 🧱 ObjStm con /Predictor > 1: i dizionari sarebbero ri-codificati dal predittore e invisibili ai pattern → rifiutato
-                const pm = dict.match(/\/predictor\s*(\d+)/);
-                if (dict.includes('/objstm') && pm && parseInt(pm[1], 10) > 1) undecodable = true;
-
-                return { chain, undecodable };
-            };
-
-            // ⏳💤 Attende che l'Event Loop sia libero prima di avviare la scansione profonda
-            if (typeof waitTillIdle === 'function') {
-                const idleMin = pdfConfig.idleMinMs || 200;
-                const idleTimeout = pdfConfig.idleTimeoutMs || 8000;
-                await waitTillIdle(idleMin, idleTimeout);
-            }
-
-            const CHUNK_SIZE = pdfConfig.chunkSize || (1024 * 1024);
-            const OVERLAP_SIZE = pdfConfig.overlapSize || 4096;
-            let offset = 0;
-            let chunkStartTime = performance.now();
-
-            while (offset < blob.size) {
-                if (signal?.aborted) return result;
-
-                // ⏳💤 Cede il controllo all'Event Loop se il ciclo supera la soglia di 50 ms
-                if (performance.now() - chunkStartTime > 50) {
-                    if (typeof waitTillIdle === 'function') {
-                        await waitTillIdle(10, 500);
-                    }
-                    chunkStartTime = performance.now();
-                }
-
-                let chunkBuffer = null;
-                const chunkBuffersToClean = [];
-                let rawChunkText = null;
-                let pdfStructureOnly = "";
-                let nextOffsetOverride = null;
-
-                try {
-                    const end = Math.min(offset + CHUNK_SIZE, blob.size);
-                    chunkBuffer = await blob.slice(offset, end).arrayBuffer();
-                    chunkBuffersToClean.push(chunkBuffer);
-                    const chunkArray = new Uint8Array(chunkBuffer);
-
-                    rawChunkText = new TextDecoder('iso-8859-1', { fatal: false }).decode(chunkArray);
-                    const lowerRawChunk = rawChunkText.toLowerCase();
-
-                    // 🔍 Estrae la struttura PDF fuori dagli stream per il controllo comandi/pattern strutturali
-                    let structPos = 0;
-                    while (structPos < rawChunkText.length) {
-                        const sIdx = lowerRawChunk.indexOf('stream', structPos);
-                        if (sIdx === -1) {
-                            pdfStructureOnly += rawChunkText.substring(structPos);
-                            break;
-                        }
-                        const prevChar = sIdx > 0 ? rawChunkText[sIdx - 1] : '';
-                        const nextChar = sIdx + 6 < rawChunkText.length ? rawChunkText[sIdx + 6] : '';
-                        const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
-                        // 🛡️ v5.4: keyword PDF 'stream' è case-sensitive (lowercase). '/Type /Stream' NON è inizio dati.
-                        const exactKeyword = rawChunkText.substring(sIdx, sIdx + 6) === 'stream';
-                        const isValidStreamBoundary = exactKeyword && prevChar !== '/' && !isPrevWordChar && (
-                            nextChar === '\r' || nextChar === '\n' || nextChar === ' ' || nextChar === '\t' || sIdx + 6 === rawChunkText.length
-                        );
-
-                        if (!isValidStreamBoundary) {
-                            pdfStructureOnly += rawChunkText.substring(structPos, sIdx + 6);
-                            structPos = sIdx + 6;
-                            continue;
-                        }
-
-                        pdfStructureOnly += rawChunkText.substring(structPos, sIdx);
-                        let dataStartIdx = sIdx + 6;
-                        if (rawChunkText[dataStartIdx] === '\r') dataStartIdx++;
-                        if (rawChunkText[dataStartIdx] === '\n') dataStartIdx++;
-
-                        const eIdx = lowerRawChunk.indexOf('endstream', dataStartIdx);
-                        if (eIdx !== -1) {
-                            structPos = eIdx + 9;
-                        } else {
-                            // 🌊 Lo stream prosegue oltre il blocco corrente da 1 MB: lo scansione in streaming fino a `endstream`
-                            const streamAbsStart = offset + dataStartIdx;
-                            const streamFilters = readStreamFilters(rawChunkText, sIdx);
-                            if (streamFilters.undecodable) {
-                                if (!isSignedDocument && pdfStructureOnly && detectPadesMarkers(pdfStructureOnly)) {
-                                    isSignedDocument = true;
-                                    signatureKind = signatureKind || 'pades';
-                                }
-                                if (shouldRejectUndecodableStream(isSignedDocument)) {
-                                    await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                    console.warn(
-                                        isSignedDocument
-                                            ? "⚠️ SW Security: Stream firmato non ispezionabile (rejectSignedIfUndecodable)"
-                                            : "⚠️ SW Security: Stream PDF non ispezionabile (cifrato/filtro indiretto/predittore su ObjStm)",
-                                        createCleanError(isSignedDocument ? "SignedPdfUndecodable" : "PdfUndecodableFilter", "Stream non supportato dalla scansione")
-                                    );
-                                    return result;
-                                }
-                                console.info(isSignedDocument
-                                    ? "ℹ️ SW Forensics: stream undecodable su documento firmato — policy allow, proseguo"
-                                    : "ℹ️ SW Forensics: stream undecodable — rejectUndecodableFilters=false, proseguo");
-                            }
-                            const compressedFlag = streamFilters.chain; // ⛓️ catena ordinata di filtri (array vuoto = stream non codificato)
-
-                            const streamReport = await scanPdfStreamStreaming(
-                                blob,
-                                streamAbsStart,
-                                CHUNK_SIZE,
-                                MAX_DECOMPRESSED_STREAM_SIZE,
-                                configPdfPatterns,
-                                compressedFlag,
-                                signal
-                            );
-
-                            if (streamReport.malicious) {
-                                // 🏴‍☠️ ANTI-PROFILING: rumore temporale su payload malevolo rilevato in stream multi-chunk
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn("⚠️ SW Security: Payload attivo rilevato in stream PDF multi-chunk", createCleanError("PdfPatternDetected", "Pattern ostile rilevato nello stream PDF"));
-                                return result;
-                            }
-
-                            if (streamReport.malformed) {
-                                // 🏴‍☠️ ANTI-PROFILING: rumore temporale su PDF malformato (stream senza `endstream` fino a EOF)
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn("⚠️ SW Security: PDF malformato - stream privo di endstream fino a EOF", createCleanError("MalformedPdfStream", "Marcatore endstream assente prima di EOF"));
-                                return result;
-                            }
-                            
-                            // 🎯 Salva il riallineamento dopo `endstream`.
-                        nextOffsetOverride = streamReport.nextAbsoluteOffset;
-                        structPos = rawChunkText.length;
-                        break;
-
-                        }
-                    }
-
-                    pdfStructureOnly = pdfStructureOnly.toLowerCase();
-                    pdfStructureOnly = pdfStructureOnly.replace(/#([0-9a-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)).toLowerCase());
-                    pdfStructureOnly = pdfStructureOnly.replace(/\/\*[\s\S]*?\*\//g, '');
-                    pdfStructureOnly = pdfStructureOnly.replace(/\s+/g, ' ');
-
-                    for (const pattern of configPdfPatterns) {
-                        if (pdfStructureOnly.includes(pattern)) {
-                            const patternIdx = pdfStructureOnly.indexOf(pattern);
-                            const surroundingContext = pdfStructureOnly.substring(
-                                Math.max(0, patternIdx - 15),
-                                Math.min(pdfStructureOnly.length, patternIdx + pattern.length + 15)
-                            );
-
-                            const isStructuralCommand = surroundingContext.includes('/') ||
-                                                          surroundingContext.includes('<<') ||
-                                                          surroundingContext.includes('>>') ||
-                                                          surroundingContext.includes('obj');
-
-                            if (isStructuralCommand) {
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn("⚠️ SW Security: Pattern ostile strutturale nel PDF", createCleanError("PdfPatternDetected", `Pattern strutturale: ${pattern}`));
-                                return result;
-                            }
-                        }
-                    }
-
-                    // 🔬 Scansione degli stream completi all'interno del blocco corrente (con verifica carattere precedente)
-                    let pos = 0;
-                    while (pos < chunkArray.length) {
-                        const streamMarkerIdx = lowerRawChunk.indexOf('stream', pos);
-                        if (streamMarkerIdx === -1) break;
-
-                        const prevChar = streamMarkerIdx > 0 ? rawChunkText[streamMarkerIdx - 1] : '';
-                        const nextChar = streamMarkerIdx + 6 < rawChunkText.length ? rawChunkText[streamMarkerIdx + 6] : '';
-                        const isPrevWordChar = /[a-zA-Z0-9_]/.test(prevChar);
-                        // 🛡️ v5.4: keyword PDF 'stream' è case-sensitive (lowercase). '/Type /Stream' NON è inizio dati.
-                        const exactKeyword = rawChunkText.substring(streamMarkerIdx, streamMarkerIdx + 6) === 'stream';
-
-                        if (!exactKeyword || prevChar === '/' || isPrevWordChar || (nextChar !== '\r' && nextChar !== '\n' && nextChar !== ' ' && nextChar !== '\t' && streamMarkerIdx + 6 < rawChunkText.length)) {
-                            pos = streamMarkerIdx + 6;
-                            continue;
-                        }
-
-                        let streamStartCharIdx = streamMarkerIdx + 6;
-                        if (rawChunkText[streamStartCharIdx] === '\r') streamStartCharIdx++;
-                        if (rawChunkText[streamStartCharIdx] === '\n') streamStartCharIdx++;
-
-                        const endStreamIdx = lowerRawChunk.indexOf('endstream', streamStartCharIdx);
-                        if (endStreamIdx === -1) {
-                            pos = streamMarkerIdx + 6;
-                            continue;
-                        }
-
-                        let streamEndCharIdx = endStreamIdx;
-                        if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\n') {
-                            streamEndCharIdx--;
-                            if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\r') {
-                                streamEndCharIdx--;
-                            }
-                        } else if (streamEndCharIdx > streamStartCharIdx && rawChunkText[streamEndCharIdx - 1] === '\r') {
-                            streamEndCharIdx--;
-                        }
-
-                        const streamStartByte = streamStartCharIdx;
-                        const streamEndByte = streamEndCharIdx;
-
-                        const streamFiltersIn = readStreamFilters(rawChunkText, streamMarkerIdx);
-                        if (streamFiltersIn.undecodable) {
-                            if (!isSignedDocument && rawChunkText && detectPadesMarkers(rawChunkText)) {
-                                isSignedDocument = true;
-                                signatureKind = signatureKind || 'pades';
-                            }
-                            if (shouldRejectUndecodableStream(isSignedDocument)) {
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn(
-                                    isSignedDocument
-                                        ? "⚠️ SW Security: Stream firmato non ispezionabile (rejectSignedIfUndecodable)"
-                                        : "⚠️ SW Security: Stream PDF non ispezionabile (cifrato/filtro indiretto/predittore su ObjStm)",
-                                    createCleanError(isSignedDocument ? "SignedPdfUndecodable" : "PdfUndecodableFilter", "Stream non supportato dalla scansione")
-                                );
-                                return result;
-                            }
-                            console.info(isSignedDocument
-                                ? "ℹ️ SW Forensics: stream undecodable su documento firmato — policy allow, proseguo"
-                                : "ℹ️ SW Forensics: stream undecodable — rejectUndecodableFilters=false, proseguo");
-                        }
-                        const isCompressedStream = streamFiltersIn.chain; // ⛓️ catena ordinata di filtri
-
-                        if (streamEndByte > streamStartByte) {
-                            const streamAbsStart = offset + streamStartByte;
-                            const streamReport = await scanPdfStreamStreaming(
-                                blob,
-                                streamAbsStart,
-                                CHUNK_SIZE,
-                                MAX_DECOMPRESSED_STREAM_SIZE,
-                                configPdfPatterns,
-                                isCompressedStream,
-                                signal
-                            );
-
-                            if (streamReport.malicious) {
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn("⚠️ SW Security: Payload attivo in stream decompresso", createCleanError("PdfPatternDetected", "Script attivo rilevato nello stream PDF"));
-                                return result;
-                            }
-                            if (streamReport.malformed) {
-                                // 💣 Stream oltre i limiti d'ispezione (possibile zip-bomb): non verificabile → rifiutato
-                                await injectTimingNoise(startForensicTime, timingNoiseMs);
-                                console.warn("⚠️ SW Security: Stream PDF oltre i limiti di ispezione", createCleanError("PdfInspectionLimit", "Stream non ispezionabile entro i limiti"));
-                                return result;
-                            }
-                        }
-
-                        pos = endStreamIdx + 9;
-                    }
-                    if (nextOffsetOverride !== null) {
-                        offset = nextOffsetOverride;
-                    } else {
-                        if (end >= blob.size) break;
-                        offset = Math.max(0, end - OVERLAP_SIZE);
-                    }
-                } finally {
-                    // 🧹 BONIFICA RAM: rilascia riferimenti testuali e azzera i buffer temporanei del chunk
-                    rawChunkText = null;
-                    pdfStructureOnly = null;
-                    while (chunkBuffersToClean.length > 0) {
-                        const buf = chunkBuffersToClean.pop();
-                        if (buf) {
-                            try { new Uint8Array(buf).fill(0); } catch (_) {}
-                        }
-                    }
-                }
-            }
-            } // ✍️ fine if (!skipPdfStreamScan)
         }
 
         if (signal?.aborted) return result;
@@ -2349,180 +2497,41 @@ const enqueuePinOperation = (task) => {
 };
 Object.freeze(enqueuePinOperation);
 
-self.addEventListener('message', (event) => {
-    // 🛃️ ORIGIN GUARD: Blocca solo origini esplicitamente diverse da self.origin
-    if (event.origin && event.origin !== self.origin) return;
+/**
+ * 🛡️🌐 Verifica origine, sorgente client e whitelist del messaggio IPC ricevuto dal frontend.
+ * @param {ExtendableMessageEvent} event - Evento di messaggistica intercettato dal Service Worker.
+ * @returns {boolean} `true` se il messaggio IPC proviene dalla stessa origine ed è autorizzato.
+ */
+const isValidIpcEvent = (event) => {
+    // 🛃️ ORIGIN GUARD: Blocca origini esplicitamente diverse da self.origin
+    if (event.origin && event.origin !== self.origin) return false;
 
     // 🔍 Controllo coerente sul client mittente (se l'URL è esposto)
     if (event.source && typeof event.source.url === 'string' && event.source.url) {
         try {
-            if (new URL(event.source.url).origin !== self.origin) return;
+            if (new URL(event.source.url).origin !== self.origin) return false;
         } catch (_) {
-            return;
+            return false;
         }
     }
 
     // 🔍☑️ PAYLOAD VALIDATION: Verifica struttura, tipo e presenza nei comandi autorizzati
     if (!event?.data || typeof event?.data !== 'object' || !CONFIG.ALLOWED_IPC_TYPES.includes(event?.data?.type)) {
         console.warn("⚠️ SW: Errore durante l'elaborazione del messaggio IPC");
-        return;
+        return false;
     }
-    const eventDataSnapshot = event.data;
 
-    // ✅ Tutto il lavoro asincrono è agganciato a waitUntil: il worker non viene terminato a metà.
-    event.waitUntil((async () => {
+    return true;
+};
+Object.freeze(isValidIpcEvent);
 
-        /**
-         * 🔒🛑 Blocca immediatamente il caveau rimuovendo la Master Key dalla RAM,
-         * azzerando l'ancora temporale di verifica, invalidando la sessione persistita
-         * (`purgeSessionKey`), interrompendo eventuali sincronizzazioni attive e notificando
-         * tutti i client con l'evento `VAULT_LOCKED`.
-         * @returns {Promise<void>} Completa il blocco della sessione e notifica i client connessi.
-         */
-        if (eventDataSnapshot.type === 'LOCK_VAULT') {
-            await enqueuePinOperation(async () => {
-                encryptionKey = null;
-                lastVaultCheck = 0;
-                globalPlaceholderBlob = null;
-                globalPlaceholderPromise = null;
-
-                try {
-                    if (syncAbortController && typeof syncAbortController.abort === 'function') {
-                        syncAbortController.abort();
-                    }
-                } catch (_) {}
-
-                try {
-                    await purgeSessionKey();
-                } catch (_) {}
-
-                try {
-                    const clientsList = await self.clients.matchAll({ includeUncontrolled: true });
-                    clientsList.forEach(c => {
-                        try {
-                            c.postMessage({ type: 'VAULT_LOCKED' });
-                        } catch (_) {}
-                    });
-                } catch (_) {}
-
-                console.info("🔒 SW: Sessione terminata. Master Key e buffer temporanei rimossi dalla RAM.");
-            });
-            return;
-        }
-
-        /**
-         * 📡🔐 Verifica e allinea lo stato operativo del caveau (chiave in RAM, sessione persistita
-         * con TTL e presenza della configurazione su IndexedDB) e invia l'esito `VAULT_STATUS_RESULT`
-         * al client mittente preservando la compatibilità con chiavi legacy, PRF e lock concorrenti.
-         * @returns {Promise<void>} Completa la verifica di stato e notifica il mittente via `postMessage`.
-         */
-        if (eventDataSnapshot.type === 'CHECK_VAULT_STATUS') {
-            if (encryptionKey !== null) {
-                // ⏳ La sessione è scaduta? Verifica la sessione persistita prima di bonificare.
-                try {
-                    const activeSession = await sessionKeyStore.get();
-                    if (!activeSession) {
-                        encryptionKey = null;
-                        lastVaultCheck = 0;
-                        try {
-                            await sessionKeyStore.clear();
-                        } catch (_) {}
-                    }
-                } catch (_) {
-                    // 🛡️ In caso di errore transitorio dello store, non azzerare brutalmente la RAM
-                    // a meno che la chiave non sia già scaduta per TTL (se gestito a monte).
-                }
-            } else {
-                // 🔄 Ripristino dalla sessione dopo eventuale riavvio del Service Worker o reload
-                try {
-                    if (typeof getStoredKey === 'function') {
-                        await getStoredKey();
-                    }
-                } catch (_) {}
-            }
-
-            const hasKey = encryptionKey !== null;
-            let db = null;
-            let isConfigured = false;
-            let remainingMs = null;
-            try {
-                db = await openVaultDB();
-                const vaultMeta = await new Promise((res) => {
-                    try {
-                        let wrappedRes = null;
-                        let legacyRes = null;
-                        let prfRes = null;
-                        let sessionRes = null;
-
-                        const tx = db.transaction("keys", "readonly");
-                        const store = tx.objectStore("keys");
-                        const req = store.get("wrapped_master_key");
-                        const legacyReq = store.get("master_key");
-                        const prfReq = store.get("prf_wrapped_master_key");
-                        const sessReq = hasKey ? store.get("session_wrapped_key") : null;
-
-                        req.onsuccess = () => { wrappedRes = req.result; };
-                        legacyReq.onsuccess = () => { legacyRes = legacyReq.result; };
-                        prfReq.onsuccess = () => { prfRes = prfReq.result; };
-                        if (sessReq) {
-                            sessReq.onsuccess = () => { sessionRes = sessReq.result; };
-                        }
-
-                        tx.oncomplete = () => {
-                            let rem = null;
-                            if (hasKey && sessionRes && typeof sessionRes.expiresAt === "number") {
-                                rem = Math.max(0, sessionRes.expiresAt - Date.now());
-                            }
-                            res({
-                                configured: Boolean(wrappedRes || legacyRes || prfRes),
-                                remainingMs: rem
-                            });
-                        };
-                        tx.onerror = () => res({ configured: false, remainingMs: null });
-                        tx.onabort = () => res({ configured: false, remainingMs: null });
-                    } catch (_) {
-                        res({ configured: false, remainingMs: null });
-                    }
-                });
-                isConfigured = vaultMeta.configured;
-                remainingMs = vaultMeta.remainingMs;
-            } catch (_) {
-                isConfigured = false;
-                remainingMs = null;
-            } finally {
-                if (db) {
-                    try {
-                        db.close();
-                    } catch (_) {}
-                }
-            }
-
-            const finalUnlocked = encryptionKey !== null;
-            const finalRemainingMs = finalUnlocked ? remainingMs : null;
-
-            const safeMaxIdleMs = (typeof SESSION_TTL_MS === 'number' && Number.isFinite(SESSION_TTL_MS) && SESSION_TTL_MS >= 60000)
-                ? SESSION_TTL_MS
-                : (10 * 60 * 1000);
-            try {
-                event.source?.postMessage({
-                    type: 'VAULT_STATUS_RESULT',
-                    unlocked: finalUnlocked,
-                    configured: isConfigured,
-                    sessionTtlMs: safeMaxIdleMs,
-                    maxVaultIdleMs: safeMaxIdleMs,
-                    remainingMs: finalRemainingMs
-                });
-            } catch (_) {}
-            return;
-        }
-
-// 🛡️ VALIDAZIONE PIN / PASSPHRASE NON BANALE (setup e nuovo PIN):
-const COMMON_WEAK_PATTERNS = [
+// 🛡️ Lista nera di pattern banali o prevedibili rifiutati in fase di impostazione/cambio PIN
+const COMMON_WEAK_PATTERNS = Object.freeze([
     "password", "passphrase", "admin", "administrator", "root", "qwerty",
     "azerty", "qwertz", "letmein", "welcome", "changeme", "default",
     "secret", "vault", "caveau", "panzer", "bunker", "1234567890",
     "0987654321", "abcdefgh", "zyxwvuts", "iloveyou", "monkey", "dragon"
-];
+]);
 
 /**
  * 🛡️🔢 Valida lunghezza (16–32 byte) e complessità minima del PIN utente, rifiutando
@@ -2541,7 +2550,7 @@ const validateNonTrivialPin = (pinBytes) => {
         const chars = Array.from(text);
         const lower = text.toLowerCase();
 
-        // 1. Caratteri identici o quasi assenza di varietà / bassa entropia
+        // 1️⃣ Caratteri identici o bassa entropia di Shannon
         const uniqueChars = new Set(chars);
         if (uniqueChars.size < 6) {
             return "PIN troppo banale: usa almeno 6 caratteri differenti.";
@@ -2561,7 +2570,7 @@ const validateNonTrivialPin = (pinBytes) => {
             return "PIN troppo prevedibile: aumenta la varietà dei caratteri.";
         }
 
-        // 2. Sequenze monotone crescenti o decrescenti (anche parziali/a blocchi)
+        // 2️⃣ Sequenze monotone crescenti o decrescenti
         let ascRun = 1;
         let descRun = 1;
         let maxRun = 1;
@@ -2584,7 +2593,7 @@ const validateNonTrivialPin = (pinBytes) => {
             return "PIN troppo banale: evita sequenze continue o invertite.";
         }
 
-        // 3. Pattern ripetuti (completi o a blocchi ripetuti)
+        // 3️⃣ Pattern ripetuti completi o a blocchi adiacenti
         for (let patLen = 1; patLen <= Math.floor(chars.length / 2); patLen++) {
             const unit = chars.slice(0, patLen).join("");
             const repeated = unit.repeat(Math.ceil(chars.length / patLen)).slice(0, chars.length);
@@ -2602,7 +2611,7 @@ const validateNonTrivialPin = (pinBytes) => {
             }
         }
 
-        // 4. Parole o sequenze banali note
+        // 4️⃣ Parole o sequenze banali note
         const compact = lower.replace(/[^a-z0-9]/g, "");
         for (let i = 0; i < COMMON_WEAK_PATTERNS.length; i++) {
             const token = COMMON_WEAK_PATTERNS[i];
@@ -2616,1360 +2625,1586 @@ const validateNonTrivialPin = (pinBytes) => {
         text = null;
     }
 };
+Object.freeze(validateNonTrivialPin);
 
-        if (eventDataSnapshot.type === 'SUBMIT_PIN') {
-            const startPinTime = performance.now(); // ⏱️ Marcatore temporale.
-            const pinArrayBuffer = eventDataSnapshot.pinBuffer;
-            const mode = eventDataSnapshot.mode || 'unlock';
-            if (!pinArrayBuffer) {
-                event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Buffer PIN non valido" });
-                return;
+/**
+ * 🔒🛑 Gestore IPC `LOCK_VAULT`: blocca immediatamente il caveau rimuovendo la Master Key dalla RAM,
+ * invalidando la sessione persistita, abortendo eventuali sync in corso e notificando i client.
+ * @returns {Promise<void>}
+ */
+const handleIpcLockVault = async () => {
+    await enqueuePinOperation(async () => {
+        // 🧹 Azzeramento chiavi volatili e placeholder in RAM
+        encryptionKey = null;
+        lastVaultCheck = 0;
+        globalPlaceholderBlob = null;
+        globalPlaceholderPromise = null;
+
+        // 🛑 Interruzione atomica di eventuali cicli di sincronizzazione attivi
+        try {
+            if (syncAbortController && typeof syncAbortController.abort === 'function') {
+                syncAbortController.abort();
             }
-            const pinBytes = new Uint8Array(pinArrayBuffer);
-            
-        await enqueuePinOperation(async () => {
+        } catch (_) {}
+
+        // 🗄️ Cancellazione record temporaneo di sessione su IndexedDB
+        try {
+            await purgeSessionKey();
+        } catch (_) {}
+
+        // 📢 Broadcast di blocco a tutte le finestre/client controllati
+        try {
+            const clientsList = await self.clients.matchAll({ includeUncontrolled: true });
+            clientsList.forEach(c => {
+                try {
+                    c.postMessage({ type: 'VAULT_LOCKED' });
+                } catch (_) {}
+            });
+        } catch (_) {}
+
+        console.info("🔒 SW: Sessione terminata. Master Key e buffer temporanei rimossi dalla RAM.");
+    });
+};
+Object.freeze(handleIpcLockVault);
+
+/**
+ * 📡🔐 Gestore IPC `CHECK_VAULT_STATUS`: verifica lo stato operativo del caveau
+ * (chiave in RAM, sessione persistita con TTL e configurazione su IndexedDB) e invia
+ * `VAULT_STATUS_RESULT` al client mittente.
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcCheckVaultStatus = async (source) => {
+    if (encryptionKey !== null) {
+        // ⏳ Verifica che la sessione persistita non sia scaduta prima di confermare lo sblocco
+        try {
+            const activeSession = await sessionKeyStore.get();
+            if (!activeSession) {
+                encryptionKey = null;
+                lastVaultCheck = 0;
+                try {
+                    await sessionKeyStore.clear();
+                } catch (_) {}
+            }
+        } catch (_) {}
+    } else {
+        // 🔄 Ripristino automatico dalla sessione persistita dopo riavvio SW o reload
+        try {
+            if (typeof getStoredKey === 'function') {
+                await getStoredKey();
+            }
+        } catch (_) {}
+    }
+
+    const hasKey = encryptionKey !== null;
+    let db = null;
+    let isConfigured = false;
+    let remainingMs = null;
+
+    try {
+        db = await openVaultDB();
+        const vaultMeta = await new Promise((res) => {
             try {
-                let key = null;
+                let wrappedRes = null;
+                let legacyRes = null;
+                let prfRes = null;
+                let sessionRes = null;
 
-                if (mode === 'setup') {
-                    // 🛡️🔒 ANTI-OVERWRITE: Impedisce la rigenerazione del caveau se già esistente
-                    let checkDb = null;
-                    let vaultAlreadyExists = false;
-                    try {
-                        checkDb = await openVaultDB();
-                        vaultAlreadyExists = await new Promise((res, rej) => {
-                            const tx = checkDb.transaction("keys", "readonly");
-                            const store = tx.objectStore("keys");
-                            const q1 = store.get("wrapped_master_key");
-                            const q2 = store.get("master_key");
-                            const q3 = store.get("prf_wrapped_master_key");
-                            tx.oncomplete = () => res(Boolean(q1.result || q2.result || q3.result));
-                            tx.onerror = () => rej(tx.error);
-                            tx.onabort = () => rej(tx.error);
-                        });
-                    } finally {
-                        if (checkDb) { try { checkDb.close(); } catch (_) {} }
-                    }
+                const tx = db.transaction("keys", "readonly");
+                const store = tx.objectStore("keys");
+                const req = store.get("wrapped_master_key");
+                const legacyReq = store.get("master_key");
+                const prfReq = store.get("prf_wrapped_master_key");
+                const sessReq = hasKey ? store.get("session_wrapped_key") : null;
 
-                    if (vaultAlreadyExists) {
-                        if (typeof injectTimingNoise === 'function') {
-                            await injectTimingNoise(startPinTime, 250);
-                        }
-                        event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Caveau già configurato" });
-                        return;
-                    }
-
-                    const pinStrengthError = validateNonTrivialPin(pinBytes);
-                    if (pinStrengthError) {
-                        event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: pinStrengthError });
-                        return;
-                    }
-                    encryptionKey = null;
-                    
-                    // 🛠️ SETUP:
-                    let db = null;
-                    let rawBytes = null;
-                    try {
-                        // 🛑 Bonifica...
-                        await new Promise((res) => {
-                            const req = indexedDB.deleteDatabase("PWA_Vault");
-                            req.onsuccess = () => res();
-                            req.onerror = () => res();
-                        });
-                        
-                        db = await openVaultDB();
-
-                        const tempKey = await crypto.subtle.generateKey(
-                            { name: "AES-GCM", length: 256 },
-                            true,
-                            ["encrypt", "decrypt"]
-                        );
-
-                        const newSalt = crypto.getRandomValues(new Uint8Array(16));
-                        const wrapped = await wrapMasterKey(tempKey, pinBytes, newSalt);
-
-                        rawBytes = await crypto.subtle.exportKey("raw", tempKey);
-                        key = await crypto.subtle.importKey(
-                            "raw",
-                            rawBytes,
-                            { name: "AES-GCM", length: 256 },
-                            false,
-                            ["encrypt", "decrypt"]
-                        );
-
-                        await new Promise((res, rej) => {
-                            const tx = db.transaction("keys", "readwrite");
-                            const store = tx.objectStore("keys");
-                            store.put(wrapped, "wrapped_master_key");
-                            store.put(newSalt, "vault_salt");
-                            store.put(0, "failed_pin_attempts"); // 🔄 Inizializzazione a 0 persistente dei tentativi
-                            store.delete("master_key");
-                            tx.oncomplete = () => res();
-                            tx.onerror = () => rej(tx.error);
-                        });
-
-                        encryptionKey = key;
-                        await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawBytes);
-                        failedPinAttempts = 0;
-                        console.info("🔑 SW: Setup completato. Master Key protetta e caricata in RAM.");
-                    } finally {
-                        if (db) { try { db.close(); } catch (_) {} }
-                        if (rawBytes) {
-                            try { new Uint8Array(rawBytes).fill(0); } catch (_) {}
-                            rawBytes = null;
-                        }
-                    }
-                } else {
-                    // 🔓 UNLOCK: Sblocco standard gestito interamente da getStoredKey
-                    key = await getStoredKey(pinBytes);
+                req.onsuccess = () => { wrappedRes = req.result; };
+                legacyReq.onsuccess = () => { legacyRes = legacyReq.result; };
+                prfReq.onsuccess = () => { prfRes = prfReq.result; };
+                if (sessReq) {
+                    sessReq.onsuccess = () => { sessionRes = sessReq.result; };
                 }
 
-                // 🛡️🏴‍☠️ ANTI-PROFILING:
-                if (typeof injectTimingNoise === 'function') {
-                    await injectTimingNoise(startPinTime, 250);
-                }
-
-                if (key === "WIPED") {
-                    event.source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
-                } else if (key && key !== false) {
-                    event.source?.postMessage({ type: 'PIN_RESULT', success: true });
-                } else {
-                    const persistedAttempts = failedPinAttempts;
-                    const remaining = Math.max(0, 3 - persistedAttempts);
-
-                    if (persistedAttempts >= 3) {
-                        event.source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
-                    } else {
-                        event.source?.postMessage({ type: 'PIN_RESULT', success: false, attemptsLeft: remaining, error: `PIN errato. Rimasti ${remaining} tentativi.` });
+                tx.oncomplete = () => {
+                    let rem = null;
+                    if (hasKey && sessionRes && typeof sessionRes.expiresAt === "number") {
+                        rem = Math.max(0, sessionRes.expiresAt - Date.now());
                     }
-                }
-            } catch (err) {
-                if (typeof injectTimingNoise === 'function') {
-                    await injectTimingNoise(startPinTime, 250);
-                }
-                const sterileErr = createCleanError("VaultSetupError", "Fallimento operativo durante la gestione del PIN");
-                console.error("❌ SW: Errore critico in SUBMIT_PIN:", sterileErr);
-
-                event.source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Errore interno di cifratura della stiva" });
-            } finally {
-                if (pinBytes) pinBytes.fill(0);
+                    res({
+                        configured: Boolean(wrappedRes || legacyRes || prfRes),
+                        remainingMs: rem
+                    });
+                };
+                tx.onerror = () => res({ configured: false, remainingMs: null });
+                tx.onabort = () => res({ configured: false, remainingMs: null });
+            } catch (_) {
+                res({ configured: false, remainingMs: null });
             }
+        });
+        isConfigured = vaultMeta.configured;
+        remainingMs = vaultMeta.remainingMs;
+    } catch (_) {
+        isConfigured = false;
+        remainingMs = null;
+    } finally {
+        if (db) {
+            try { db.close(); } catch (_) {}
+        }
+    }
+
+    const finalUnlocked = encryptionKey !== null;
+    const finalRemainingMs = finalUnlocked ? remainingMs : null;
+    const safeMaxIdleMs = (typeof SESSION_TTL_MS === 'number' && Number.isFinite(SESSION_TTL_MS) && SESSION_TTL_MS >= 60000)
+        ? SESSION_TTL_MS
+        : (10 * 60 * 1000);
+
+    try {
+        source?.postMessage({
+            type: 'VAULT_STATUS_RESULT',
+            unlocked: finalUnlocked,
+            configured: isConfigured,
+            sessionTtlMs: safeMaxIdleMs,
+            maxVaultIdleMs: safeMaxIdleMs,
+            remainingMs: finalRemainingMs
+        });
+    } catch (_) {}
+};
+Object.freeze(handleIpcCheckVaultStatus);
+
+/**
+ * 🔑🔓 Gestore IPC `SUBMIT_PIN`: esegue il setup iniziale del caveau (`mode === 'setup'`)
+ * oppure lo sblocco tramite PIN (`mode === 'unlock'`), bonificando i buffer sensibili in RAM.
+ * @param {Object} payload - Dati IPC (`pinBuffer`, `mode`).
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcSubmitPin = async (payload, source) => {
+    const startPinTime = performance.now(); // ⏱️ Marcatore anti-timing profiling
+    const pinArrayBuffer = payload.pinBuffer;
+    const mode = payload.mode || 'unlock';
+
+    if (!pinArrayBuffer) {
+        source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Buffer PIN non valido" });
+        return;
+    }
+    const pinBytes = new Uint8Array(pinArrayBuffer);
+
+    await enqueuePinOperation(async () => {
+        try {
+            let key = null;
+
+            if (mode === 'setup') {
+                // 🛡️🔒 ANTI-OVERWRITE: impedisce la sovrascrittura di un caveau già inizializzato
+                let checkDb = null;
+                let vaultAlreadyExists = false;
+                try {
+                    checkDb = await openVaultDB();
+                    vaultAlreadyExists = await new Promise((res, rej) => {
+                        const tx = checkDb.transaction("keys", "readonly");
+                        const store = tx.objectStore("keys");
+                        const q1 = store.get("wrapped_master_key");
+                        const q2 = store.get("master_key");
+                        const q3 = store.get("prf_wrapped_master_key");
+                        tx.oncomplete = () => res(Boolean(q1.result || q2.result || q3.result));
+                        tx.onerror = () => rej(tx.error);
+                        tx.onabort = () => rej(tx.error);
+                    });
+                } finally {
+                    if (checkDb) { try { checkDb.close(); } catch (_) {} }
+                }
+
+                if (vaultAlreadyExists) {
+                    if (typeof injectTimingNoise === 'function') {
+                        await injectTimingNoise(startPinTime, 250);
+                    }
+                    source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Caveau già configurato" });
+                    return;
+                }
+
+                const pinStrengthError = validateNonTrivialPin(pinBytes);
+                if (pinStrengthError) {
+                    source?.postMessage({ type: 'PIN_RESULT', success: false, error: pinStrengthError });
+                    return;
+                }
+                encryptionKey = null;
+
+                // 🛠️ Generazione Master Key AES-GCM 256-bit e wrapping tramite PBKDF2
+                let db = null;
+                let rawBytes = null;
+                try {
+                    await new Promise((res) => {
+                        const req = indexedDB.deleteDatabase("PWA_Vault");
+                        req.onsuccess = () => res();
+                        req.onerror = () => res();
+                    });
+
+                    db = await openVaultDB();
+
+                    const tempKey = await crypto.subtle.generateKey(
+                        { name: "AES-GCM", length: 256 },
+                        true,
+                        ["encrypt", "decrypt"]
+                    );
+
+                    const newSalt = crypto.getRandomValues(new Uint8Array(16));
+                    const wrapped = await wrapMasterKey(tempKey, pinBytes, newSalt);
+
+                    rawBytes = await crypto.subtle.exportKey("raw", tempKey);
+                    key = await crypto.subtle.importKey(
+                        "raw",
+                        rawBytes,
+                        { name: "AES-GCM", length: 256 },
+                        false,
+                        ["encrypt", "decrypt"]
+                    );
+
+                    await new Promise((res, rej) => {
+                        const tx = db.transaction("keys", "readwrite");
+                        const store = tx.objectStore("keys");
+                        store.put(wrapped, "wrapped_master_key");
+                        store.put(newSalt, "vault_salt");
+                        store.put(0, "failed_pin_attempts");
+                        store.delete("master_key");
+                        tx.oncomplete = () => res();
+                        tx.onerror = () => rej(tx.error);
+                    });
+
+                    encryptionKey = key;
+                    await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawBytes);
+                    failedPinAttempts = 0;
+                    console.info("🔑 SW: Setup completato. Master Key protetta e caricata in RAM.");
+                } finally {
+                    if (db) { try { db.close(); } catch (_) {} }
+                    if (rawBytes) {
+                        try { new Uint8Array(rawBytes).fill(0); } catch (_) {}
+                        rawBytes = null;
+                    }
+                }
+            } else {
+                // 🔓 UNLOCK: sblocco standard tramite decrittazione chiave avvolta
+                key = await getStoredKey(pinBytes);
+            }
+
+            // 🛡️🏴‍☠️ ANTI-PROFILING: uniformazione temporale della risposta
+            if (typeof injectTimingNoise === 'function') {
+                await injectTimingNoise(startPinTime, 250);
+            }
+
+            if (key === "WIPED") {
+                source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
+            } else if (key && key !== false) {
+                source?.postMessage({ type: 'PIN_RESULT', success: true });
+            } else {
+                const persistedAttempts = failedPinAttempts;
+                const remaining = Math.max(0, 3 - persistedAttempts);
+
+                if (persistedAttempts >= 3) {
+                    source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
+                } else {
+                    source?.postMessage({ type: 'PIN_RESULT', success: false, attemptsLeft: remaining, error: `PIN errato. Rimasti ${remaining} tentativi.` });
+                }
+            }
+        } catch (err) {
+            if (typeof injectTimingNoise === 'function') {
+                await injectTimingNoise(startPinTime, 250);
+            }
+            const sterileErr = createCleanError("VaultSetupError", "Fallimento operativo durante la gestione del PIN");
+            console.error("❌ SW: Errore critico in SUBMIT_PIN:", sterileErr);
+            source?.postMessage({ type: 'PIN_RESULT', success: false, error: "Errore interno di cifratura della stiva" });
+        } finally {
+            // 🧹 Bonifica garantita dei byte del PIN in RAM
+            if (pinBytes) pinBytes.fill(0);
+        }
+    });
+};
+Object.freeze(handleIpcSubmitPin);
+
+/**
+ * 🔑🔄 Gestore IPC `CHANGE_PIN`: verifica il vecchio PIN, ri-cifra la Master Key con il nuovo PIN
+ * (nuovo salt e nuovo IV) e aggiorna la sessione attiva in RAM bonificando ogni buffer temporaneo.
+ * @param {Object} payload - Dati IPC (`oldPinBuffer`, `newPinBuffer`).
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcChangePin = async (payload, source) => {
+    const oldBuffer = payload.oldPinBuffer;
+    const newBuffer = payload.newPinBuffer;
+    if (!oldBuffer || !newBuffer) {
+        source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: "Buffer PIN non validi" });
+        return;
+    }
+
+    const oldPinBytes = new Uint8Array(oldBuffer);
+    const newPinBytes = new Uint8Array(newBuffer);
+
+    // 🛑 Controllo complessità e lunghezza del nuovo PIN (16–32 caratteri)
+    const newPinStrengthError = validateNonTrivialPin(newPinBytes);
+    if (newPinStrengthError) {
+        oldPinBytes.fill(0);
+        newPinBytes.fill(0);
+        source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: newPinStrengthError });
+        return;
+    }
+
+    // 🛑 Impedisce di reimpostare lo stesso PIN attuale
+    if (oldPinBytes.length === newPinBytes.length) {
+        let identical = true;
+        for (let i = 0; i < oldPinBytes.length; i++) {
+            if (oldPinBytes[i] !== newPinBytes[i]) { identical = false; break; }
+        }
+        if (identical) {
+            oldPinBytes.fill(0);
+            newPinBytes.fill(0);
+            source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: "Il nuovo PIN deve essere diverso da quello attuale." });
+            return;
+        }
+    }
+
+    let db = null;
+    let rawKeyBytes = null;
+    let newCiphertext = null;
+    let newWrappedKey = null;
+
+    await enqueuePinOperation(async () => {
+        try {
+            db = await openVaultDB();
+
+            let wrappedKey, salt;
+            await new Promise((res, rej) => {
+                const tx = db.transaction("keys", "readonly");
+                const store = tx.objectStore("keys");
+                const req1 = store.get("wrapped_master_key");
+                const req2 = store.get("vault_salt");
+
+                req1.onsuccess = () => { wrappedKey = req1.result; };
+                req2.onsuccess = () => { salt = req2.result; };
+
+                tx.oncomplete = () => res();
+                tx.onerror = () => rej(tx.error);
+                tx.onabort = () => rej(tx.error);
+            });
+
+            if (!wrappedKey || !salt) throw new Error("VAULT_NOT_CONFIGURED");
+
+            const cleanWrappedKey = wrappedKey instanceof ArrayBuffer
+                ? new Uint8Array(wrappedKey)
+                : ArrayBuffer.isView(wrappedKey)
+                    ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
+                    : new Uint8Array(wrappedKey);
+
+            const cleanSalt = salt instanceof ArrayBuffer
+                ? new Uint8Array(salt)
+                : ArrayBuffer.isView(salt)
+                    ? new Uint8Array(salt.buffer, salt.byteOffset, salt.byteLength)
+                    : new Uint8Array(salt);
+
+            if (cleanWrappedKey.byteLength <= 12) {
+                throw new Error("INVALID_WRAPPED_KEY");
+            }
+
+            // 1️⃣ Derivazione KEK del vecchio PIN e decrittazione Master Key grezza
+            const oldKek = await deriveKeyFromPinBytes(oldPinBytes, cleanSalt);
+            const iv = cleanWrappedKey.subarray(0, 12);
+            const ciphertext = cleanWrappedKey.subarray(12);
+
+            try {
+                rawKeyBytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, oldKek, ciphertext);
+            } catch (_) {
+                const attempts = await registerPinFailure(db);
+                if (attempts >= 3) {
+                    throw new Error("PIN_LOCKOUT_WIPED");
+                }
+                const invalidOldErr = new Error("INVALID_OLD_PIN");
+                invalidOldErr.attemptsLeft = Math.max(0, 3 - attempts);
+                throw invalidOldErr;
+            }
+
+            // 2️⃣ Derivazione nuova KEK con salt fresco e re-wrapping della Master Key
+            const newSalt = crypto.getRandomValues(new Uint8Array(16));
+            const newKek = await deriveKeyFromPinBytes(newPinBytes, newSalt);
+            const newIv = crypto.getRandomValues(new Uint8Array(12));
+
+            newCiphertext = await crypto.subtle.encrypt(
+                { name: "AES-GCM", iv: newIv },
+                newKek,
+                rawKeyBytes
+            );
+
+            newWrappedKey = new Uint8Array(newIv.length + newCiphertext.byteLength);
+            newWrappedKey.set(newIv);
+            newWrappedKey.set(new Uint8Array(newCiphertext), newIv.length);
+
+            // 3️⃣ Persistenza atomica su IndexedDB e azzeramento contatori tentativi
+            await new Promise((res, rej) => {
+                const tx = db.transaction("keys", "readwrite");
+                const store = tx.objectStore("keys");
+                store.put(newWrappedKey, "wrapped_master_key");
+                store.put(newSalt, "vault_salt");
+                store.put(0, "failed_pin_attempts");
+                store.put(0, "failed_prf_attempts");
+
+                tx.oncomplete = () => res();
+                tx.onerror = () => rej(tx.error);
+                tx.onabort = () => rej(tx.error);
+            });
+
+            failedPinAttempts = 0;
+            failedPrfAttempts = 0;
+
+            // 4️⃣ Aggiornamento chiave operativa in RAM e sessione
+            encryptionKey = await crypto.subtle.importKey(
+                "raw",
+                rawKeyBytes,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["encrypt", "decrypt"]
+            );
+            await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawKeyBytes);
+
+            source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: true });
+            console.info("🔑🔄 SW: PIN cambiato con successo !");
+        } catch (err) {
+            const isWiped = err?.message === "PIN_LOCKOUT_WIPED";
+            const isInvalidOld = err?.message === "INVALID_OLD_PIN";
+            const isNotConfigured = err?.message === "VAULT_NOT_CONFIGURED";
+            const errorMsg = isNotConfigured
+                ? "Caveau non configurato."
+                : isWiped
+                    ? "Troppi tentativi PIN: caveau azzerato."
+                    : isInvalidOld
+                        ? "Vecchio PIN errato."
+                        : "Errore interno durante l'aggiornamento del PIN.";
+            console.error(`❌🔑 SW Errore Cambio PIN: ${errorMsg}`);
+            source?.postMessage({
+                type: 'CHANGE_PIN_RESULT',
+                success: false,
+                errorCategory: 'PIN',
+                wiped: isWiped,
+                attemptsLeft: isInvalidOld ? err.attemptsLeft : undefined,
+                error: errorMsg
+            });
+        } finally {
+            // 🧹 Bonifica completa di tutti i buffer sensibili allocati
+            if (rawKeyBytes instanceof ArrayBuffer) {
+                try { new Uint8Array(rawKeyBytes).fill(0); } catch (_) {}
+                rawKeyBytes = null;
+            }
+            if (newCiphertext instanceof ArrayBuffer) {
+                try { new Uint8Array(newCiphertext).fill(0); } catch (_) {}
+                newCiphertext = null;
+            }
+            if (newWrappedKey instanceof Uint8Array) {
+                try { newWrappedKey.fill(0); } catch (_) {}
+                newWrappedKey = null;
+            }
+            if (db) { try { db.close(); } catch (_) {} }
+            try { oldPinBytes.fill(0); } catch (_) {}
+            try { newPinBytes.fill(0); } catch (_) {}
+        }
+    });
+};
+Object.freeze(handleIpcChangePin);
+
+/**
+ * 🔐🧬 Gestore IPC `GET_PRF_CONFIG`: legge la configurazione WebAuthn PRF dal caveau
+ * (senza esporre chiavi segrete) e comunica lo stato di abilitazione/blocco al frontend.
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcGetPrfConfig = async (source) => {
+    let db = null;
+    try {
+        db = await openVaultDB();
+        const { credId, salt, wrappedPrf } = await new Promise((res, rej) => {
+            const tx = db.transaction("keys", "readonly");
+            const store = tx.objectStore("keys");
+            const r1 = store.get("prf_credential_id");
+            const r2 = store.get("prf_salt");
+            const r3 = store.get("prf_wrapped_master_key");
+            tx.oncomplete = () => res({
+                credId: r1.result,
+                salt: r2.result,
+                wrappedPrf: r3.result
+            });
+            tx.onerror = () => rej(tx.error);
+        });
+
+        const enabled = Boolean(credId && salt && wrappedPrf);
+        const maxPrf = getMaxPrfAttempts();
+        const prfLocked = enabled && (await readPrfFailures(db)) >= maxPrf;
+
+        source?.postMessage({
+            type: 'PRF_CONFIG_RESULT',
+            enabled: enabled && !prfLocked,
+            prfLocked,
+            credentialId: (enabled && !prfLocked) ? credId : null,
+            salt: (enabled && !prfLocked) ? salt : null
+        });
+    } catch (_) {
+        source?.postMessage({
+            type: 'PRF_CONFIG_RESULT',
+            enabled: false,
+            credentialId: null,
+            salt: null
+        });
+    } finally {
+        if (db) { try { db.close(); } catch (_) {} }
+    }
+};
+Object.freeze(handleIpcGetPrfConfig);
+
+/**
+ * 🧬⚠️ Gestore IPC `REPORT_PRF_FAILURE`: registra in modo non distruttivo un fallimento
+ * dell'authenticator Passkey/Biometria lato browser, sospendendo la via biometrica al tetto configurato.
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcReportPrfFailure = async (source) => {
+    let db = null;
+    try {
+        const gate = touchPrfAttemptGate(true);
+        if (!gate.allowed) {
+            const maxPrf = getMaxPrfAttempts();
+            const current = failedPrfAttempts;
+            source?.postMessage({
+                type: 'PRF_FAILURE_COUNTED',
+                prfLocked: current >= maxPrf,
+                remaining: Math.max(0, maxPrf - current),
+                rateLimited: true,
+                waitMs: gate.waitMs
+            });
+            return;
+        }
+        db = await openVaultDB();
+        const n = await registerPrfFailure(db);
+        const maxPrf = getMaxPrfAttempts();
+        source?.postMessage({
+            type: 'PRF_FAILURE_COUNTED',
+            prfLocked: n >= maxPrf,
+            remaining: Math.max(0, maxPrf - n)
+        });
+    } catch (_) {
+    } finally {
+        if (db) { try { db.close(); } catch (_) {} }
+    }
+};
+Object.freeze(handleIpcReportPrfFailure);
+
+/**
+ * 🔓🧬 Gestore IPC `UNLOCK_PRF`: sblocca il caveau derivando la KEK dall'output WebAuthn PRF,
+ * verifica la Master Key tramite test canarino e bonifica i buffer temporanei in RAM.
+ * @param {Object} payload - Dati IPC (`prfBuffer`).
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcUnlockPrf = async (payload, source) => {
+    const startPrfTime = performance.now();
+    const prfBuffer = payload.prfBuffer;
+    if (!prfBuffer) {
+        source?.postMessage({
+            type: 'PRF_UNLOCK_RESULT',
+            success: false,
+            fallbackToPin: true,
+            error: "Buffer PRF mancante"
         });
         return;
     }
 
-        // 📟 Cambio del PIN utente.
-        if (eventDataSnapshot.type === 'CHANGE_PIN') {
-            const oldBuffer = eventDataSnapshot.oldPinBuffer;
-            const newBuffer = eventDataSnapshot.newPinBuffer;
-            if (!oldBuffer || !newBuffer) {
-                event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: "Buffer PIN non validi" });
+    const prfBytes = new Uint8Array(prfBuffer);
+    let rawMasterBytes = null;
+    let db = null;
+    let prfRejected = false;
+
+    await enqueuePinOperation(async () => {
+        try {
+            if (prfBytes.byteLength === 0) {
+                source?.postMessage({
+                    type: 'PRF_UNLOCK_RESULT',
+                    success: false,
+                    fallbackToPin: true,
+                    error: "Buffer PRF vuoto"
+                });
                 return;
             }
 
-            const oldPinBytes = new Uint8Array(oldBuffer);
-            const newPinBytes = new Uint8Array(newBuffer);
+            db = await openVaultDB();
 
-            // 🛑 CONTROLLO: Lunghezza e robustezza nuovo PIN obbligatorie (16-32 caratteri, non banale)
-            const newPinStrengthError = validateNonTrivialPin(newPinBytes);
-            if (newPinStrengthError) {
-                oldPinBytes.fill(0);
-                newPinBytes.fill(0);
-                event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: newPinStrengthError });
+            // 🔒 Biometria sospesa dopo MAX_PRF_ATTEMPTS fallimenti: fallback obbligatorio al PIN
+            if ((await readPrfFailures(db)) >= getMaxPrfAttempts()) {
+                source?.postMessage({
+                    type: 'PRF_UNLOCK_RESULT',
+                    success: false,
+                    fallbackToPin: true,
+                    prfLocked: true,
+                    error: "Troppi tentativi con Passkey/Biometria: inserisci il PIN"
+                });
                 return;
             }
 
-            // 🛑 CONTROLLO: Se i PIN sono identici, blocca subito
-            if (oldPinBytes.length === newPinBytes.length) {
-                let identical = true;
-                for (let i = 0; i < oldPinBytes.length; i++) {
-                    if (oldPinBytes[i] !== newPinBytes[i]) { identical = false; break; }
-                }
-                if (identical) {
-                    oldPinBytes.fill(0);
-                    newPinBytes.fill(0);
-                    event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, error: "Il nuovo PIN deve essere diverso da quello attuale." });
-                    return;
-                }
+            const prfGate = touchPrfAttemptGate(true);
+            if (!prfGate.allowed) {
+                source?.postMessage({
+                    type: 'PRF_UNLOCK_RESULT',
+                    success: false,
+                    fallbackToPin: true,
+                    rateLimited: true,
+                    waitMs: prfGate.waitMs,
+                    error: "Troppi tentativi ravvicinati: attendi un momento o usa il PIN"
+                });
+                return;
             }
 
-            let db = null;
-            let rawKeyBytes = null;
-            let newCiphertext = null;
-            let newWrappedKey = null;
-            await enqueuePinOperation(async () => {
-            try {
-                db = await openVaultDB();
-
-                let wrappedKey, salt;
-                await new Promise((res, rej) => {
+            const { prfSalt, wrappedPrf } = await new Promise((res, rej) => {
+                try {
                     const tx = db.transaction("keys", "readonly");
                     const store = tx.objectStore("keys");
-                    const req1 = store.get("wrapped_master_key");
-                    const req2 = store.get("vault_salt");
-
-                    req1.onsuccess = () => { wrappedKey = req1.result; };
-                    req2.onsuccess = () => { salt = req2.result; };
-
-                    tx.oncomplete = () => res();
+                    const r1 = store.get("prf_salt");
+                    const r2 = store.get("prf_wrapped_master_key");
+                    tx.oncomplete = () => res({ prfSalt: r1.result, wrappedPrf: r2.result });
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
+                } catch (err) {
+                    rej(err);
+                }
+            });
+
+            if (!prfSalt || !wrappedPrf) {
+                source?.postMessage({
+                    type: 'PRF_UNLOCK_RESULT',
+                    success: false,
+                    fallbackToPin: true,
+                    error: "Credenziale PRF non associata"
                 });
+                return;
+            }
 
-                if (!wrappedKey || !salt) throw new Error("VAULT_NOT_CONFIGURED");
+            const cleanSalt = prfSalt instanceof ArrayBuffer
+                ? new Uint8Array(prfSalt)
+                : ArrayBuffer.isView(prfSalt)
+                    ? new Uint8Array(prfSalt.buffer, prfSalt.byteOffset, prfSalt.byteLength)
+                    : new Uint8Array(prfSalt);
 
-                const cleanWrappedKey = wrappedKey instanceof ArrayBuffer
-                    ? new Uint8Array(wrappedKey)
-                    : ArrayBuffer.isView(wrappedKey)
-                        ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
-                        : new Uint8Array(wrappedKey);
+            const cleanWrapped = wrappedPrf instanceof ArrayBuffer
+                ? new Uint8Array(wrappedPrf)
+                : ArrayBuffer.isView(wrappedPrf)
+                    ? new Uint8Array(wrappedPrf.buffer, wrappedPrf.byteOffset, wrappedPrf.byteLength)
+                    : new Uint8Array(wrappedPrf);
 
-                const cleanSalt = salt instanceof ArrayBuffer
-                    ? new Uint8Array(salt)
-                    : ArrayBuffer.isView(salt)
-                        ? new Uint8Array(salt.buffer, salt.byteOffset, salt.byteLength)
-                        : new Uint8Array(salt);
+            if (cleanWrapped.byteLength <= 12) {
+                throw new Error("INVALID_PRF_WRAPPED_KEY");
+            }
 
-                if (cleanWrappedKey.byteLength <= 12) {
-                    throw new Error("INVALID_WRAPPED_KEY");
-                }
+            const kek = await deriveKeyFromPrfBytes(prfBytes, cleanSalt);
+            const iv = cleanWrapped.subarray(0, 12);
+            const ciphertext = cleanWrapped.subarray(12);
 
-                // 1️⃣ Deriviamo la KEY del VECCHIO PIN per decifrare i byte grezzi della Master Key
-                const oldKek = await deriveKeyFromPinBytes(oldPinBytes, cleanSalt);
-                const iv = cleanWrappedKey.subarray(0, 12);
-                const ciphertext = cleanWrappedKey.subarray(12);
-
-                try {
-                    rawKeyBytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, oldKek, ciphertext);
-                } catch (_) {
-                    // 🚨 Vecchio PIN errato: stesso contatore/lockout di SUBMIT_PIN (fix anti brute-force via CHANGE_PIN)
-                    const attempts = await registerPinFailure(db);
-                    if (attempts >= 3) {
-                        throw new Error("PIN_LOCKOUT_WIPED");
-                    }
-                    const invalidOldErr = new Error("INVALID_OLD_PIN");
-                    invalidOldErr.attemptsLeft = Math.max(0, 3 - attempts);
-                    throw invalidOldErr;
-                }
-
-                // 2️⃣ Deriviamo la KEY del NUOVO PIN e cifriamo i byte per il salvataggio
-                const newSalt = crypto.getRandomValues(new Uint8Array(16));
-                const newKek = await deriveKeyFromPinBytes(newPinBytes, newSalt);
-                const newIv = crypto.getRandomValues(new Uint8Array(12));
-
-                newCiphertext = await crypto.subtle.encrypt(
-                    { name: "AES-GCM", iv: newIv },
-                    newKek,
-                    rawKeyBytes
+            try {
+                rawMasterBytes = await crypto.subtle.decrypt(
+                    { name: "AES-GCM", iv },
+                    kek,
+                    ciphertext
                 );
+            } catch (decErr) {
+                prfRejected = true;
+                throw decErr;
+            }
 
-                // Assembla il nuovo pacchetto unificato [12B IV + Ciphertext]
-                newWrappedKey = new Uint8Array(newIv.length + newCiphertext.byteLength);
-                newWrappedKey.set(newIv);
-                newWrappedKey.set(new Uint8Array(newCiphertext), newIv.length);
+            const key = await crypto.subtle.importKey(
+                "raw",
+                rawMasterBytes,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["encrypt", "decrypt"]
+            );
 
-                // 3️⃣ Scrittura sicura nello store e azzeramento contatore tentativi falliti
-                await new Promise((res, rej) => {
+            // 🐺 Test canarino di validazione isolato
+            const canaryText = CONFIG.vaultCanaryText;
+            const canaryIv = crypto.getRandomValues(new Uint8Array(12));
+            const canaryPlain = new TextEncoder().encode(canaryText);
+            const canaryCipher = await crypto.subtle.encrypt(
+                { name: "AES-GCM", iv: canaryIv },
+                key,
+                canaryPlain
+            );
+            canaryPlain.fill(0);
+
+            const combined = new Uint8Array(canaryIv.length + canaryCipher.byteLength);
+            combined.set(canaryIv);
+            combined.set(new Uint8Array(canaryCipher), canaryIv.length);
+
+            const decryptedCanary = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv: combined.subarray(0, 12) },
+                key,
+                combined.subarray(12)
+            );
+            combined.fill(0);
+
+            const decryptedText = new TextDecoder().decode(decryptedCanary);
+            new Uint8Array(decryptedCanary).fill(0);
+
+            if (decryptedText !== canaryText) {
+                throw new Error("CANARY_MISMATCH");
+            }
+
+            encryptionKey = key;
+            if (typeof lastVaultCheck !== "undefined") {
+                lastVaultCheck = Date.now();
+            }
+            await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawMasterBytes);
+            await resetPrfFailures(db);
+
+            if (typeof injectTimingNoise === 'function') {
+                await injectTimingNoise(startPrfTime, 150);
+            }
+
+            source?.postMessage({
+                type: 'PRF_UNLOCK_RESULT',
+                success: true,
+                fallbackToPin: false,
+                error: null
+            });
+            console.info("🔓🧬 SW: Caveau sbloccato tramite WebAuthn PRF.");
+        } catch (_) {
+            if (typeof injectTimingNoise === 'function') {
+                await injectTimingNoise(startPrfTime, 150);
+            }
+            const maxPrf = getMaxPrfAttempts();
+            let prfLockedNow = false;
+            let prfAttemptsLeft;
+            if (prfRejected) {
+                const n = await registerPrfFailure(db);
+                prfLockedNow = n >= maxPrf;
+                prfAttemptsLeft = Math.max(0, maxPrf - n);
+            }
+            source?.postMessage({
+                type: 'PRF_UNLOCK_RESULT',
+                success: false,
+                errorCategory: 'PRF',
+                fallbackToPin: true,
+                prfLocked: prfLockedNow,
+                prfAttemptsLeft,
+                error: prfLockedNow
+                    ? "Troppi tentativi con Passkey/Biometria: inserisci il PIN"
+                    : prfRejected
+                        ? "Verifica Passkey/Biometria non riuscita, riprova o inserisci il PIN"
+                        : "Errore tecnico PRF, fallback al PIN"
+            });
+        } finally {
+            if (rawMasterBytes) {
+                try { new Uint8Array(rawMasterBytes).fill(0); } catch (_) {}
+            }
+            try { prfBytes.fill(0); } catch (_) {}
+            if (db) { try { db.close(); } catch (_) {} }
+        }
+    });
+};
+Object.freeze(handleIpcUnlockPrf);
+
+/**
+ * 🔐📝 Gestore IPC `REGISTER_PRF`: verifica il PIN dell'operatore, avvolge la Master Key
+ * con la chiave derivata da WebAuthn PRF e salva la credenziale su IndexedDB.
+ * @param {Object} payload - Dati IPC (`credentialIdBuffer`, `prfSaltBuffer`, `prfBuffer`, `pinBuffer`).
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const handleIpcRegisterPrf = async (payload, source) => {
+    const startRegTime = performance.now();
+    const credBuffer = payload.credentialIdBuffer;
+    const saltBuffer = payload.prfSaltBuffer;
+    const prfBuffer = payload.prfBuffer;
+    const pinBuffer = payload.pinBuffer;
+
+    if (!credBuffer || !saltBuffer || !prfBuffer || !pinBuffer) {
+        source?.postMessage({
+            type: 'PRF_REGISTER_RESULT',
+            success: false,
+            error: "Parametri di registrazione PRF incompleti o PIN mancante"
+        });
+        return;
+    }
+
+    const credIdBytes = new Uint8Array(credBuffer);
+    const prfSaltBytes = new Uint8Array(saltBuffer);
+    const prfBytes = new Uint8Array(prfBuffer);
+    const pinBytes = new Uint8Array(pinBuffer);
+    let rawMasterBytes = null;
+    let wrappedForPrf = null;
+    let db = null;
+
+    await enqueuePinOperation(async () => {
+        try {
+            if (credIdBytes.byteLength === 0 || prfSaltBytes.byteLength === 0 || prfBytes.byteLength === 0 || pinBytes.byteLength === 0) {
+                source?.postMessage({
+                    type: 'PRF_REGISTER_RESULT',
+                    success: false,
+                    error: "Buffer PRF o PIN vuoti"
+                });
+                return;
+            }
+
+            db = await openVaultDB();
+            const { wrappedKey, vaultSalt } = await new Promise((res, rej) => {
+                try {
+                    const tx = db.transaction("keys", "readonly");
+                    const store = tx.objectStore("keys");
+                    const r1 = store.get("wrapped_master_key");
+                    const r2 = store.get("vault_salt");
+                    tx.oncomplete = () => res({ wrappedKey: r1.result, vaultSalt: r2.result });
+                    tx.onerror = () => rej(tx.error);
+                    tx.onabort = () => rej(tx.error);
+                } catch (err) {
+                    rej(err);
+                }
+            });
+
+            if (!wrappedKey || !vaultSalt) {
+                source?.postMessage({
+                    type: 'PRF_REGISTER_RESULT',
+                    success: false,
+                    error: "Caveau non inizializzato: esegui prima il setup con PIN"
+                });
+                return;
+            }
+
+            const cleanWrappedKey = wrappedKey instanceof ArrayBuffer
+                ? new Uint8Array(wrappedKey)
+                : ArrayBuffer.isView(wrappedKey)
+                    ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
+                    : new Uint8Array(wrappedKey);
+
+            const cleanVaultSalt = vaultSalt instanceof ArrayBuffer
+                ? new Uint8Array(vaultSalt)
+                : ArrayBuffer.isView(vaultSalt)
+                    ? new Uint8Array(vaultSalt.buffer, vaultSalt.byteOffset, vaultSalt.byteLength)
+                    : new Uint8Array(vaultSalt);
+
+            if (cleanWrappedKey.byteLength <= 12) {
+                throw new Error("INVALID_WRAPPED_MASTER_KEY");
+            }
+
+            const pinKek = await deriveKeyFromPinBytes(pinBytes, cleanVaultSalt);
+            const iv = cleanWrappedKey.subarray(0, 12);
+            const ciphertext = cleanWrappedKey.subarray(12);
+
+            try {
+                rawMasterBytes = await crypto.subtle.decrypt(
+                    { name: "AES-GCM", iv },
+                    pinKek,
+                    ciphertext
+                );
+            } catch (_) {
+                const pinAttempts = await registerPinFailure(db);
+                const pinErr = new Error(pinAttempts >= 3 ? "PIN_LOCKOUT_WIPED" : "INVALID_PIN_FOR_PRF");
+                pinErr.attemptsLeft = Math.max(0, 3 - pinAttempts);
+                throw pinErr;
+            }
+
+            wrappedForPrf = await wrapMasterKeyWithPrf(rawMasterBytes, prfBytes, prfSaltBytes);
+
+            const credIdCopy = new Uint8Array(credIdBytes);
+            const saltCopy = new Uint8Array(prfSaltBytes);
+
+            await new Promise((res, rej) => {
+                try {
                     const tx = db.transaction("keys", "readwrite");
                     const store = tx.objectStore("keys");
-                    store.put(newWrappedKey, "wrapped_master_key");
-                    store.put(newSalt, "vault_salt");
-                    store.put(0, "failed_pin_attempts");
-                    store.put(0, "failed_prf_attempts"); // ✅ PIN valido: biometria di nuovo disponibile
-
+                    store.put(credIdCopy, "prf_credential_id");
+                    store.put(saltCopy, "prf_salt");
+                    store.put(wrappedForPrf, "prf_wrapped_master_key");
+                    store.put(0, "failed_prf_attempts");
                     tx.oncomplete = () => res();
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
-                });
-
-                failedPinAttempts = 0;
-                failedPrfAttempts = 0;
-
-                // 4️⃣ AGGIORNAMENTO CHIAVE IN RAM:
-                encryptionKey = await crypto.subtle.importKey(
-                    "raw",
-                    rawKeyBytes,
-                    { name: "AES-GCM", length: 256 },
-                    false,
-                    ["encrypt", "decrypt"]
-                );
-                await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawKeyBytes);
-
-                event.source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: true });
-                console.info("🔑🔄 SW: PIN cambiato con successo !");
-            } catch (err) {
-                const isWiped = err?.message === "PIN_LOCKOUT_WIPED";
-                const isInvalidOld = err?.message === "INVALID_OLD_PIN";
-                const isNotConfigured = err?.message === "VAULT_NOT_CONFIGURED";
-                const errorMsg = isNotConfigured
-                    ? "Caveau non configurato."
-                    : isWiped
-                        ? "Troppi tentativi PIN: caveau azzerato."
-                        : isInvalidOld
-                            ? "Vecchio PIN errato."
-                            : "Errore interno durante l'aggiornamento del PIN.";
-                console.error(`❌🔑 SW Errore Cambio PIN: ${errorMsg}`);
-                event.source?.postMessage({
-                    type: 'CHANGE_PIN_RESULT',
-                    success: false,
-                    errorCategory: 'PIN',
-                    wiped: isWiped,
-                    attemptsLeft: isInvalidOld ? err.attemptsLeft : undefined,
-                    error: errorMsg
-                });
-            } finally {
-                if (rawKeyBytes instanceof ArrayBuffer) {
-                    try { new Uint8Array(rawKeyBytes).fill(0); } catch (_) {}
-                    rawKeyBytes = null;
-                }
-                if (newCiphertext instanceof ArrayBuffer) {
-                    try { new Uint8Array(newCiphertext).fill(0); } catch (_) {}
-                    newCiphertext = null;
-                }
-                if (newWrappedKey instanceof Uint8Array) {
-                    try { newWrappedKey.fill(0); } catch (_) {}
-                    newWrappedKey = null;
-                }
-                if (db) { try { db.close(); } catch (_) {} }
-                try { oldPinBytes.fill(0); } catch (_) {}
-                try { newPinBytes.fill(0); } catch (_) {}
-            }
-            });
-            return;
-        }
-
-        // 🔐🧬 Lettura configurazione WebAuthn PRF dal caveau (senza esporre chiavi)
-        if (eventDataSnapshot.type === 'GET_PRF_CONFIG') {
-            let db = null;
-            try {
-                db = await openVaultDB();
-                const { credId, salt, wrappedPrf } = await new Promise((res, rej) => {
-                    const tx = db.transaction("keys", "readonly");
-                    const store = tx.objectStore("keys");
-                    const r1 = store.get("prf_credential_id");
-                    const r2 = store.get("prf_salt");
-                    const r3 = store.get("prf_wrapped_master_key");
-                    tx.oncomplete = () => res({
-                        credId: r1.result,
-                        salt: r2.result,
-                        wrappedPrf: r3.result
-                    });
-                    tx.onerror = () => rej(tx.error);
-                });
-
-                const enabled = Boolean(credId && salt && wrappedPrf);
-                // 🔒 Dopo MAX_PRF_ATTEMPTS fallimenti la biometria è sospesa: la UI deve chiedere il PIN
-                const maxPrf = getMaxPrfAttempts();
-                const prfLocked = enabled && (await readPrfFailures(db)) >= maxPrf;
-                event.source?.postMessage({
-                    type: 'PRF_CONFIG_RESULT',
-                    enabled: enabled && !prfLocked,
-                    prfLocked,
-                    credentialId: (enabled && !prfLocked) ? credId : null,
-                    salt: (enabled && !prfLocked) ? salt : null
-                });
-            } catch (_) {
-                event.source?.postMessage({
-                    type: 'PRF_CONFIG_RESULT',
-                    enabled: false,
-                    credentialId: null,
-                    salt: null
-                });
-            } finally {
-                if (db) { try { db.close(); } catch (_) {} }
-            }
-            return;
-        }
-
-
-        // 🧬⚠️ La pagina segnala che l'autenticazione Passkey/Biometria è FALLITA lato browser (sensore rotto, errore, annullata):
-        // la conteggiamo qui. Mai distruttivo: raggiunto MAX_PRF_ATTEMPTS la biometria si sospende e serve il PIN.
-        if (eventDataSnapshot.type === 'REPORT_PRF_FAILURE') {
-            let db = null;
-            try {
-                const gate = touchPrfAttemptGate(true);
-                if (!gate.allowed) {
-                    const maxPrf = getMaxPrfAttempts();
-                    const current = failedPrfAttempts;
-                    event.source?.postMessage({
-                        type: 'PRF_FAILURE_COUNTED',
-                        prfLocked: current >= maxPrf,
-                        remaining: Math.max(0, maxPrf - current),
-                        rateLimited: true,
-                        waitMs: gate.waitMs
-                    });
-                    return;
-                }
-                db = await openVaultDB();
-                const n = await registerPrfFailure(db);
-                const maxPrf = getMaxPrfAttempts();
-                event.source?.postMessage({
-                    type: 'PRF_FAILURE_COUNTED',
-                    prfLocked: n >= maxPrf,
-                    remaining: Math.max(0, maxPrf - n)
-                });
-            } catch (_) {
-            } finally {
-                if (db) { try { db.close(); } catch (_) {} }
-            }
-            return;
-        }
-
-        // 🔓🧬 Sblocco caveau tramite output WebAuthn PRF con bonifica immediata dei buffer
-        if (eventDataSnapshot.type === 'UNLOCK_PRF') {
-            const startPrfTime = performance.now();
-            const prfBuffer = eventDataSnapshot.prfBuffer;
-            if (!prfBuffer) {
-                event.source?.postMessage({
-                    type: 'PRF_UNLOCK_RESULT',
-                    success: false,
-                    fallbackToPin: true,
-                    error: "Buffer PRF mancante"
-                });
-                return;
-            }
-
-            const prfBytes = new Uint8Array(prfBuffer);
-            let rawMasterBytes = null;
-            let db = null;
-            let prfRejected = false; // 🚩 true SOLO se la decrypt col PRF fallisce (autenticatore sbagliato); errori transitori NON contano
-
-            await enqueuePinOperation(async () => {
-            try {
-                if (prfBytes.byteLength === 0) {
-                    event.source?.postMessage({
-                        type: 'PRF_UNLOCK_RESULT',
-                        success: false,
-                        fallbackToPin: true,
-                        error: "Buffer PRF vuoto"
-                    });
-                    return;
-                }
-
-                db = await openVaultDB();
-
-                // 🔒 Biometria sospesa dopo MAX_PRF_ATTEMPTS fallimenti: si accetta solo il PIN (nessuna distruzione!)
-                if ((await readPrfFailures(db)) >= getMaxPrfAttempts()) {
-                    event.source?.postMessage({
-                        type: 'PRF_UNLOCK_RESULT',
-                        success: false,
-                        fallbackToPin: true,
-                        prfLocked: true,
-                        error: "Troppi tentativi con Passkey/Biometria: inserisci il PIN"
-                    });
-                    return;
-                }
-                const prfGate = touchPrfAttemptGate(true);
-                if (!prfGate.allowed) {
-                    event.source?.postMessage({
-                        type: 'PRF_UNLOCK_RESULT',
-                        success: false,
-                        fallbackToPin: true,
-                        rateLimited: true,
-                        waitMs: prfGate.waitMs,
-                        error: "Troppi tentativi ravvicinati: attendi un momento o usa il PIN"
-                    });
-                    return;
-                }
-                const { prfSalt, wrappedPrf } = await new Promise((res, rej) => {
-                    try {
-                        const tx = db.transaction("keys", "readonly");
-                        const store = tx.objectStore("keys");
-                        const r1 = store.get("prf_salt");
-                        const r2 = store.get("prf_wrapped_master_key");
-                        tx.oncomplete = () => res({ prfSalt: r1.result, wrappedPrf: r2.result });
-                        tx.onerror = () => rej(tx.error);
-                        tx.onabort = () => rej(tx.error);
-                    } catch (err) {
-                        rej(err);
-                    }
-                });
-
-                if (!prfSalt || !wrappedPrf) {
-                    event.source?.postMessage({
-                        type: 'PRF_UNLOCK_RESULT',
-                        success: false,
-                        fallbackToPin: true,
-                        error: "Credenziale PRF non associata"
-                    });
-                    return;
-                }
-
-                const cleanSalt = prfSalt instanceof ArrayBuffer
-                    ? new Uint8Array(prfSalt)
-                    : ArrayBuffer.isView(prfSalt)
-                        ? new Uint8Array(prfSalt.buffer, prfSalt.byteOffset, prfSalt.byteLength)
-                        : new Uint8Array(prfSalt);
-
-                const cleanWrapped = wrappedPrf instanceof ArrayBuffer
-                    ? new Uint8Array(wrappedPrf)
-                    : ArrayBuffer.isView(wrappedPrf)
-                        ? new Uint8Array(wrappedPrf.buffer, wrappedPrf.byteOffset, wrappedPrf.byteLength)
-                        : new Uint8Array(wrappedPrf);
-
-                if (cleanWrapped.byteLength <= 12) {
-                    throw new Error("INVALID_PRF_WRAPPED_KEY");
-                }
-
-                const kek = await deriveKeyFromPrfBytes(prfBytes, cleanSalt);
-                const iv = cleanWrapped.subarray(0, 12);
-                const ciphertext = cleanWrapped.subarray(12);
-
-                try {
-                    rawMasterBytes = await crypto.subtle.decrypt(
-                        { name: "AES-GCM", iv },
-                        kek,
-                        ciphertext
-                    );
-                } catch (decErr) {
-                    prfRejected = true;
-                    throw decErr;
-                }
-
-                const key = await crypto.subtle.importKey(
-                    "raw",
-                    rawMasterBytes,
-                    { name: "AES-GCM", length: 256 },
-                    false,
-                    ["encrypt", "decrypt"]
-                );
-
-                // 🐺 Test canarino di validazione isolato
-                const canaryText = CONFIG.vaultCanaryText;
-                const canaryIv = crypto.getRandomValues(new Uint8Array(12));
-                const canaryPlain = new TextEncoder().encode(canaryText);
-                const canaryCipher = await crypto.subtle.encrypt(
-                    { name: "AES-GCM", iv: canaryIv },
-                    key,
-                    canaryPlain
-                );
-                canaryPlain.fill(0);
-
-                const combined = new Uint8Array(canaryIv.length + canaryCipher.byteLength);
-                combined.set(canaryIv);
-                combined.set(new Uint8Array(canaryCipher), canaryIv.length);
-
-                const decryptedCanary = await crypto.subtle.decrypt(
-                    { name: "AES-GCM", iv: combined.subarray(0, 12) },
-                    key,
-                    combined.subarray(12)
-                );
-                combined.fill(0);
-
-                const decryptedText = new TextDecoder().decode(decryptedCanary);
-                new Uint8Array(decryptedCanary).fill(0);
-
-                if (decryptedText !== canaryText) {
-                    throw new Error("CANARY_MISMATCH");
-                }
-
-                encryptionKey = key;
-                if (typeof lastVaultCheck !== "undefined") {
-                    lastVaultCheck = Date.now();
-                }
-                await sessionKeyStore.set(encryptionKey, SESSION_TTL_MS, rawMasterBytes);
-                await resetPrfFailures(db); // ✅ autenticazione riuscita: contatore biometria azzerato
-
-                if (typeof injectTimingNoise === 'function') {
-                    await injectTimingNoise(startPrfTime, 150);
-                }
-
-                event.source?.postMessage({
-                    type: 'PRF_UNLOCK_RESULT',
-                    success: true,
-                    fallbackToPin: false,
-                    error: null
-                });
-                console.info("🔓🧬 SW: Caveau sbloccato tramite WebAuthn PRF.");
-            } catch (_) {
-                if (typeof injectTimingNoise === 'function') {
-                    await injectTimingNoise(startPrfTime, 150);
-                }
-                // 🧬 Conta il fallimento (solo se è davvero la PRF a essere rifiutata): MAI wipe, al massimo sospende la biometria
-                const maxPrf = getMaxPrfAttempts();
-                let prfLockedNow = false;
-                let prfAttemptsLeft;
-                if (prfRejected) {
-                    const n = await registerPrfFailure(db);
-                    prfLockedNow = n >= maxPrf;
-                    prfAttemptsLeft = Math.max(0, maxPrf - n);
-                }
-                event.source?.postMessage({
-                    type: 'PRF_UNLOCK_RESULT',
-                    success: false,
-                    errorCategory: 'PRF',
-                    fallbackToPin: true,
-                    prfLocked: prfLockedNow,
-                    prfAttemptsLeft,
-                    error: prfLockedNow
-                        ? "Troppi tentativi con Passkey/Biometria: inserisci il PIN"
-                        : prfRejected
-                            ? "Verifica Passkey/Biometria non riuscita, riprova o inserisci il PIN"
-                            : "Errore tecnico PRF, fallback al PIN"
-                });
-            } finally {
-                if (rawMasterBytes) {
-                    try { new Uint8Array(rawMasterBytes).fill(0); } catch (_) {}
-                }
-                try { prfBytes.fill(0); } catch (_) {}
-                if (db) { try { db.close(); } catch (_) {} }
-            }
-            });
-            return;
-        }
-
-        // 🔐📝 Registrazione e associazione credenziale WebAuthn PRF al caveau esistente
-        if (eventDataSnapshot.type === 'REGISTER_PRF') {
-            const startRegTime = performance.now();
-            const credBuffer = eventDataSnapshot.credentialIdBuffer;
-            const saltBuffer = eventDataSnapshot.prfSaltBuffer;
-            const prfBuffer = eventDataSnapshot.prfBuffer;
-            const pinBuffer = eventDataSnapshot.pinBuffer;
-
-            if (!credBuffer || !saltBuffer || !prfBuffer || !pinBuffer) {
-                event.source?.postMessage({
-                    type: 'PRF_REGISTER_RESULT',
-                    success: false,
-                    error: "Parametri di registrazione PRF incompleti o PIN mancante"
-                });
-                return;
-            }
-
-            const credIdBytes = new Uint8Array(credBuffer);
-            const prfSaltBytes = new Uint8Array(saltBuffer);
-            const prfBytes = new Uint8Array(prfBuffer);
-            const pinBytes = new Uint8Array(pinBuffer);
-            let rawMasterBytes = null;
-            let wrappedForPrf = null;
-            let db = null;
-
-            await enqueuePinOperation(async () => {
-            try {
-                if (credIdBytes.byteLength === 0 || prfSaltBytes.byteLength === 0 || prfBytes.byteLength === 0 || pinBytes.byteLength === 0) {
-                    event.source?.postMessage({
-                        type: 'PRF_REGISTER_RESULT',
-                        success: false,
-                        error: "Buffer PRF o PIN vuoti"
-                    });
-                    return;
-                }
-
-                db = await openVaultDB();
-                const { wrappedKey, vaultSalt } = await new Promise((res, rej) => {
-                    try {
-                        const tx = db.transaction("keys", "readonly");
-                        const store = tx.objectStore("keys");
-                        const r1 = store.get("wrapped_master_key");
-                        const r2 = store.get("vault_salt");
-                        tx.oncomplete = () => res({ wrappedKey: r1.result, vaultSalt: r2.result });
-                        tx.onerror = () => rej(tx.error);
-                        tx.onabort = () => rej(tx.error);
-                    } catch (err) {
-                        rej(err);
-                    }
-                });
-
-                if (!wrappedKey || !vaultSalt) {
-                    event.source?.postMessage({
-                        type: 'PRF_REGISTER_RESULT',
-                        success: false,
-                        error: "Caveau non inizializzato: esegui prima il setup con PIN"
-                    });
-                    return;
-                }
-
-                const cleanWrappedKey = wrappedKey instanceof ArrayBuffer
-                    ? new Uint8Array(wrappedKey)
-                    : ArrayBuffer.isView(wrappedKey)
-                        ? new Uint8Array(wrappedKey.buffer, wrappedKey.byteOffset, wrappedKey.byteLength)
-                        : new Uint8Array(wrappedKey);
-
-                const cleanVaultSalt = vaultSalt instanceof ArrayBuffer
-                    ? new Uint8Array(vaultSalt)
-                    : ArrayBuffer.isView(vaultSalt)
-                        ? new Uint8Array(vaultSalt.buffer, vaultSalt.byteOffset, vaultSalt.byteLength)
-                        : new Uint8Array(vaultSalt);
-
-                if (cleanWrappedKey.byteLength <= 12) {
-                    throw new Error("INVALID_WRAPPED_MASTER_KEY");
-                }
-
-                const pinKek = await deriveKeyFromPinBytes(pinBytes, cleanVaultSalt);
-                const iv = cleanWrappedKey.subarray(0, 12);
-                const ciphertext = cleanWrappedKey.subarray(12);
-
-                try {
-                    rawMasterBytes = await crypto.subtle.decrypt(
-                        { name: "AES-GCM", iv },
-                        pinKek,
-                        ciphertext
-                    );
-                } catch (_) {
-                    // 🚨 PIN errato anche qui: stesso lockout condiviso (fix brute force via REGISTER_PRF)
-                    const pinAttempts = await registerPinFailure(db);
-                    const pinErr = new Error(pinAttempts >= 3 ? "PIN_LOCKOUT_WIPED" : "INVALID_PIN_FOR_PRF");
-                    pinErr.attemptsLeft = Math.max(0, 3 - pinAttempts);
-                    throw pinErr;
-                }
-
-                wrappedForPrf = await wrapMasterKeyWithPrf(rawMasterBytes, prfBytes, prfSaltBytes);
-
-                const credIdCopy = new Uint8Array(credIdBytes);
-                const saltCopy = new Uint8Array(prfSaltBytes);
-
-                await new Promise((res, rej) => {
-                    try {
-                        const tx = db.transaction("keys", "readwrite");
-                        const store = tx.objectStore("keys");
-                        store.put(credIdCopy, "prf_credential_id");
-                        store.put(saltCopy, "prf_salt");
-                        store.put(wrappedForPrf, "prf_wrapped_master_key");
-                        store.put(0, "failed_prf_attempts"); // ✅ nuova credenziale: contatore azzerato
-                        tx.oncomplete = () => res();
-                        tx.onerror = () => rej(tx.error);
-                        tx.onabort = () => rej(tx.error);
-                    } catch (err) {
-                        rej(err);
-                    }
-                });
-
-                if (typeof injectTimingNoise === 'function') {
-                    await injectTimingNoise(startRegTime, 200);
-                }
-
-                event.source?.postMessage({
-                    type: 'PRF_REGISTER_RESULT',
-                    success: true
-                });
-                failedPrfAttempts = 0;
-                console.info("🔐✅ SW: Credenziale WebAuthn PRF associata al caveau.");
-            } catch (err) {
-                if (typeof injectTimingNoise === 'function') {
-                    await injectTimingNoise(startRegTime, 200);
-                }
-                const isPinWiped = err?.message === "PIN_LOCKOUT_WIPED";
-                const isInvalidPin = err?.message === "INVALID_PIN_FOR_PRF";
-                const isPinError = isPinWiped || isInvalidPin;
-                event.source?.postMessage({
-                    type: 'PRF_REGISTER_RESULT',
-                    success: false,
-                    errorCategory: isPinError ? 'PIN' : 'PRF',
-                    wiped: isPinWiped,
-                    attemptsLeft: isInvalidPin ? err.attemptsLeft : undefined,
-                    error: isPinWiped
-                        ? "Troppi tentativi PIN: caveau azzerato."
-                        : isInvalidPin
-                            ? "PIN errato: impossibile autorizzare la registrazione Passkey."
-                            : "Impossibile associare la credenziale PRF (verifica supporto authenticator)"
-                });
-            } finally {
-                if (rawMasterBytes) {
-                    try { new Uint8Array(rawMasterBytes).fill(0); } catch (_) {}
-                }
-                if (wrappedForPrf) {
-                    try { wrappedForPrf.fill(0); } catch (_) {}
-                }
-                try { prfBytes.fill(0); } catch (_) {}
-                try { prfSaltBytes.fill(0); } catch (_) {}
-                try { credIdBytes.fill(0); } catch (_) {}
-                try { pinBytes.fill(0); } catch (_) {}
-                if (db) { try { db.close(); } catch (_) {} }
-            }
-            });
-            return;
-        }
-
-        
-    // 🔄📥 Comando Di Sync Download...
-        if (eventDataSnapshot.type === 'INIT_DB') {
-
-            const customCoreAssets = eventDataSnapshot.overrideCoreAssets; // SDK wrapper passa i coreAssets.
-
-            // ✅ Validazione PRIMA di modificare lo stato globale: se fallisce, isSyncing non resta bloccato a true.
-            if (customCoreAssets && Array.isArray(customCoreAssets) && customCoreAssets.length > ( CONFIG.MAX_ALLOWED_ASSETS || 500 ) ) {
-                console.error("🚫⚠️ SW: CORE_ASSETS_LIMIT_EXCEEDED");
-                (await self.clients.matchAll()).forEach(c => c.postMessage({ type: 'SYNC_RETRY' }));
-                return;
-            }
-
-            const mySyncId = ++activeSyncId;
-            if (isSyncing || syncAbortController) {
-                try {
-                    if (syncAbortController) {
-                        syncAbortController.abort();
-                        console.info("🚫⚠️ PWA: Abort old Process...");
-                    }
-                } catch (_) {}
-            }
-
-            const localController = new AbortController();
-            const combinedSignal = globalAbortController?.signal
-                ? AbortSignal.any([globalAbortController.signal, localController.signal])
-                : localController.signal;
-            const localSyncController = {
-                signal: combinedSignal,
-                abort: () => localController.abort()
-            };
-            syncAbortController = localSyncController;
-
-            isSyncing = true;
-            const currentVersion = eventDataSnapshot.version;
-            isLogicEnabled = true;
-
-            if (customCoreAssets && Array.isArray(customCoreAssets)) {
-                activeCoreAssets = customCoreAssets
-                    .map(asset => validateAndSanitizeAssetPath(asset))
-                    .filter(Boolean);
-
-                if (activeCoreAssets.length === 0) {
-                    activeCoreAssets = CONFIG.coreAssets;
-                }
-            } else {
-                activeCoreAssets = CONFIG.coreAssets;
-            }
-            CORE_ASSETS_SET = new Set(activeCoreAssets);
-
-            /**
-             * 🔄📥 Esegue il ciclo completo di sincronizzazione intelligente: verifica rete e versione
-             * remota, scarica gli asset core, effettua la scansione ricorsiva degli asset collegati
-             * e rimuove dalla cache eventuali file obsoleti.
-             * @param {ExtendableMessageEvent} event - Evento IPC `INIT_DB` che ha attivato il sync.
-             * @returns {Promise<void>}
-             */
-            const performSync = async (event) => {
-                // ⏱️ Marcatore di rete.
-                const startNetworkTime = performance.now();
-                let vaultLockedAbort = false;
-                let hasActuallyChanged = false;
-                let realServerVersion = currentVersion;
-                const clients = await self.clients.matchAll();
-                /**
-                 * 📢📡 Trasmette un messaggio di telemetria IPC (`SYNC_START`, `SYNC_PROGRESS`, `SYNC_END`, `SYNC_RETRY`)
-                 * a tutti i client controllati dal Service Worker.
-                 * @param {Object} msg - Payload IPC da inviare alle finestre attive.
-                 * @returns {void}
-                 */
-                const broadcast = (msg) => clients.forEach(c => {
-                    try { c.postMessage(msg); } catch (_) {}
-                });
-
-                // 🔑 Acquisisce il riferimento alla chiave attiva all'avvio del sync così il download massivo
-                // può completarsi anche se la sessione standard scade durante il ciclo, senza esporla fuori dal sync.
-                const vaultReadyAtStart = await verifyVaultIntegrity();
-                let syncEncryptionKey = (vaultReadyAtStart && encryptionKey) ? encryptionKey : null;
-                /**
-                 * 🧹🔑 Azzera immediatamente il riferimento locale alla chiave AES-GCM dedicata al sync
-                 * in caso di completamento, errore o interruzione anticipata.
-                 * @returns {void}
-                 */
-                const clearSyncKey = () => {
-                    syncEncryptionKey = null;
-                };
-
-                let uniqueList = [];
-                let List_File_Download = null;
-                let completed = 0;
-                let completed_ok = 0;
-                let failed = 0;
-                let rfailed = 0;
-                let variantsFound = 0;
-
-                const netProfile = getNetworkProfile(self.navigator);
-                const isCriticalLow = (netProfile.limit === CONFIG.networkResilient.profiles['Verylow'].limit);
-                broadcast({ type: 'SYNC_START' });
-                try {
-                    if ((!await checkRealOnline('sync')) || isCriticalLow) {
-                        console.log("📡❌ SW: Rete assente al decollo. Abort !");
-                        clearSyncKey();
-                        if (syncAbortController) syncAbortController.abort();
-                        isSyncing = false;
-                        broadcast({ type: 'SYNC_RETRY' });
-                        return;
-                    }
-                    const cache = await caches.open(CONFIG.cacheName);
-
-                    const cacheKeys = await cache.keys();
-                    const isCacheEmpty = cacheKeys.length === 0;
-
-                    let IsCFUD = false;
-                    const jsonAssets = activeCoreAssets.filter(a => a.toLowerCase().includes('.json'));
-                    if (jsonAssets.length > 0 && !isNewInstallation && !isCacheEmpty) {
-                        let radarSuccess = false;
-
-                        for (const mainEntry of jsonAssets) {
-                            try {
-                                const radarRes = await fetch(mainEntry + '?t=' + Date.now(), {
-                                    cache: 'no-store',
-                                    signal: syncAbortController?.signal
-                                });
-
-                                if (radarRes.ok && radarRes.status === 200) {
-                                    const radarText = await radarRes.text();
-                                    const match = radarText.match(/"version"\s*:\s*['"]([^'"]+)['"]/i);
-                                    const serverV = match ? match[1] : null;
-                                    
-                                    if (serverV) {
-                                        radarSuccess = true;
-                                        // ✅ verifica che currentVersion esista prima di confrontare i Major Update.
-                                        if (currentVersion && serverV !== currentVersion) {
-                                            const vServer = serverV.split('.');
-                                            const vLocal = String(currentVersion).split('.');
-
-                                            if (vServer[0] !== vLocal[0] || vServer[1] !== vLocal[1]) {
-                                                console.info(`💥 SW Radar: Rilevato Major Update (${currentVersion} -> ${serverV}). Tabula Rasa Core File !`);
-                                                clearSyncKey();
-                                                await CoreAssets_Destroy_Caches(serverV);
-                                                return;
-                                            }
-                                        }
-
-                                        console.info(`⚙️🎯 SW Radar: Patch rilevata (${serverV})`);
-                                        realServerVersion = serverV;
-                                        IsCFUD = true;
-                                        hasActuallyChanged = true;
-                                        break;
-                                    }
-                                }
-                            } catch (e) {
-                                // 🏴‍☠️ ANTI-PROFILING:
-                                console.warn("⚠️ SW: Fallimento sul file JSON corrente, proseguo con il successivo.", createCleanError("CoreFileError", "Procedura di sincronizzazione degradata"));
-                            }
-                        }
-                    }
-                    console.info(`⚙️📥 SW: Avvio download file core...`);
-                    broadcast({ type: 'SYNC_PROGRESS' });
-                    const coreResults = [];
-                    let coreLimit = getNetworkProfile(self.navigator).limit;
-                    for (let i = 0; i < activeCoreAssets.length; i += coreLimit) {
-                        if (syncAbortController?.signal.aborted) {
-                            throw new Error("SYNC_ABORTED_DURING_CORE");
-                        }
-                        coreLimit = getNetworkProfile(self.navigator).limit;
-                        const coreChunk = activeCoreAssets.slice(i, i + coreLimit);
-                        // 🔐 Passa la chiave dedicata di sync ai download dei file core
-                        const chunkPromises = coreChunk.map(url => smartDownload(url, cache, true, realServerVersion, 0, syncEncryptionKey));
-                        let coreAbortListener;
-                        const coreAbortPromise = new Promise((_, reject) => {
-                            if (syncAbortController?.signal.aborted) {
-                                reject(new Error("SYNC_ABORTED_DURING_CORE"));
-                                return;
-                            }
-                            coreAbortListener = () => reject(new Error("SYNC_ABORTED_DURING_CORE"));
-                            syncAbortController?.signal.addEventListener('abort', coreAbortListener);
-                        });
-                        let chunkResults;
-                        try {
-                            chunkResults = await Promise.race([
-                                Promise.allSettled(chunkPromises),
-                                coreAbortPromise
-                            ]);
-                            if (coreAbortListener) syncAbortController?.signal.removeEventListener('abort', coreAbortListener);
-                        } catch (coreRaceError) {
-                            if (coreAbortListener) syncAbortController?.signal.removeEventListener('abort', coreAbortListener);
-                            throw coreRaceError;
-                        }
-                        coreResults.push(...chunkResults);
-                        if (IsCFUD) {
-                            chunkResults.forEach((res, index) => {
-                                const url = coreChunk[index];
-                                const isDownloaded = res.status === 'fulfilled' && res.value === "DOWNLOADED";
-                                if (isDownloaded) {
-                                    console.info(`⚙️ SW: asset core scaricato: ${url}`);
-                                }
-                            });
-                        }
-                        await waitTillIdle();
-                    }
-                    const core_Down_OK = coreResults.filter(r => r.status === 'fulfilled' && r.value === "DOWNLOADED").length;
-                    console.info(`✅⚙️ SW: Core File Scaricati effettivi da rete: ${core_Down_OK}/${coreResults.length}`);
-
-                    console.info(`⚙️📜 SW: Estrazione Lista File dal Manifesto IPC...`);
-                    const manifestList = [];
-                    try {
-                        broadcast({ type: 'SYNC_PROGRESS' });
-
-                        // 🎯 LETTURA: manifesto passato dall'SDK
-                        const structured = eventDataSnapshot.data;
-
-                        if (!structured) {
-                            throw new Error("MANIFEST_DATA_MISSING");
-                        }
-
-                        if (structured.assets && Array.isArray(structured.assets)) {
-                            if (structured.assets.length > ( CONFIG.MAX_ALLOWED_ASSETS || 500 ) ) {
-                                throw new Error("MANIFEST_ASSETS_LIMIT_EXCEEDED");
-                            }
-                            structured.assets.forEach(item => {
-                                if (item && item.url) {
-                                    const rawFullPath = CONFIG.ROOT + item.url.replace(/^\.\//, '');
-                                    const securePath = validateAndSanitizeAssetPath(rawFullPath);
-                                    if (securePath) {
-                                        manifestList.push(securePath);
-                                    } else {
-                                        console.warn(`⚠️ SW Security: Asset scartato dal manifesto -> ${item.url}`);
-                                    }
-                                }
-                            });
-                        }
-
-                        // Eventuale supporto formato ( se strutturato come array di gruppi )
-                        else if (Array.isArray(structured)) {
-                            if (structured.length > ( CONFIG.MAX_ALLOWED_ASSETS || 500 ) ) {
-                                throw new Error("MANIFEST_GROUPS_LIMIT_EXCEEDED");
-                            }
-                            structured.forEach(group => {
-                                const directory = group.dir || "";
-                                if (group.files && Array.isArray(group.files)) {
-                                    group.files.forEach(f => {
-                                        const rawFullPath = CONFIG.ROOT + directory + f;
-                                        const securePath = validateAndSanitizeAssetPath(rawFullPath);
-                                        if (securePath) {
-                                            manifestList.push(securePath);
-                                        }
-                                    });
-                                }
-                            });
-                        }
-
-                        console.info(`✅📜 SW: Lista completata. File raccolti dal manifest: ${manifestList.length}`);
-                    } catch (e) {
-                        console.error("🚫⚠️ SW: Errore Critico durante l'elaborazione dell'Assets Manifest:", e.message);
-                        throw new Error("ASSETS_MANIFEST_CORRUPTED");
-                    }
-
-                    const db = eventDataSnapshot.data;
-                    const scanSet = new Set();
-                    const knownDirs = new Set(Object.values(CONFIG.mappingLogic.contexts).map(c => c.path));
-
-                    /**
-                     * 🧠🧬 Universal Object Scanner
-                     * Deep Validation & Safe Fallback ( 🪨 Hardened 🪖 v7.9+ ).
-                     * Esegue la scansione ricorsiva polimorfa del database fornito in input,
-                     * isolando chiavi identificative e percorsi per agganciare in modo predittivo gli asset extra correlati.
-                     * Mantiene la profondità di 12 livelli con protezione anti-DoS (Cap a 250 nodi, Sanitizzazione Path & Yielding CPU).
-                     * @param {Object} obj - Il nodo o sotto-albero JSON da sottoporre a ispezione.
-                     * @param {string} [currentCtx='base'] - Contesto logico di instradamento per l'assegnazione delle directory.
-                     * @param {string} [parentKey=''] - Identificativo del nodo padre per l'attivazione di logiche speciali.
-                     * @param {number} [depth=0] - Contatore di profondità per la prevenzione di loop di memoria (Stack Overflow).
-                     * @param {Object} [nodeState={ count: 0 }] - Contatore atomico di nodi per il bounding anti-JSON-Bomb.
-                     */
-                    const universalScanner = async (obj, currentCtx = 'base', parentKey = '', depth = 0, nodeState = { count: 0 }) => {
-                        if (!obj || typeof obj !== 'object' || depth > 12) return;
-                        if (syncAbortController?.signal.aborted) return;
-
-                        const MAX_NODES_LIMIT = 999;
-
-                        for (const [key, val] of Object.entries(obj)) {
-                            if (syncAbortController?.signal.aborted) return;
-
-                            // 🪨️ HARDENING 1: Cap del numero totale di nodi per albero (Anti JSON-Bomb / DoS)
-                            nodeState.count++;
-                            if (nodeState.count > MAX_NODES_LIMIT) {
-                                console.warn("⚠️ SW Scanner: Limite massimo nodi superato... Scansione interrotta.");
-                                return;
-                            }
-                            // 🪨️ HARDENING 2: Sanitizzazione Nomi Chiavi (Anti Path Traversal / Injection)
-                            if (typeof key === 'string' && (key.includes('../') || key.includes('..\\') || key.includes('\0'))) {
-                                continue;
-                            }
-                            // 🪨️ HARDENING 3: Micro-pausa ogni X nodi per non congelare il worker...
-                            if (nodeState.count % 250 === 0) {
-                                await sleep(10);
-                            }
-
-                            if (typeof val === 'object' && val !== null) {
-                                let nextCtx = currentCtx;
-                                if (parentKey === 'pdf' && (key === 'it' || key === 'en')) nextCtx = `docs_${key}`;
-                                else if (CONFIG?.mappingLogic?.contexts && CONFIG.mappingLogic.contexts[key]) nextCtx = key;
-                                await universalScanner(val, nextCtx, key, depth + 1, nodeState);
-                                continue;
-                            }
-
-                            if (typeof val === 'string') {
-                                const trimmed = val.trim();
-                                if (trimmed.length > 150 || (trimmed.split(' ').length - 1) > 2) {
-                                    continue;
-                                }
-                            }
-
-                            const valStr = String(val).trim();
-                            if (valStr.length < 2) continue;
-
-                            // 🛡️ HARDENING 4: Sanitizzazione Valori di Percorso (Anti Path Traversal / Injection)
-                            if (valStr.includes('../') || valStr.includes('..\\') || valStr.includes('\0')) {
-                                continue;
-                            }
-
-                            // 🛡️ SICUREZZA TOTALE: Fallimento zero anche se contexts o parentSpecials sono vuoti
-                            const logic = CONFIG?.mappingLogic?.parentSpecials?.[parentKey] ||
-                                          CONFIG?.mappingLogic?.contexts?.[currentCtx] ||
-                                          CONFIG?.mappingLogic?.contexts?.['base'] ||
-                                          { path: './', prefix: '', ext: CONFIG.defaultExt, isSequential: false };
-
-                            const isExplicitFile = CONFIG.syncRegex.test(valStr);
-                            const isIdKey = (CONFIG?.mappingLogic?.idKeys || []).includes(key.toLowerCase()) || /^[0-9]+$/.test(valStr);
-
-                            if (isExplicitFile || isIdKey) {
-                                let fileToProbe = valStr;
-                                if (isIdKey && !isExplicitFile) {
-                                    fileToProbe = (logic.prefix || "") + valStr + (logic.ext || CONFIG.defaultExt);
-                                }
-
-                                const rawPath = logic.path || './';
-                                const cleanDir = rawPath.replace(/^(\.\.\/|\.\/)+/, '');
-                                const primaryUrl = normalize(CONFIG.ROOT + cleanDir + fileToProbe);
-
-                                const targets = [primaryUrl];
-
-                                if (isExplicitFile) {
-                                    knownDirs.forEach(d => {
-                                        targets.push(normalize(CONFIG.ROOT + d.replace(/^(\.\.\/|\.\/)+/, '') + valStr));
-                                    });
-                                }
-                                await Promise.all([...new Set(targets)].map(async (url) => {
-
-                                    if (scanSet.has(url) || manifestList.includes(url)) return;
-
-                                    try {
-                                        const timeoutSignal = AbortSignal.timeout(2500);
-                                        const combinedSignal = syncAbortController ?
-                                            AbortSignal.any([syncAbortController.signal, timeoutSignal]) :
-                                            timeoutSignal;
-                                        const probe = await fetch(url, {
-                                            method: 'HEAD',
-                                            cache: 'no-cache',
-                                            signal: combinedSignal
-                                        });
-                                        if (probe.ok && probe.status === 200) {
-                                            scanSet.add(url);
-                                            console.info(`🎯🕵️‍♂️ SW Scanner: Asset Agganciato -> ${url}`);
-
-                                            if (logic?.isSequential && /\d+/.test(fileToProbe)) {
-                                                const nextUrl = url.replace(/\d+/, n => parseInt(n) + 1);
-                                                if (!scanSet.has(nextUrl) && !manifestList.includes(nextUrl)) {
-                                                    const nextProbe = await fetch(nextUrl, {
-                                                        method: 'HEAD',
-                                                        cache: 'no-cache',
-                                                        signal: combinedSignal
-                                                    });
-                                                    if (nextProbe.ok && nextProbe.status === 200) scanSet.add(nextUrl);
-                                                }
-                                            }
-                                        }
-                                    } catch (e) {
-                                        // 🪝🛡️⏱️ INNESTO:
-                                        await injectTimingNoise(startNetworkTime, 45);
-                                    }
-                                }));
-                            }
-                        }
-                    };
-                    // 🔐 HARDENING LIVELLO INTERNO:
-                    Object.freeze(universalScanner);
-
-                    console.info("️🧠🧬 SW: Avvio Universal Scanner...");
-                    await universalScanner(db);
-                    console.info(`🎯🏁 SW: Analisi terminata. Asset extra trovati: ${scanSet.size}`);
-
-                    const fullWorkSet = new Set([...manifestList, ...Array.from(scanSet)]);
-                    const coreNormalized = activeCoreAssets;
-                    console.info(`⛓️ SW: Unificazione completata. Risorse totali da elaborare: ${fullWorkSet.size}`);
-
-                    uniqueList = Array.from(fullWorkSet).filter(url => {
-                        const norm = normalize(url);
-
-                        // 1. Salta se è un asset core o la root
-                        if (coreNormalized.includes(norm) || norm === '/' || norm === CONFIG.ROOT) {
-                            return false;
-                        }
-
-                        // 2. Estraiamo l'estensione in modo sicuro da 'norm'
-                        const cleanPathWithoutQuery = norm.split('?')[0].split('#')[0];
-                        const lastSegment = cleanPathWithoutQuery.split('/').pop();
-
-                        // Se il segmento non ha un punto, non ha un'estensione valida
-                        if (!lastSegment.includes('.')) {
-                            console.log(`📄⚠️ SW: Risorsa senza estensione esclusa: ${url}`);
-                            return false;
-                        }
-
-                        const ext = lastSegment.split('.').pop().toLowerCase();
-                        const isAllowed = CONFIG.extensions.includes(ext);
-
-                        if (!isAllowed) {
-                            console.log(`📄⚠️ SW: Estensione .${ext} non autorizzata, risorsa esclusa: ${url}`);
-                        }
-                        return isAllowed;
-                    });
-
-                    console.info(`🚜 SW: Rastrellamento terminato. ${uniqueList.length} risorse pronte per la stiva (esclusi Core Assets).`);
-
-                    let limit = getNetworkProfile(self.navigator).limit;
-                    List_File_Download = uniqueList.length;
-                    let Ccheckonline = await checkRealOnline('sync');
-                    for (let i = 0; i < List_File_Download; i += limit) {
-                        if (syncAbortController?.signal.aborted) {
-                            clearSyncKey();
-                            return;
-                        }
-
-                        if (!Ccheckonline || (limit === CONFIG.networkResilient.profiles['Verylow'].limit)) {
-                            console.log("📡❌ SW Stop: Rete persa o Verylow, durante il 🔄 sync.");
-                            clearSyncKey();
-                            if (syncAbortController) {
-                                syncAbortController.abort();
-                            }
-                            isSyncing = false;
-                            broadcast({ type: 'SYNC_RETRY' });
-                            return;
-                        }
-                        limit = getNetworkProfile(self.navigator).limit;
-                        const group = uniqueList.slice(i, i + limit);
-
-                        console.info(`🗃️🚀 SW: Sync 🗂️ [ ${Math.floor(i / limit) + 1} / ${Math.ceil(List_File_Download / limit)} ] (${group.length} 📄)`);
-                        await waitTillIdle(50);
-
-                        let abortListener;
-                        const abortPromise = new Promise((_, reject) => {
-                            if (syncAbortController?.signal.aborted) {
-                                reject(new Error("SYNC_ABORTED_DURING_CHUNK"));
-                                return;
-                            }
-                            abortListener = () => reject(new Error("SYNC_ABORTED_DURING_CHUNK"));
-                            syncAbortController?.signal.addEventListener('abort', abortListener);
-                        });
-                        let results;
-                        try {
-                            // 🔐 Passa la chiave dedicata di sync ai download massivi del chunk
-                            results = await Promise.race([
-                                Promise.allSettled(group.map(url => smartDownload(url, cache, false, realServerVersion, 0, syncEncryptionKey))),
-                                abortPromise
-                            ]);
-                            if (abortListener) syncAbortController?.signal.removeEventListener('abort', abortListener);
-                        } catch (raceError) {
-                            if (abortListener) syncAbortController?.signal.removeEventListener('abort', abortListener);
-                            throw raceError;
-                        }
-                        results.forEach((res, index) => {
-                            const url = group[index];
-                            if (res.status === 'fulfilled') {
-                                const val = res.value;
-                                if (val === "DOWNLOADED" || val === "variant_new") {
-                                    completed++;
-                                    if (val.includes("variant")) variantsFound++;
-                                } else if (val === "ALREADY_OK" || val === "variant" || val === true) {
-                                    console.info(`📄✅ SW: Già aggiornato: ${url}`);
-                                    completed_ok++;
-                                } else if (val === false) {
-                                    console.info(`📄❌ SW: Fallimento validazione/download su: ${url}`);
-                                    failed++;
-                                    completed++;
-                                }
-                            } else {
-                                console.info(`📄⚠️ SW: Errore critico nel processo per: ${url}`, res.reason);
-                                if (res.reason && res.reason.message && res.reason.message.includes('VAULT')) {
-                                    throw res.reason;
-                                }
-                                rfailed++;
-                                completed++;
-                            }
-                        });
-
-                        if (completed > 0) {
-                            broadcast({
-                                type: 'SYNC_PROGRESS',
-                                details: {
-                                    percent: Math.floor((completed / List_File_Download) * 100),
-                                    current: completed,
-                                    total: uniqueList.length,
-                                    request_failed: rfailed,
-                                    failed_assets: failed
-                                }
-                            });
-                        }
-                    }
-
-                    if (syncAbortController?.signal.aborted) {
-                        clearSyncKey();
-                        return;
-                    }
-                    const expectedPaths = new Set([...coreNormalized, normalize(CONFIG.ROOT), ...uniqueList]);
-                    const allCachedRequests = await cache.keys();
-                    for (const request of allCachedRequests) {
-                        const cleanPathInCache = normalize(new URL(request.url).pathname);
-                        if (!expectedPaths.has(cleanPathInCache)) {
-                            await cache.delete(request);
-                        }
-                    }
-
                 } catch (err) {
-                    // 🧹 Bonifica immediata del riferimento di sync in caso di errore o abort
-                    clearSyncKey();
-                    // 🪝🛡️⏱️ INNESTO:
-                    await injectTimingNoise(startNetworkTime, 50);
-                    // Interruzione immediata e atomica delle pipeline di rete pendenti
-                    if (syncAbortController) syncAbortController.abort();
-                    // Estrazione preventiva dei metadati dell'errore prima della sterilizzazione
-                    const errorMessage = err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err);
-                    if (errorMessage.includes('VAULT_LOCKED_NO_KEY') || errorMessage.includes('VAULT')) {
-                        vaultLockedAbort = true;
-                        if (syncAbortController) syncAbortController.abort();
-                    }
-                    const isIntegritaError = errorMessage.includes('Integrità');
-
-                    // 🏴‍☠️ ANTI-PROFILING: Generazione di un clone d'errore asettico e privo di Stack Trace
-                    if (isIntegritaError) {
-                        console.error("🚨 SW: Errore di Integrità critico rilevato su un asset.", createCleanError("SyncError", "Errore di Integrità rilevato su un asset"));
-                    } else {
-                        console.warn("🔄⚠️ SW: Errore Sync", createCleanError("SyncError", "Errore operativo durante il Sync"));
-                    }
-                } finally {
-                    // 🧹 Bonifica garantita del riferimento di sync a fine ciclo
-                    clearSyncKey();
-                    const isCurrentSync = (mySyncId === activeSyncId);
-                    console.info(`✅ SW: SYNC Completata. Total file Download: ${completed} - Exclud(IsBunker): ${completed_ok}`);
-                    if (isCurrentSync) {
-                        isNewInstallation = false;
-                        isSyncing = false;
-                    }
-                    if (localSyncController.signal.aborted || vaultLockedAbort || !isCurrentSync) {
-                        if (isCurrentSync && syncAbortController === localSyncController) {
-                            syncAbortController = null;
-                        }
-                        broadcast({ type: 'SYNC_RETRY' });
-                        return;
-                    }
-                    if (syncAbortController === localSyncController) {
-                        syncAbortController = null;
-                    }
-                    await sleep(500);
-
-                    broadcast({
-                        type: 'SYNC_END',
-                        hasChanged: hasActuallyChanged,
-                        serverVersion: realServerVersion,
-                        details: {
-                            total: (List_File_Download - completed_ok),
-                            completed: completed,
-                            failed: failed,
-                            request_failed: rfailed,
-                            FileVarExt: variantsFound
-                        }
-                    });
+                    rej(err);
                 }
-            };
-            // 🔐 HARDENING LIVELLO INTERNO:
-            Object.freeze(performSync);
-            await performSync(event);
+            });
+
+            if (typeof injectTimingNoise === 'function') {
+                await injectTimingNoise(startRegTime, 200);
+            }
+
+            source?.postMessage({
+                type: 'PRF_REGISTER_RESULT',
+                success: true
+            });
+            failedPrfAttempts = 0;
+            console.info("🔐✅ SW: Credenziale WebAuthn PRF associata al caveau.");
+        } catch (err) {
+            if (typeof injectTimingNoise === 'function') {
+                await injectTimingNoise(startRegTime, 200);
+            }
+            const isPinWiped = err?.message === "PIN_LOCKOUT_WIPED";
+            const isInvalidPin = err?.message === "INVALID_PIN_FOR_PRF";
+            const isPinError = isPinWiped || isInvalidPin;
+            source?.postMessage({
+                type: 'PRF_REGISTER_RESULT',
+                success: false,
+                errorCategory: isPinError ? 'PIN' : 'PRF',
+                wiped: isPinWiped,
+                attemptsLeft: isInvalidPin ? err.attemptsLeft : undefined,
+                error: isPinWiped
+                    ? "Troppi tentativi PIN: caveau azzerato."
+                    : isInvalidPin
+                        ? "PIN errato: impossibile autorizzare la registrazione Passkey."
+                        : "Impossibile associare la credenziale PRF (verifica supporto authenticator)"
+            });
+        } finally {
+            if (rawMasterBytes) {
+                try { new Uint8Array(rawMasterBytes).fill(0); } catch (_) {}
+            }
+            if (wrappedForPrf) {
+                try { wrappedForPrf.fill(0); } catch (_) {}
+            }
+            try { prfBytes.fill(0); } catch (_) {}
+            try { prfSaltBytes.fill(0); } catch (_) {}
+            try { credIdBytes.fill(0); } catch (_) {}
+            try { pinBytes.fill(0); } catch (_) {}
+            if (db) { try { db.close(); } catch (_) {} }
+        }
+    });
+};
+Object.freeze(handleIpcRegisterPrf);
+
+/**
+ * 🧠🧬 Scansione ricorsiva polimorfa del database/manifesto JSON per individuare e agganciare
+ * asset correlati tramite sonda HEAD con protezione anti-DoS (limite nodi, profondità 12 e yielding CPU).
+ * @param {Object} obj - Nodo o sotto-albero JSON da sottoporre a ispezione.
+ * @param {Set<string>} scanSet - Insieme deduplicato degli URL agganciati dalla scansione.
+ * @param {string[]} manifestList - Elenco degli URL già raccolti dal manifest principale.
+ * @param {Set<string>} knownDirs - Directory note configurate in `CONFIG.mappingLogic.contexts`.
+ * @param {number} startNetworkTime - Timestamp iniziale per anti-timing profiling.
+ * @param {string} [currentCtx='base'] - Contesto logico corrente per risoluzione directory.
+ * @param {string} [parentKey=''] - Chiave del nodo genitore per attivazione regole speciali.
+ * @param {number} [depth=0] - Profondità corrente di ricorsione.
+ * @param {{ count: number }} [nodeState={ count: 0 }] - Contatore atomico dei nodi visitati.
+ * @returns {Promise<void>}
+ */
+const runUniversalAssetScanner = async (
+    obj,
+    scanSet,
+    manifestList,
+    knownDirs,
+    startNetworkTime,
+    currentCtx = 'base',
+    parentKey = '',
+    depth = 0,
+    nodeState = { count: 0 }
+) => {
+    if (!obj || typeof obj !== 'object' || depth > 12) return;
+    if (syncAbortController?.signal.aborted) return;
+
+    const MAX_NODES_LIMIT = 999;
+
+    for (const [key, val] of Object.entries(obj)) {
+        if (syncAbortController?.signal.aborted) return;
+
+        // 🪨️ HARDENING 1: Cap del numero totale di nodi per albero (Anti JSON-Bomb / DoS)
+        nodeState.count++;
+        if (nodeState.count > MAX_NODES_LIMIT) {
+            console.warn("⚠️ SW Scanner: Limite massimo nodi superato... Scansione interrotta.");
+            return;
+        }
+        // 🪨️ HARDENING 2: Sanitizzazione Nomi Chiavi (Anti Path Traversal / Injection)
+        if (typeof key === 'string' && (key.includes('../') || key.includes('..\\') || key.includes('\0'))) {
+            continue;
+        }
+        // 🪨️ HARDENING 3: Micro-pausa ogni 250 nodi per cedere turno all'Event Loop
+        if (nodeState.count % 250 === 0) {
+            await sleep(10);
         }
 
-    })().catch((err) => {
-        // 🛡️ Rete di sicurezza: non sovrascrive isSyncing se un nuovo sync è già subentrato
-        if (!syncAbortController || syncAbortController.signal?.aborted) {
+        if (typeof val === 'object' && val !== null) {
+            let nextCtx = currentCtx;
+            if (parentKey === 'pdf' && (key === 'it' || key === 'en')) nextCtx = `docs_${key}`;
+            else if (CONFIG?.mappingLogic?.contexts && CONFIG.mappingLogic.contexts[key]) nextCtx = key;
+            await runUniversalAssetScanner(val, scanSet, manifestList, knownDirs, startNetworkTime, nextCtx, key, depth + 1, nodeState);
+            continue;
+        }
+
+        if (typeof val === 'string') {
+            const trimmed = val.trim();
+            if (trimmed.length > 150 || (trimmed.split(' ').length - 1) > 2) {
+                continue;
+            }
+        }
+
+        const valStr = String(val).trim();
+        if (valStr.length < 2) continue;
+
+        // 🛡️ HARDENING 4: Sanitizzazione Valori di Percorso (Anti Path Traversal / Injection)
+        if (valStr.includes('../') || valStr.includes('..\\') || valStr.includes('\0')) {
+            continue;
+        }
+
+        const logic = CONFIG?.mappingLogic?.parentSpecials?.[parentKey] ||
+                      CONFIG?.mappingLogic?.contexts?.[currentCtx] ||
+                      CONFIG?.mappingLogic?.contexts?.['base'] ||
+                      { path: './', prefix: '', ext: CONFIG.defaultExt, isSequential: false };
+
+        const isExplicitFile = CONFIG.syncRegex.test(valStr);
+        const isIdKey = (CONFIG?.mappingLogic?.idKeys || []).includes(key.toLowerCase()) || /^[0-9]+$/.test(valStr);
+
+        if (isExplicitFile || isIdKey) {
+            let fileToProbe = valStr;
+            if (isIdKey && !isExplicitFile) {
+                fileToProbe = (logic.prefix || "") + valStr + (logic.ext || CONFIG.defaultExt);
+            }
+
+            const rawPath = logic.path || './';
+            const cleanDir = rawPath.replace(/^(\.\.\/|\.\/)+/, '');
+            const primaryUrl = normalize(CONFIG.ROOT + cleanDir + fileToProbe);
+            const targets = [primaryUrl];
+
+            if (isExplicitFile) {
+                knownDirs.forEach(d => {
+                    targets.push(normalize(CONFIG.ROOT + d.replace(/^(\.\.\/|\.\/)+/, '') + valStr));
+                });
+            }
+
+            await Promise.all([...new Set(targets)].map(async (url) => {
+                if (scanSet.has(url) || manifestList.includes(url)) return;
+
+                try {
+                    const timeoutSignal = AbortSignal.timeout(2500);
+                    const combinedSignal = syncAbortController ?
+                        AbortSignal.any([syncAbortController.signal, timeoutSignal]) :
+                        timeoutSignal;
+                    const probe = await fetch(url, {
+                        method: 'HEAD',
+                        cache: 'no-cache',
+                        signal: combinedSignal
+                    });
+                    if (probe.ok && probe.status === 200) {
+                        scanSet.add(url);
+                        console.info(`🎯🕵️‍♂️ SW Scanner: Asset Agganciato -> ${url}`);
+
+                        if (logic?.isSequential && /\d+/.test(fileToProbe)) {
+                            const nextUrl = url.replace(/\d+/, n => parseInt(n) + 1);
+                            if (!scanSet.has(nextUrl) && !manifestList.includes(nextUrl)) {
+                                const nextProbe = await fetch(nextUrl, {
+                                    method: 'HEAD',
+                                    cache: 'no-cache',
+                                    signal: combinedSignal
+                                });
+                                if (nextProbe.ok && nextProbe.status === 200) scanSet.add(nextUrl);
+                            }
+                        }
+                    }
+                } catch (_) {
+                    await injectTimingNoise(startNetworkTime, 45);
+                }
+            }));
+        }
+    }
+};
+Object.freeze(runUniversalAssetScanner);
+
+/**
+ * 🔄📥 Gestore IPC `INIT_DB`: orchestra l'intero ciclo di sincronizzazione intelligente
+ * (controllo patch/major update remoto, download asset core, estrazione manifest,
+ * scansione ricorsiva asset collegati, download parallelo profilato e pulizia cache obsoleta).
+ * @param {Object} payload - Dati IPC (`overrideCoreAssets`, `version`, `data`).
+ * @returns {Promise<void>}
+ */
+const handleIpcInitDb = async (payload) => {
+    const customCoreAssets = payload.overrideCoreAssets;
+
+    // ✅ Validazione preventiva del limite massimo di asset core
+    if (customCoreAssets && Array.isArray(customCoreAssets) && customCoreAssets.length > (CONFIG.MAX_ALLOWED_ASSETS || 500)) {
+        console.error("🚫⚠️ SW: CORE_ASSETS_LIMIT_EXCEEDED");
+        (await self.clients.matchAll()).forEach(c => c.postMessage({ type: 'SYNC_RETRY' }));
+        return;
+    }
+
+    const mySyncId = ++activeSyncId;
+    if (isSyncing || syncAbortController) {
+        try {
+            if (syncAbortController) {
+                syncAbortController.abort();
+                console.info("🚫⚠️ PWA: Abort old Process...");
+            }
+        } catch (_) {}
+    }
+
+    const localController = new AbortController();
+    const combinedSignal = globalAbortController?.signal
+        ? AbortSignal.any([globalAbortController.signal, localController.signal])
+        : localController.signal;
+    const localSyncController = {
+        signal: combinedSignal,
+        abort: () => localController.abort()
+    };
+    syncAbortController = localSyncController;
+
+    isSyncing = true;
+    const currentVersion = payload.version;
+    isLogicEnabled = true;
+
+    if (customCoreAssets && Array.isArray(customCoreAssets)) {
+        activeCoreAssets = customCoreAssets
+            .map(asset => validateAndSanitizeAssetPath(asset))
+            .filter(Boolean);
+
+        if (activeCoreAssets.length === 0) {
+            activeCoreAssets = CONFIG.coreAssets;
+        }
+    } else {
+        activeCoreAssets = CONFIG.coreAssets;
+    }
+    CORE_ASSETS_SET = new Set(activeCoreAssets);
+
+    const startNetworkTime = performance.now();
+    let vaultLockedAbort = false;
+    let hasActuallyChanged = false;
+    let realServerVersion = currentVersion;
+    const clients = await self.clients.matchAll();
+
+    /**
+     * 📢📡 Trasmette un messaggio di telemetria IPC (`SYNC_START`, `SYNC_PROGRESS`, `SYNC_END`, `SYNC_RETRY`)
+     * a tutti i client controllati dal Service Worker.
+     * @param {Object} msg - Payload IPC da inviare alle finestre attive.
+     * @returns {void}
+     */
+    const broadcast = (msg) => clients.forEach(c => {
+        try { c.postMessage(msg); } catch (_) {}
+    });
+
+    // 🔑 Acquisisce il riferimento alla chiave attiva all'avvio del sync
+    const vaultReadyAtStart = await verifyVaultIntegrity();
+    let syncEncryptionKey = (vaultReadyAtStart && encryptionKey) ? encryptionKey : null;
+
+    /**
+     * 🧹🔑 Azzera immediatamente il riferimento locale alla chiave AES-GCM dedicata al sync.
+     * @returns {void}
+     */
+    const clearSyncKey = () => {
+        syncEncryptionKey = null;
+    };
+
+    let uniqueList = [];
+    let List_File_Download = 0;
+    let completed = 0;
+    let completed_ok = 0;
+    let failed = 0;
+    let rfailed = 0;
+    let variantsFound = 0;
+
+    const netProfile = getNetworkProfile(self.navigator);
+    const isCriticalLow = (netProfile.limit === CONFIG.networkResilient.profiles['Verylow'].limit);
+    broadcast({ type: 'SYNC_START' });
+
+    try {
+        if ((!await checkRealOnline('sync')) || isCriticalLow) {
+            console.log("📡❌ SW: Rete assente al decollo. Abort !");
+            clearSyncKey();
+            if (syncAbortController) syncAbortController.abort();
+            isSyncing = false;
+            broadcast({ type: 'SYNC_RETRY' });
+            return;
+        }
+
+        const cache = await caches.open(CONFIG.cacheName);
+        const cacheKeys = await cache.keys();
+        const isCacheEmpty = cacheKeys.length === 0;
+
+        let IsCFUD = false;
+        const jsonAssets = activeCoreAssets.filter(a => a.toLowerCase().includes('.json'));
+        if (jsonAssets.length > 0 && !isNewInstallation && !isCacheEmpty) {
+            for (const mainEntry of jsonAssets) {
+                try {
+                    const radarRes = await fetch(mainEntry + '?t=' + Date.now(), {
+                        cache: 'no-store',
+                        signal: syncAbortController?.signal
+                    });
+
+                    if (radarRes.ok && radarRes.status === 200) {
+                        const radarText = await radarRes.text();
+                        const match = radarText.match(/"version"\s*:\s*['"]([^'"]+)['"]/i);
+                        const serverV = match ? match[1] : null;
+
+                        if (serverV) {
+                            if (currentVersion && serverV !== currentVersion) {
+                                const vServer = serverV.split('.');
+                                const vLocal = String(currentVersion).split('.');
+
+                                if (vServer[0] !== vLocal[0] || vServer[1] !== vLocal[1]) {
+                                    console.info(`💥 SW Radar: Rilevato Major Update (${currentVersion} -> ${serverV}). Tabula Rasa Core File !`);
+                                    clearSyncKey();
+                                    await CoreAssets_Destroy_Caches(serverV);
+                                    return;
+                                }
+                            }
+
+                            console.info(`⚙️🎯 SW Radar: Patch rilevata (${serverV})`);
+                            realServerVersion = serverV;
+                            IsCFUD = true;
+                            hasActuallyChanged = true;
+                            break;
+                        }
+                    }
+                } catch (_) {
+                    console.warn("⚠️ SW: Fallimento sul file JSON corrente, proseguo con il successivo.", createCleanError("CoreFileError", "Procedura di sincronizzazione degradata"));
+                }
+            }
+        }
+
+        console.info(`⚙️📥 SW: Avvio download file core...`);
+        broadcast({ type: 'SYNC_PROGRESS' });
+        const coreResults = [];
+        let coreLimit = getNetworkProfile(self.navigator).limit;
+
+        for (let i = 0; i < activeCoreAssets.length; i += coreLimit) {
+            if (syncAbortController?.signal.aborted) {
+                throw new Error("SYNC_ABORTED_DURING_CORE");
+            }
+            coreLimit = getNetworkProfile(self.navigator).limit;
+            const coreChunk = activeCoreAssets.slice(i, i + coreLimit);
+            const chunkPromises = coreChunk.map(url => smartDownload(url, cache, true, realServerVersion, 0, syncEncryptionKey));
+
+            let coreAbortListener;
+            const coreAbortPromise = new Promise((_, reject) => {
+                if (syncAbortController?.signal.aborted) {
+                    reject(new Error("SYNC_ABORTED_DURING_CORE"));
+                    return;
+                }
+                coreAbortListener = () => reject(new Error("SYNC_ABORTED_DURING_CORE"));
+                syncAbortController?.signal.addEventListener('abort', coreAbortListener);
+            });
+
+            let chunkResults;
+            try {
+                chunkResults = await Promise.race([
+                    Promise.allSettled(chunkPromises),
+                    coreAbortPromise
+                ]);
+                if (coreAbortListener) syncAbortController?.signal.removeEventListener('abort', coreAbortListener);
+            } catch (coreRaceError) {
+                if (coreAbortListener) syncAbortController?.signal.removeEventListener('abort', coreAbortListener);
+                throw coreRaceError;
+            }
+
+            coreResults.push(...chunkResults);
+            if (IsCFUD) {
+                chunkResults.forEach((res, index) => {
+                    const url = coreChunk[index];
+                    if (res.status === 'fulfilled' && res.value === "DOWNLOADED") {
+                        console.info(`⚙️ SW: asset core scaricato: ${url}`);
+                    }
+                });
+            }
+            await waitTillIdle();
+        }
+
+        const core_Down_OK = coreResults.filter(r => r.status === 'fulfilled' && r.value === "DOWNLOADED").length;
+        console.info(`✅⚙️ SW: Core File Scaricati effettivi da rete: ${core_Down_OK}/${coreResults.length}`);
+
+        console.info(`⚙️📜 SW: Estrazione Lista File dal Manifesto IPC...`);
+        const manifestList = [];
+        try {
+            broadcast({ type: 'SYNC_PROGRESS' });
+            const structured = payload.data;
+
+            if (!structured) {
+                throw new Error("MANIFEST_DATA_MISSING");
+            }
+
+            if (structured.assets && Array.isArray(structured.assets)) {
+                if (structured.assets.length > (CONFIG.MAX_ALLOWED_ASSETS || 500)) {
+                    throw new Error("MANIFEST_ASSETS_LIMIT_EXCEEDED");
+                }
+                structured.assets.forEach(item => {
+                    if (item && item.url) {
+                        const rawFullPath = CONFIG.ROOT + item.url.replace(/^\.\//, '');
+                        const securePath = validateAndSanitizeAssetPath(rawFullPath);
+                        if (securePath) {
+                            manifestList.push(securePath);
+                        } else {
+                            console.warn(`⚠️ SW Security: Asset scartato dal manifesto -> ${item.url}`);
+                        }
+                    }
+                });
+            } else if (Array.isArray(structured)) {
+                if (structured.length > (CONFIG.MAX_ALLOWED_ASSETS || 500)) {
+                    throw new Error("MANIFEST_GROUPS_LIMIT_EXCEEDED");
+                }
+                structured.forEach(group => {
+                    const directory = group.dir || "";
+                    if (group.files && Array.isArray(group.files)) {
+                        group.files.forEach(f => {
+                            const rawFullPath = CONFIG.ROOT + directory + f;
+                            const securePath = validateAndSanitizeAssetPath(rawFullPath);
+                            if (securePath) {
+                                manifestList.push(securePath);
+                            }
+                        });
+                    }
+                });
+            }
+
+            console.info(`✅📜 SW: Lista completata. File raccolti dal manifest: ${manifestList.length}`);
+        } catch (e) {
+            console.error("🚫⚠️ SW: Errore Critico durante l'elaborazione dell'Assets Manifest:", e.message);
+            throw new Error("ASSETS_MANIFEST_CORRUPTED");
+        }
+
+        const db = payload.data;
+        const scanSet = new Set();
+        const knownDirs = new Set(Object.values(CONFIG.mappingLogic.contexts).map(c => c.path));
+
+        console.info("️🧠🧬 SW: Avvio Universal Scanner...");
+        await runUniversalAssetScanner(db, scanSet, manifestList, knownDirs, startNetworkTime);
+        console.info(`🎯🏁 SW: Analisi terminata. Asset extra trovati: ${scanSet.size}`);
+
+        const fullWorkSet = new Set([...manifestList, ...Array.from(scanSet)]);
+        const coreNormalized = activeCoreAssets;
+        console.info(`⛓️ SW: Unificazione completata. Risorse totali da elaborare: ${fullWorkSet.size}`);
+
+        uniqueList = Array.from(fullWorkSet).filter(url => {
+            const norm = normalize(url);
+
+            if (coreNormalized.includes(norm) || norm === '/' || norm === CONFIG.ROOT) {
+                return false;
+            }
+
+            const cleanPathWithoutQuery = norm.split('?')[0].split('#')[0];
+            const lastSegment = cleanPathWithoutQuery.split('/').pop();
+
+            if (!lastSegment.includes('.')) {
+                console.log(`📄⚠️ SW: Risorsa senza estensione esclusa: ${url}`);
+                return false;
+            }
+
+            const ext = lastSegment.split('.').pop().toLowerCase();
+            const isAllowed = CONFIG.extensions.includes(ext);
+
+            if (!isAllowed) {
+                console.log(`📄⚠️ SW: Estensione .${ext} non autorizzata, risorsa esclusa: ${url}`);
+            }
+            return isAllowed;
+        });
+
+        console.info(`🚜 SW: Rastrellamento terminato. ${uniqueList.length} risorse pronte per la stiva (esclusi Core Assets).`);
+
+        let limit = getNetworkProfile(self.navigator).limit;
+        List_File_Download = uniqueList.length;
+        const Ccheckonline = await checkRealOnline('sync');
+
+        for (let i = 0; i < List_File_Download; i += limit) {
+            if (syncAbortController?.signal.aborted) {
+                clearSyncKey();
+                return;
+            }
+
+            if (!Ccheckonline || (limit === CONFIG.networkResilient.profiles['Verylow'].limit)) {
+                console.log("📡❌ SW Stop: Rete persa o Verylow, durante il 🔄 sync.");
+                clearSyncKey();
+                if (syncAbortController) {
+                    syncAbortController.abort();
+                }
+                isSyncing = false;
+                broadcast({ type: 'SYNC_RETRY' });
+                return;
+            }
+
+            limit = getNetworkProfile(self.navigator).limit;
+            const group = uniqueList.slice(i, i + limit);
+
+            console.info(`🗃️🚀 SW: Sync 🗂️ [ ${Math.floor(i / limit) + 1} / ${Math.ceil(List_File_Download / limit)} ] (${group.length} 📄)`);
+            await waitTillIdle(50);
+
+            let abortListener;
+            const abortPromise = new Promise((_, reject) => {
+                if (syncAbortController?.signal.aborted) {
+                    reject(new Error("SYNC_ABORTED_DURING_CHUNK"));
+                    return;
+                }
+                abortListener = () => reject(new Error("SYNC_ABORTED_DURING_CHUNK"));
+                syncAbortController?.signal.addEventListener('abort', abortListener);
+            });
+
+            let results;
+            try {
+                results = await Promise.race([
+                    Promise.allSettled(group.map(url => smartDownload(url, cache, false, realServerVersion, 0, syncEncryptionKey))),
+                    abortPromise
+                ]);
+                if (abortListener) syncAbortController?.signal.removeEventListener('abort', abortListener);
+            } catch (raceError) {
+                if (abortListener) syncAbortController?.signal.removeEventListener('abort', abortListener);
+                throw raceError;
+            }
+
+            results.forEach((res, index) => {
+                const url = group[index];
+                if (res.status === 'fulfilled') {
+                    const val = res.value;
+                    if (val === "DOWNLOADED" || val === "variant_new") {
+                        completed++;
+                        if (val.includes("variant")) variantsFound++;
+                    } else if (val === "ALREADY_OK" || val === "variant" || val === true) {
+                        console.info(`📄✅ SW: Già aggiornato: ${url}`);
+                        completed_ok++;
+                    } else if (val === false) {
+                        console.info(`📄❌ SW: Fallimento validazione/download su: ${url}`);
+                        failed++;
+                        completed++;
+                    }
+                } else {
+                    console.info(`📄⚠️ SW: Errore critico nel processo per: ${url}`, res.reason);
+                    if (res.reason && res.reason.message && res.reason.message.includes('VAULT')) {
+                        throw res.reason;
+                    }
+                    rfailed++;
+                    completed++;
+                }
+            });
+
+            if (completed > 0) {
+                broadcast({
+                    type: 'SYNC_PROGRESS',
+                    details: {
+                        percent: Math.floor((completed / List_File_Download) * 100),
+                        current: completed,
+                        total: uniqueList.length,
+                        request_failed: rfailed,
+                        failed_assets: failed
+                    }
+                });
+            }
+        }
+
+        if (syncAbortController?.signal.aborted) {
+            clearSyncKey();
+            return;
+        }
+
+        // 🧹 Purga selettiva degli asset non più presenti nel manifest/scansione
+        const expectedPaths = new Set([...coreNormalized, normalize(CONFIG.ROOT), ...uniqueList]);
+        const allCachedRequests = await cache.keys();
+        for (const request of allCachedRequests) {
+            const cleanPathInCache = normalize(new URL(request.url).pathname);
+            if (!expectedPaths.has(cleanPathInCache)) {
+                await cache.delete(request);
+            }
+        }
+
+    } catch (err) {
+        clearSyncKey();
+        await injectTimingNoise(startNetworkTime, 50);
+        if (syncAbortController) syncAbortController.abort();
+
+        const errorMessage = err && typeof err === 'object' && 'message' in err ? String(err.message) : String(err);
+        if (errorMessage.includes('VAULT_LOCKED_NO_KEY') || errorMessage.includes('VAULT')) {
+            vaultLockedAbort = true;
+            if (syncAbortController) syncAbortController.abort();
+        }
+        const isIntegritaError = errorMessage.includes('Integrità');
+
+        if (isIntegritaError) {
+            console.error("🚨 SW: Errore di Integrità critico rilevato su un asset.", createCleanError("SyncError", "Errore di Integrità rilevato su un asset"));
+        } else {
+            console.warn("🔄⚠️ SW: Errore Sync", createCleanError("SyncError", "Errore operativo durante il Sync"));
+        }
+    } finally {
+        clearSyncKey();
+        const isCurrentSync = (mySyncId === activeSyncId);
+        console.info(`✅ SW: SYNC Completata. Total file Download: ${completed} - Exclud(IsBunker): ${completed_ok}`);
+        if (isCurrentSync) {
+            isNewInstallation = false;
             isSyncing = false;
         }
-        console.warn("⚠️ SW: Errore IPC non gestito", createCleanError("IpcError", String(err?.message || err)));
-    }));
+        if (localSyncController.signal.aborted || vaultLockedAbort || !isCurrentSync) {
+            if (isCurrentSync && syncAbortController === localSyncController) {
+                syncAbortController = null;
+            }
+            broadcast({ type: 'SYNC_RETRY' });
+            return;
+        }
+        if (syncAbortController === localSyncController) {
+            syncAbortController = null;
+        }
+        await sleep(500);
+
+        broadcast({
+            type: 'SYNC_END',
+            hasChanged: hasActuallyChanged,
+            serverVersion: realServerVersion,
+            details: {
+                total: (List_File_Download - completed_ok),
+                completed: completed,
+                failed: failed,
+                request_failed: rfailed,
+                FileVarExt: variantsFound
+            }
+        });
+    }
+};
+Object.freeze(handleIpcInitDb);
+
+/**
+ * 📡🔀 Router centrale dei comandi IPC: smista ciascun messaggio validato al relativo
+ * handler modulare isolato.
+ * @param {Object} eventDataSnapshot - Snapshot immutabile del payload IPC ricevuto.
+ * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
+ * @returns {Promise<void>}
+ */
+const dispatchIpcCommand = async (eventDataSnapshot, source) => {
+    switch (eventDataSnapshot.type) {
+        case 'LOCK_VAULT':
+            await handleIpcLockVault();
+            return;
+        case 'CHECK_VAULT_STATUS':
+            await handleIpcCheckVaultStatus(source);
+            return;
+        case 'SUBMIT_PIN':
+            await handleIpcSubmitPin(eventDataSnapshot, source);
+            return;
+        case 'CHANGE_PIN':
+            await handleIpcChangePin(eventDataSnapshot, source);
+            return;
+        case 'GET_PRF_CONFIG':
+            await handleIpcGetPrfConfig(source);
+            return;
+        case 'REPORT_PRF_FAILURE':
+            await handleIpcReportPrfFailure(source);
+            return;
+        case 'UNLOCK_PRF':
+            await handleIpcUnlockPrf(eventDataSnapshot, source);
+            return;
+        case 'REGISTER_PRF':
+            await handleIpcRegisterPrf(eventDataSnapshot, source);
+            return;
+        case 'INIT_DB':
+            await handleIpcInitDb(eventDataSnapshot);
+            return;
+        default:
+            console.warn("⚠️ SW: Comando IPC non riconosciuto");
+    }
+};
+Object.freeze(dispatchIpcCommand);
+
+/**
+ * 📡 REGISTRO DI CANALE: Canale di Comunicazione Inter-Processo (IPC / PostMessage).
+ * Intercetta i comandi operativi e i payload relazionali trasmessi dal frontend,
+ * validando origine e whitelist prima di delegare l'esecuzione a `dispatchIpcCommand`.
+ * @param {ExtendableMessageEvent} event - Evento di messaggistica intercettato contenente il comando (`event.data.type`).
+ * @returns {void}
+ */
+self.addEventListener('message', (event) => {
+    if (!isValidIpcEvent(event)) return;
+
+    const eventDataSnapshot = event.data;
+    const messageSource = event.source;
+
+    // ✅ Aggancia il lavoro asincrono a waitUntil per evitare la terminazione prematura del worker
+    event.waitUntil(
+        dispatchIpcCommand(eventDataSnapshot, messageSource).catch((err) => {
+            if (!syncAbortController || syncAbortController.signal?.aborted) {
+                isSyncing = false;
+            }
+            console.warn("⚠️ SW: Errore IPC non gestito", createCleanError("IpcError", String(err?.message || err)));
+        })
+    );
 });
 // end IPC.
 
@@ -4094,774 +4329,865 @@ Object.freeze(GLOBAL_BROKEN_BLOB);
 
 let globalPlaceholderBlob = null;
 
-self.addEventListener('fetch', (event) => {
-    // 🚧 SEZIONE I A : NORMALIZZAZIONE E FILTRAGGIO FLUSSI IN INGRESSO
-    // Isola lo scope della richiesta, valida metodo/schema telematico ed esegue il check di Same-Origin.
-	const url = new URL(event.request.url);
-	const cleanPath = normalize(url.pathname);
-        try {
-            // 🪨️ HARDENING: Schema ( http/https ), Metodi ( GET/HEAD/POST ) ed Origine Stretta
-            const currentScheme = url.protocol.toLowerCase();
-            const currentMethod = event.request.method.toUpperCase();
-            const allowedSchemes = CONFIG.ALLOWED_SCHEMES.map(s => s.toLowerCase());
-            const allowedMethods = CONFIG.ALLOWED_METHODS.map(m => m.toUpperCase());
-            if ( !allowedSchemes.includes(currentScheme) ||
-             !allowedMethods.includes(currentMethod) ||
-             url.origin !== self.location.origin
-             ) {
-                 return; // ⏩ Delegato direttamente al browser
+/**
+ * 🛃🌐 Valida perimetro, schema URL, metodo HTTP e Same-Origin della richiesta intercettata.
+ * @param {FetchEvent} event - Evento fetch intercettato dal Service Worker.
+ * @param {URL} url - Oggetto URL già parsato dalla richiesta.
+ * @returns {boolean} `true` se la richiesta rientra nel perimetro gestito dal Service Worker.
+ */
+const isAllowedFetchRequest = (event, url) => {
+    const currentScheme = url.protocol.toLowerCase();
+    const currentMethod = event.request.method.toUpperCase();
+    const allowedSchemes = CONFIG.ALLOWED_SCHEMES.map(s => s.toLowerCase());
+    const allowedMethods = CONFIG.ALLOWED_METHODS.map(m => m.toUpperCase());
+
+    return (
+        allowedSchemes.includes(currentScheme) &&
+        allowedMethods.includes(currentMethod) &&
+        url.origin === self.location.origin
+    );
+};
+Object.freeze(isAllowedFetchRequest);
+
+/**
+ * 🛑🔒 Gestisce il beacon keepalive `__panzer_close_vault__` inviato alla chiusura scheda/PWA
+ * verificando la protezione anti-CSRF prima di azzerare la Master Key in RAM e la sessione su disco.
+ * @param {FetchEvent} event - Evento fetch relativo al beacon di chiusura caveau.
+ * @returns {Promise<Response>} Risposta vuota `204 No Content`.
+ */
+const handleVaultCloseBeacon = async (event) => {
+    try {
+        const refOrigin = event.request.referrer ? new URL(event.request.referrer).origin : self.location.origin;
+        if (event.request.mode === 'navigate' || refOrigin !== self.location.origin) {
+            return new Response(null, { status: 204 });
+        }
+    } catch (_) {
+        return new Response(null, { status: 204 });
+    }
+
+    // 🧹 Azzera la chiave di cifratura volatile in RAM e forza un nuovo controllo caveau
+    encryptionKey = null;
+    lastVaultCheck = 0;
+
+    // 🗄️ Svuota la chiave di sessione persistita per impedire il riutilizzo dopo la chiusura
+    try {
+        await purgeSessionKey();
+    } catch (_) {}
+
+    return new Response(null, { status: 204 });
+};
+Object.freeze(handleVaultCloseBeacon);
+
+/**
+ * 📮🌐 Gestisce richieste HTTP non idempotenti (es. `POST`), inoltrandole sempre
+ * direttamente alla rete senza caching locale e applicando le intestazioni di sicurezza.
+ * @param {Request} request - Oggetto Request originale da inoltrare.
+ * @returns {Promise<Response>} Risposta di rete protetta oppure `503 Service Unavailable`.
+ */
+const handleNonIdempotentRequest = async (request) => {
+    try {
+        return injectSecurityHeaders(await fetch(request));
+    } catch (_) {
+        return new Response('Service Unavailable', {
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+    }
+};
+Object.freeze(handleNonIdempotentRequest);
+
+/**
+ * 🛡️💾 Valida forensicamente (`isValidBlob`) una `Response` di rete e la salva cifrata
+ * nel Bunker principale oppure in chiaro con impronta contestuale (`getHash`) nel Magazzino,
+ * rilasciando i buffer temporanei al termine dell'operazione.
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @param {Response} responseToProcess - Risposta HTTP clonata da validare e archiviare.
+ * @param {AbortSignal} controllerSignal - Segnale di interruzione della richiesta corrente.
+ * @returns {Promise<void>}
+ */
+const processAndStoreFetchedResponse = async (ctx, responseToProcess, controllerSignal) => {
+    if (ctx.currentMethod !== 'GET') return;
+
+    try {
+        const isOk = await verifyVaultIntegrity();
+        if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
+        if (!responseToProcess || !isLogicEnabled || isSyncing) return;
+
+        // 🚪🔓 WHITELIST CACHE IN CHIARO (Magazzino): salva solo asset statici pubblici ammessi
+        if (!ctx.shouldBeEncrypted) {
+            const cc = (responseToProcess.headers.get('Cache-Control') || '').toLowerCase();
+            const vary = (responseToProcess.headers.get('Vary') || '').trim();
+            const ext = (ctx.finalPath.split('?')[0].split('.').pop() || '').toLowerCase();
+            const allowedExt = CONFIG.userCacheAllowedExt || [];
+            if (cc.includes('no-store') || cc.includes('private') || vary === '*' ||
+                ctx.url.search !== '' || !allowedExt.includes(ext)) {
+                console.info(`🚫🔓 SW: Non salvato nel Magazzino (fuori whitelist/no-store/query) : ${ctx.finalPath}`);
+                return;
+            }
         }
 
-        // 🛑 Intercetta il segnale di chiusura scheda/PWA inviato in keepalive (funziona anche offline)
-        if (url.pathname.endsWith('__panzer_close_vault__') && currentMethod === 'POST') {
-            event.respondWith((async () => {
-                // 🚧 Anti-CSRF: il segnale è legittimo solo se arriva da una richiesta di subresource/beacon della NOSTRA origine.
-                // Un form POST cross-site (navigazione) o un referrer estraneo NON può più sloggare il caveau.
-                try {
-                    const refOrigin = event.request.referrer ? new URL(event.request.referrer).origin : self.location.origin;
-                    if (event.request.mode === 'navigate' || refOrigin !== self.location.origin) {
-                        return new Response(null, { status: 204 });
-                    }
-                } catch (_) {
-                    return new Response(null, { status: 204 });
-                }
-                // 🧹 Azzera la chiave di cifratura volatile in RAM e forza un nuovo controllo caveau
-                encryptionKey = null;
-                lastVaultCheck = 0;
+        const contentType = responseToProcess.headers.get('Content-Type') || '';
+        const lastMod = responseToProcess.headers.get('Last-Modified');
+        const localLastMod = ctx.existsInMain ? ctx.existsInMain.headers.get('X-PWA-LastMod') : null;
+        const userLocalLastMod = ctx.cached ? ctx.cached.headers.get('X-PWA-LastMod') : null;
 
-                // 🗄️ Svuota la chiave di sessione persistita per impedire il riutilizzo dopo la chiusura
-                try {
-                    await purgeSessionKey();
-                } catch (_) {}
-
-                // ✅ Risponde in locale con 204 No Content senza toccare la rete
-                return new Response(null, { status: 204 });
-            })());
+        if (lastMod && ((localLastMod && lastMod === localLastMod) || (userLocalLastMod && lastMod === userLocalLastMod))) {
+            console.info(`👮‍♂🚫♻️ SW: Risorsa Fresca Esistente !\n🌐💾🚫 SALVATAGGIO Anullato :\n ${ctx.finalPath}`);
             return;
         }
-    } catch (e) {
+
+        const check = await isValidBlob(responseToProcess, contentType, 0, false, controllerSignal);
+        if (!check.valid) {
+            throw new Error(`Integrità/DNA Fallito per ${ctx.finalPath}`);
+        }
+
+        let finalBlob = check.blob;
+        const updatedHeaders = new Headers(responseToProcess.headers);
+        const pwaDate = Date.now().toString();
+        updatedHeaders.set('X-PWA-Date', pwaDate);
+        if (lastMod) updatedHeaders.set('X-PWA-LastMod', lastMod);
+
+        console.info(`👮‍♂⚡️ SW: SALVA RISORSA da WEB In Background :\n🔄💾 [ ${ctx.targetCache} ]\n♻️ File: ${ctx.finalPath}`);
+
+        if (ctx.shouldBeEncrypted) {
+            finalBlob = await encryptBlob(finalBlob);
+            updatedHeaders.set('X-PWA-Encrypted', 'true');
+        } else {
+            const integrityTag = await getHash(finalBlob, 'SHA-256', {
+                mode: 'sign',
+                context: {
+                    path: ctx.finalPath,
+                    type: contentType,
+                    date: pwaDate,
+                    lastMod: lastMod || ''
+                }
+            });
+            if (integrityTag) {
+                updatedHeaders.set('X-PWA-Hash', integrityTag);
+            }
+        }
+
+        const targetCacheObj = ctx.shouldBeEncrypted ? ctx.mainCache : ctx.userCache;
+        const bufferToClear = (finalBlob instanceof Uint8Array) ? finalBlob : null;
+
+        try {
+            await targetCacheObj.put(ctx.finalPath, new Response(finalBlob, {
+                status: responseToProcess.status,
+                statusText: responseToProcess.statusText,
+                headers: updatedHeaders
+            }));
+            console.info(`✅🔄💾 SW: [ ${ctx.targetCache} ], Aggiornamento - File: ${ctx.finalPath}`);
+        } catch (cacheError) {
+            const cleanCacheErr = createCleanError("CacheWriteError", "Impossibile allocare la risorsa nel segmento isolato");
+            console.error(`💥⚠️ SW: Fallimento scrittura in ${ctx.targetCache} - File: ${ctx.finalPath}`, cleanCacheErr);
+
+            if (await QuotaExceeded_User_Assets(cacheError) !== false) {
+                try {
+                    await targetCacheObj.put(ctx.finalPath, new Response(finalBlob, {
+                        status: responseToProcess.status,
+                        statusText: responseToProcess.statusText,
+                        headers: updatedHeaders
+                    }));
+                    console.info(`✅🔄💾 SW: [ ${ctx.targetCache} ], Salvataggio riuscito dopo pulizia: ${ctx.finalPath}`);
+                } catch (_) {
+                    const cleanRetryErr = createCleanError("FatalCacheStorageError", "Saturazione persistente o violazione del perimetro di archiviazione");
+                    console.error("🧹❌ SW: Fallimento critico anche dopo pulizia:", cleanRetryErr);
+                    throw cleanRetryErr;
+                }
+            } else {
+                console.warn("📦⚠️ SW: Update cache fallito:", cleanCacheErr);
+                throw cleanCacheErr;
+            }
+        } finally {
+            if (bufferToClear) {
+                bufferToClear.fill(0);
+                console.log(`🛡️🧹 SW: Bonifica RAM eseguita per: ${ctx.finalPath}`);
+            }
+        }
+    } catch (err) {
+        if (typeof injectTimingNoise === 'function') await injectTimingNoise(ctx.startFetchTime, 30);
+        console.error(
+            "💥💾 SW: Errore fatale nel flusso di salvataggio in fetch: ",
+            createCleanError("ForensicValidationError", err && err.message ? String(err.message) : "Eccezione controllata nel modulo Fetch Vault")
+        );
+    }
+};
+Object.freeze(processAndStoreFetchedResponse);
+
+/**
+ * 🌐📡 Esegue il fetch di rete con timeout adattivo al profilo hardware, validazione forense
+ * opzionale e salvataggio asincrono in cache tramite `processAndStoreFetchedResponse`.
+ * @param {FetchEvent} event - Evento fetch originale intercettato.
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @param {boolean} [requireValid=false] - Forza la validazione forense prima dell'erogazione.
+ * @returns {Promise<Response|null>} Risposta di rete con header di sicurezza o `null` su fallimento/offline.
+ */
+const fetchAndRevalidateFromNetwork = async (event, ctx, requireValid = false) => {
+    if (ctx.currentMethod === 'GET') {
+        const isOnline = await checkRealOnline('fetch');
+        if (!isOnline) {
+            return null;
+        }
+    }
+
+    let tId = null;
+    try {
+        const currentProfile = getNetworkProfile(self.navigator);
+        const baseTimeoutMs = currentProfile.timeout * 1000;
+        const TIMEOUT_MS = (ctx.currentMethod === 'HEAD')
+            ? Math.min(baseTimeoutMs, 5500)
+            : baseTimeoutMs;
+        const controller = new AbortController();
+        tId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+        const fetchSignal = globalAbortController
+            ? AbortSignal.any([globalAbortController?.signal, controller?.signal])
+            : controller?.signal;
+
+        const networkResponse = await fetch(event.request, {
+            cache: 'no-cache',
+            signal: fetchSignal
+        });
+        clearTimeout(tId);
+
+        if (!networkResponse || networkResponse.status >= 500) {
+            return null;
+        }
+
+        if (networkResponse.ok && ctx.currentMethod !== 'HEAD') {
+            if (requireValid) {
+                const contentType = networkResponse.headers.get('Content-Type') || '';
+                const expectedSize = parseInt(networkResponse.headers.get('Content-Length') || '0', 10);
+                const check = await isValidBlob(networkResponse.clone(), contentType, expectedSize, false, fetchSignal);
+                if (!check.valid) {
+                    let pdfMagic = false;
+                    try {
+                        const headBuf = await networkResponse.clone().arrayBuffer();
+                        const h = new Uint8Array(headBuf, 0, Math.min(8, headBuf.byteLength));
+                        pdfMagic = h.length >= 5 && h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46 && h[4] === 0x2D;
+                        try { new Uint8Array(headBuf).fill(0); } catch (_) {}
+                    } catch (_) {}
+                    if (!pdfMagic) {
+                        if (typeof injectTimingNoise === 'function') {
+                            await injectTimingNoise(ctx.startFetchTime, 45);
+                        }
+                        return null;
+                    }
+                    console.warn('⚠️ SW Forensics: DNA non valido ma magic %PDF- presente — erogo comunque (no 503)');
+                }
+            }
+
+            if (ctx.currentMethod === 'GET' && isLogicEnabled && !isSyncing) {
+                event.waitUntil(processAndStoreFetchedResponse(ctx, networkResponse.clone(), fetchSignal));
+            }
+        }
+
+        return injectSecurityHeaders(networkResponse);
+    } catch (_) {
+        clearTimeout(tId);
+        return null;
+    }
+};
+Object.freeze(fetchAndRevalidateFromNetwork);
+
+/**
+ * 🔐🗄️ Estrae, decifra, valida forensicamente e bonifica in RAM una risorsa cifrata
+ * presente nel Bunker principale (`CONFIG.cacheName`).
+ * @param {FetchEvent} event - Evento fetch originale intercettato.
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @returns {Promise<Response>} Risposta decifrata con header difensivi, pagina di sblocco o errore.
+ */
+const serveEncryptedFromBunker = async (event, ctx) => {
+    let buffer = null;
+    let decrypted = null;
+    let exactBuffer = null;
+    let plainBytesView = null;
+
+    try {
+        const isOk = await verifyVaultIntegrity();
+        if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
+
+        buffer = await ctx.cached.clone().arrayBuffer();
+        decrypted = await decryptBuffer(buffer);
+        buffer = null;
+
+        if (decrypted && decrypted.byteLength > 0) {
+            const detectedContentType = ctx.cached.headers.get('Content-Type') || '';
+            const dotIdx = ctx.finalPath.lastIndexOf('.');
+            const ext = dotIdx !== -1 ? ctx.finalPath.substring(dotIdx + 1).toLowerCase() : '';
+
+            const decryptedBytes = new Uint8Array(decrypted);
+            exactBuffer = decryptedBytes.buffer.slice(
+                decryptedBytes.byteOffset,
+                decryptedBytes.byteOffset + decryptedBytes.byteLength
+            );
+            decryptedBytes.fill(0);
+            decrypted = null;
+
+            // 🛡️ DNA CHECK FORENSE POST-DECRITTAZIONE SUL PLAINTEXT
+            const decryptedBlob = new Blob([exactBuffer], { type: detectedContentType });
+            const forensicCheck = await isValidBlob(decryptedBlob, detectedContentType, 0, false, globalAbortController?.signal);
+            if (!forensicCheck.valid) {
+                const hb = new Uint8Array(exactBuffer, 0, Math.min(5, exactBuffer.byteLength));
+                const isPdf = hb.length >= 5 && hb[0] === 0x25 && hb[1] === 0x50 && hb[2] === 0x44 && hb[3] === 0x46 && hb[4] === 0x2D;
+                if (!isPdf) {
+                    throw new Error("VAULT_PLAINTEXT_DNA_CORRUPTED");
+                }
+                console.warn('⚠️ SW Forensics: DNA post-decrypt non valido ma %PDF- ok — erogo dal Bunker');
+            }
+
+            plainBytesView = new Uint8Array(exactBuffer);
+            const safePayloadBlob = new Blob([plainBytesView], { type: detectedContentType });
+            plainBytesView.fill(0);
+            plainBytesView = null;
+            exactBuffer = null;
+
+            const secureHeaders = new Headers({
+                'Content-Type': detectedContentType,
+                'X-PWA-Source': 'Bunker-Decrypted',
+                'Content-Length': safePayloadBlob.size.toString(),
+                'Cache-Control': 'private, no-cache, max-age=0',
+                'Pragma': 'no-cache',
+                'Expires': '0'
+            });
+            if (ext && CONFIG.extExlPHr.includes(ext)) {
+                secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${ext}"`);
+            }
+
+            const outResponse = new Response(safePayloadBlob, { status: 200, headers: secureHeaders });
+            console.info(`💾🛡️ SW: Risorsa estratta dal, ${ctx.targetCache}\nURL : ${ctx.finalPath}\n🛡️🧹 SW: Bonifica RAM eseguita.`);
+            return injectSecurityHeaders(outResponse);
+        }
+
+        throw new Error("VAULT_PLAINTEXT_EMPTY");
+    } catch (err) {
+        const isVaultError = err && err.message === 'VAULT_LOCKED_NO_KEY';
+        if (typeof injectTimingNoise === 'function') {
+            await injectTimingNoise(ctx.startFetchTime, isVaultError ? 150 : 120);
+        }
+
+        const cleanDecryptErr = createCleanError(
+            "CryptoShieldError",
+            isVaultError ? "VAULT_LOCKED_NO_KEY" : "Decryption integrity violation"
+        );
+        console.error(`❌🔑 SW: Decrittazione fallita per :\n ${ctx.finalPath}`, cleanDecryptErr);
+
+        if (isVaultError) {
+            if (ctx.isHTML && event.request.mode === 'navigate') {
+                return generateUnlockPage();
+            }
+            return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
+        }
+
+        let deletedMain = false;
+        try {
+            deletedMain = await ctx.mainCache.delete(ctx.finalPath, { ignoreSearch: true });
+        } catch (_) {
+            deletedMain = false;
+        }
+        if (deletedMain) {
+            console.log(`⚠️🧹 SW: Risorsa Corrotta nel ( 🛡️ Bunker )\n✅ eliminata correttamente: ${ctx.finalPath}`);
+        }
+        if (ctx.isHTML) {
+            return await generateErrorPage(globalPlaceholderBlob, ctx.url.pathname);
+        }
+        return new Response(null, {
+            status: deletedMain ? 404 : 500,
+            statusText: deletedMain ? "Resource Corrupted & Deleted" : "Vault Decryption Error"
+        });
+    } finally {
+        if (plainBytesView instanceof Uint8Array) {
+            try { plainBytesView.fill(0); } catch (_) {}
+        }
+        if (exactBuffer instanceof ArrayBuffer) {
+            try { new Uint8Array(exactBuffer).fill(0); } catch (_) {}
+        }
+        if (decrypted instanceof ArrayBuffer) {
+            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+        }
+        if (buffer instanceof ArrayBuffer) {
+            try { new Uint8Array(buffer).fill(0); } catch (_) {}
+        }
+    }
+};
+Object.freeze(serveEncryptedFromBunker);
+
+/**
+ * 📦🔓 Verifica l'impronta contestuale (`X-PWA-Hash`) o l'integrità forense (`isValidBlob`)
+ * di una risorsa in chiaro memorizzata nel Magazzino (`CONFIG.userCacheName`) prima dell'erogazione.
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @returns {Promise<Response>} Risposta in chiaro con header difensivi oppure pagina/risposta di errore.
+ */
+const servePlainFromUserCache = async (ctx) => {
+    try {
+        const blob = await ctx.cached.clone().blob();
+        const mimeType = ctx.cached.headers.get('Content-Type') || '';
+        const storedHash = ctx.cached.headers.get('X-PWA-Hash');
+        const isVaultUnlocked = Boolean(encryptionKey);
+
+        if (isVaultUnlocked && storedHash) {
+            const isHashValid = await getHash(blob, 'SHA-256', {
+                mode: 'verify',
+                expectedHash: storedHash,
+                context: {
+                    path: ctx.finalPath,
+                    type: mimeType,
+                    date: ctx.cached.headers.get('X-PWA-Date') || '',
+                    lastMod: ctx.cached.headers.get('X-PWA-LastMod') || ''
+                }
+            });
+
+            if (!isHashValid) {
+                console.info(`🧬❌ SW: Impronta userCache non valida o manomessa per: ${ctx.finalPath}`);
+                try {
+                    await ctx.userCache.delete(ctx.finalPath, { ignoreSearch: true });
+                } catch (_) {}
+                if (ctx.isHTML) {
+                    return await generateErrorPage(globalPlaceholderBlob, ctx.url.pathname);
+                }
+                return new Response(null, { status: 404, statusText: "Resource Tampered & Deleted" });
+            }
+        } else {
+            if (!isVaultUnlocked && storedHash) {
+                console.info(`🧬⏳ SW: Impronta X-PWA-Hash presente ma caveau bloccato; ripiego su DNA check per: ${ctx.finalPath}`);
+            }
+            const check = await isValidBlob(blob, mimeType, 0, false, globalAbortController?.signal);
+            if (!check.valid) {
+                try {
+                    await ctx.userCache.delete(ctx.finalPath, { ignoreSearch: true });
+                } catch (_) {}
+                if (ctx.isHTML) {
+                    return await generateErrorPage(globalPlaceholderBlob, ctx.url.pathname);
+                }
+                return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
+            }
+        }
+    } catch (_) {}
+
+    console.info(`💾🛡️ SW: Risorsa estratta dal, ${ctx.targetCache}\nURL : ${ctx.finalPath}`);
+    return injectSecurityHeaders(ctx.cached.clone());
+};
+Object.freeze(servePlainFromUserCache);
+
+/**
+ * 🛸🎯 Ricerca e decifra/valida eventuali varianti di estensione immagine presenti nelle cache
+ * locali quando l'estensione richiesta originariamente non risulta disponibile.
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @returns {Promise<{response: Response|null, found: boolean}>} Risposta variante trovata e flag di rilevamento.
+ */
+const resolveImageVariantFallback = async (ctx) => {
+    const dotIdx = ctx.finalPath.lastIndexOf('.');
+    let altCachedFind = false;
+
+    if (!ctx.isImageRequest || dotIdx <= 0) {
+        return { response: null, found: false };
+    }
+
+    const basePath = ctx.finalPath.substring(0, dotIdx);
+
+    for (const variantExt of CONFIG.extensions) {
+        const altPath = basePath + '.' + variantExt;
+        if (altPath === ctx.finalPath) continue;
+
+        let buffer = null;
+        let decrypted = null;
+        let exactBufferIMG = null;
+        let plainImgView = null;
+
+        try {
+            const fromMain = await ctx.mainCache.match(altPath, { ignoreSearch: true });
+            const fromUser = fromMain ? null : await ctx.userCache.match(altPath, { ignoreSearch: true });
+            const altCached = fromMain || fromUser;
+
+            if (altCached) {
+                const contentTypeIMG = altCached.headers.get('Content-Type') || '';
+                if (contentTypeIMG.includes('image/')) {
+                    console.info(`🛸🎯 SW Recovery: Trovata variante :\n ${altPath}`);
+                    altCachedFind = true;
+
+                    if (altCached.headers.get('X-PWA-Encrypted') === 'true') {
+                        const isAltOk = await verifyVaultIntegrity();
+                        if (!isAltOk || !encryptionKey) {
+                            altCachedFind = false;
+                            continue;
+                        }
+
+                        buffer = await altCached.clone().arrayBuffer();
+                        decrypted = await decryptBuffer(buffer);
+                        buffer = null;
+
+                        if (decrypted && decrypted.byteLength > 0) {
+                            const variantExtLower = variantExt.toLowerCase();
+                            const decryptedBytesIMG = new Uint8Array(decrypted);
+                            exactBufferIMG = decryptedBytesIMG.buffer.slice(
+                                decryptedBytesIMG.byteOffset,
+                                decryptedBytesIMG.byteOffset + decryptedBytesIMG.byteLength
+                            );
+                            decryptedBytesIMG.fill(0);
+                            decrypted = null;
+
+                            plainImgView = new Uint8Array(exactBufferIMG);
+                            const safeImgBlob = new Blob([plainImgView], { type: contentTypeIMG || 'image/png' });
+                            plainImgView.fill(0);
+                            plainImgView = null;
+                            exactBufferIMG = null;
+
+                            const secureHeaders = new Headers({
+                                'Content-Type': contentTypeIMG,
+                                'X-PWA-Source': 'Bunker-Decrypted',
+                                'Content-Length': safeImgBlob.size.toString(),
+                                'Cache-Control': 'private, no-cache, max-age=0',
+                                'Pragma': 'no-cache',
+                                'Expires': '0'
+                            });
+                            if (CONFIG.extExlPHr.includes(variantExtLower)) {
+                                secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${variantExtLower}"`);
+                            }
+
+                            const variantResponse = new Response(safeImgBlob, { status: 200, headers: secureHeaders });
+                            return { response: injectSecurityHeaders(variantResponse), found: true };
+                        }
+                    } else if (fromUser) {
+                        const altBlob = await altCached.clone().blob();
+                        const altStoredHash = altCached.headers.get('X-PWA-Hash');
+                        const isVaultUnlocked = Boolean(encryptionKey);
+
+                        if (isVaultUnlocked && altStoredHash) {
+                            const isAltHashValid = await getHash(altBlob, 'SHA-256', {
+                                mode: 'verify',
+                                expectedHash: altStoredHash,
+                                context: {
+                                    path: altPath,
+                                    type: contentTypeIMG,
+                                    date: altCached.headers.get('X-PWA-Date') || '',
+                                    lastMod: altCached.headers.get('X-PWA-LastMod') || ''
+                                }
+                            });
+
+                            if (!isAltHashValid) {
+                                console.info(`🧬❌ SW: Variante userCache non valida o manomessa: ${altPath}`);
+                                try {
+                                    await ctx.userCache.delete(altPath, { ignoreSearch: true });
+                                } catch (_) {}
+                                altCachedFind = false;
+                                continue;
+                            }
+                        } else {
+                            const altCheck = await isValidBlob(altBlob, contentTypeIMG, 0, false, globalAbortController?.signal);
+                            if (!altCheck.valid) {
+                                try {
+                                    await ctx.userCache.delete(altPath, { ignoreSearch: true });
+                                } catch (_) {}
+                                altCachedFind = false;
+                                continue;
+                            }
+                        }
+                    }
+
+                    return { response: injectSecurityHeaders(altCached.clone()), found: true };
+                }
+            }
+        } catch (_) {
+            altCachedFind = false;
+            continue;
+        } finally {
+            if (plainImgView instanceof Uint8Array) {
+                try { plainImgView.fill(0); } catch (_) {}
+            }
+            if (exactBufferIMG instanceof ArrayBuffer) {
+                try { new Uint8Array(exactBufferIMG).fill(0); } catch (_) {}
+            }
+            if (buffer instanceof ArrayBuffer) {
+                try { new Uint8Array(buffer).fill(0); } catch (_) {}
+            }
+            if (decrypted instanceof ArrayBuffer) {
+                try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+            }
+        }
+    }
+
+    return { response: null, found: altCachedFind };
+};
+Object.freeze(resolveImageVariantFallback);
+
+/**
+ * 🖼️🩹 Eroga l'immagine segnaposto cifrata/in chiaro configurata in `CONFIG.defPlaceHolderLogo`
+ * oppure il vettore SVG statico di emergenza (`GLOBAL_BROKEN_BLOB`).
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @param {boolean} altCachedFind - Flag che indica se una variante immagine è già stata individuata.
+ * @returns {Promise<Response|null>} Risposta immagine segnaposto o `null` se non applicabile.
+ */
+const servePlaceholderFallback = async (ctx, altCachedFind) => {
+    if (!ctx.isImageRequest && !ctx.isHTML) return null;
+
+    if (!altCachedFind && ctx.currentMethod === 'HEAD') {
+        return new Response(null, { status: 404, statusText: "HEAD RES IMG NOT FOUND" });
+    }
+
+    const placeholderPath = normalize(CONFIG.defPlaceHolderLogo);
+    const placeholder = await caches.match(placeholderPath);
+    if (placeholder) {
+        try {
+            if (globalPlaceholderBlob === null) {
+                if (!globalPlaceholderPromise) {
+                    globalPlaceholderPromise = (async () => {
+                        let localBufferP = null;
+                        let decryptedP = null;
+                        let exactBufferP = null;
+                        let plainPlaceholderView = null;
+                        try {
+                            if (placeholder.headers.get('X-PWA-Encrypted') === 'true') {
+                                const isPhOk = await verifyVaultIntegrity();
+                                if (isPhOk && encryptionKey) {
+                                    localBufferP = await placeholder.clone().arrayBuffer();
+                                    decryptedP = await decryptBuffer(localBufferP);
+                                    localBufferP = null;
+
+                                    if (decryptedP && decryptedP.byteLength > 0) {
+                                        const decryptedBytesP = new Uint8Array(decryptedP);
+                                        exactBufferP = decryptedBytesP.buffer.slice(
+                                            decryptedBytesP.byteOffset,
+                                            decryptedBytesP.byteOffset + decryptedBytesP.byteLength
+                                        );
+                                        decryptedBytesP.fill(0);
+                                        decryptedP = null;
+
+                                        plainPlaceholderView = new Uint8Array(exactBufferP);
+                                        globalPlaceholderBlob = new Blob(
+                                            [plainPlaceholderView],
+                                            { type: placeholder.headers.get('Content-Type') || 'image/png' }
+                                        );
+                                        plainPlaceholderView.fill(0);
+                                        plainPlaceholderView = null;
+                                        exactBufferP = null;
+                                    }
+                                }
+                            } else {
+                                globalPlaceholderBlob = await placeholder.clone().blob();
+                            }
+                        } finally {
+                            if (plainPlaceholderView instanceof Uint8Array) {
+                                try { plainPlaceholderView.fill(0); } catch (_) {}
+                            }
+                            if (exactBufferP instanceof ArrayBuffer) {
+                                try { new Uint8Array(exactBufferP).fill(0); } catch (_) {}
+                            }
+                            if (localBufferP instanceof ArrayBuffer) {
+                                try { new Uint8Array(localBufferP).fill(0); } catch (_) {}
+                            }
+                            if (decryptedP instanceof ArrayBuffer) {
+                                try { new Uint8Array(decryptedP).fill(0); } catch (_) {}
+                            }
+                            globalPlaceholderPromise = null;
+                        }
+                    })();
+                }
+                await globalPlaceholderPromise;
+            }
+
+            if (ctx.isImageRequest && !ctx.isHTML && !ctx.isExcluded && globalPlaceholderBlob) {
+                console.info(`🖼️🩹 SW Placeholder: Emergenza -> ${ctx.finalPath}`);
+                return new Response(globalPlaceholderBlob, {
+                    status: 200,
+                    headers: {
+                        'Content-Type': placeholder.headers.get('Content-Type') || 'image/png',
+                        'Content-Length': globalPlaceholderBlob.size.toString(),
+                        'X-PWA-Source': 'Bunker-Placeholder'
+                    }
+                });
+            }
+        } catch (_) {
+            globalPlaceholderPromise = null;
+        }
+    }
+
+    if (ctx.isImageRequest && !ctx.isHTML && !ctx.isExcluded) {
+        console.info(`🖼️🩹❌ SW Placeholder Fallback: Emergenza :\n ${ctx.finalPath}`);
+        return new Response(GLOBAL_BROKEN_BLOB, {
+            status: 200,
+            headers: {
+                'Content-Type': 'image/svg+xml',
+                'X-PWA-Source': 'Bunker-Placeholder'
+            }
+        });
+    }
+
+    return null;
+};
+Object.freeze(servePlaceholderFallback);
+
+/**
+ * 🖥️🚨 Gestisce il fallback finale su cache miss e rete irraggiungibile:
+ * verifica l'integrità degli asset core se online, rilascia la pagina HTML 503 di cortesia
+ * oppure restituisce una risposta testuale `503 Service Unavailable`.
+ * @param {Object} ctx - Contesto operativo della richiesta corrente.
+ * @returns {Promise<Response>} Risposta finale di tolleranza ai guasti.
+ */
+const handleCriticalFallback = async (ctx) => {
+    if (!ctx.isImageRequest && ctx.isExcluded) {
+        console.info(`📦❌ SW: Recupero fallito per: ${ctx.finalPath}`);
+    }
+
+    if (ctx.isCoreAsset && !isNewInstallation) {
+        const isOnlineCore = await checkRealOnline('fetch');
+        if (isOnlineCore) {
+            console.info(`⚠️📡 SW CORE: Risorsa critica non recuperabile con rete attiva:\n ${ctx.finalPath}`);
+            await CoreAssets_Destroy_Caches();
+        } else {
+            console.info(`📡❌ SW CORE: Rete off-line per risorsa critica:\n ${ctx.finalPath}`);
+        }
+    }
+
+    if (ctx.isHTML) {
+        return await generateErrorPage(globalPlaceholderBlob, ctx.url.pathname);
+    }
+
+    const fallbackBody = ctx.currentMethod === 'HEAD'
+        ? null
+        : `📡🚫 Resource Off-line :\n ${ctx.finalPath}`;
+
+    return injectSecurityHeaders(new Response(fallbackBody, {
+        status: 503,
+        statusText: 'Service Unavailable',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    }));
+};
+Object.freeze(handleCriticalFallback);
+
+/**
+ * 🚦🔀 Orchestra l'intero ciclo di gestione della richiesta HTTP nel Service Worker:
+ * instradamento polimorfo (`NetworkFirst` / `SWR`), lettura da Bunker/Magazzino,
+ * recovery varianti immagine, segnaposto grafico e fallback offline 503.
+ * @param {FetchEvent} event - Evento fetch intercettato.
+ * @param {URL} url - Oggetto URL della richiesta.
+ * @param {string} cleanPath - Percorso normalizzato della richiesta.
+ * @returns {Promise<Response>} Risposta HTTP finale restituita al browser.
+ */
+const routeFetchRequest = async (event, url, cleanPath) => {
+    const startFetchTime = performance.now();
+    const currentMethod = event.request.method.toUpperCase();
+    let finalPath = cleanPath;
+
+    if (finalPath === normalize(BASE_PATH) || finalPath.endsWith('/')) {
+        const mainEntry = activeCoreAssets.find(asset => asset.toLowerCase().includes('.html'));
+        finalPath = normalize(mainEntry);
+    }
+
+    // 📮 Metodi non idempotenti (es. POST): sempre instradati direttamente alla rete
+    if (currentMethod !== 'GET' && currentMethod !== 'HEAD') {
+        return await handleNonIdempotentRequest(event.request);
+    }
+
+    // 🚫 Scarto tecnico favicon.ico
+    if (event.request.url.includes('favicon.ico')) {
+        return new Response(null, { status: 204 });
+    }
+
+    const mainCache = await caches.open(CONFIG.cacheName);
+    const userCache = await caches.open(CONFIG.userCacheName);
+    const existsInMain = await mainCache.match(finalPath, { ignoreSearch: true });
+    const cached = existsInMain || await userCache.match(finalPath, { ignoreSearch: true });
+
+    const isCoreAsset = CORE_ASSETS_SET.has(finalPath);
+    const shouldBeEncrypted = Boolean(isCoreAsset || existsInMain);
+    const targetCache = shouldBeEncrypted ? "📦🛡️ (Bunker)" : "📦🔓 (Magazzino)";
+
+    const acceptHeader = event.request.headers.get('Accept') || "";
+    const isHTML = acceptHeader.includes('text/html') || finalPath.endsWith('.html') || finalPath === normalize(BASE_PATH);
+    const isExcluded = CONFIG.extExlPHr.some(ext => finalPath.toLowerCase().endsWith('.' + ext));
+    const imageExtensions = CONFIG.extensions.filter(ext => !CONFIG.extExlPHr.includes(ext));
+    const imgRegex = new RegExp(`\\.(${imageExtensions.join('|')})$`, 'i');
+    const isImageRequest = (acceptHeader.includes('image/') && !isHTML) || imgRegex.test(finalPath);
+
+    const ctx = {
+        url,
+        finalPath,
+        currentMethod,
+        startFetchTime,
+        mainCache,
+        userCache,
+        existsInMain,
+        cached,
+        isCoreAsset,
+        shouldBeEncrypted,
+        targetCache,
+        isHTML,
+        isExcluded,
+        isImageRequest
+    };
+
+    // 🌐 Strategia polimorfa di instradamento rete
+    const finalStrategy = assegnaFlussoPolimorfo(cached, self.navigator);
+    const cleanReqPath = finalPath.split('?')[0].split('#')[0].toLowerCase();
+    const isRootEntry = cleanReqPath === '/' || cleanReqPath === normalize(BASE_PATH).toLowerCase() || cleanReqPath.endsWith('/');
+    const reqExt = isRootEntry ? 'html' : (cleanReqPath.includes('.') ? cleanReqPath.split('.').pop() : '');
+    const isVaultClosedCodeOnlineOnly = !encryptionKey &&
+        Array.isArray(CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY) &&
+        CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY.includes(reqExt);
+
+    if (finalStrategy === 'NetworkFirst' || (isCoreAsset && !cached) || isNewInstallation || isVaultClosedCodeOnlineOnly) {
+        const netRes = await fetchAndRevalidateFromNetwork(event, ctx, true);
+        if (netRes !== null) {
+            return netRes;
+        }
+    } else if (finalStrategy === 'SWR') {
+        if (currentMethod === 'GET' && !isSyncing) {
+            event.waitUntil(fetchAndRevalidateFromNetwork(event, ctx, false));
+        }
+    }
+
+    // 🗄️ Cache Hit Layer (Bunker cifrato vs Magazzino in chiaro)
+    if (cached) {
+        if (cached.headers.get('X-PWA-Encrypted') === 'true') {
+            return await serveEncryptedFromBunker(event, ctx);
+        }
+        return await servePlainFromUserCache(ctx);
+    }
+
+    // 🖼️ Cache Miss: recovery varianti immagine e segnaposto grafico
+    const variantResult = await resolveImageVariantFallback(ctx);
+    if (variantResult.response) {
+        return variantResult.response;
+    }
+
+    const placeholderResponse = await servePlaceholderFallback(ctx, variantResult.found);
+    if (placeholderResponse) {
+        return placeholderResponse;
+    }
+
+    // 🖥️ Fallback critico 503
+    return await handleCriticalFallback(ctx);
+};
+Object.freeze(routeFetchRequest);
+
+/**
+ * 🚦 SMITIZZAZIONE E INTERCETTAZIONE: Vigile Urbano e Gateway di Sicurezza Net-Layer.
+ * Intercetta ogni richiesta telematica in uscita dal frontend, verifica il perimetro Same-Origin
+ * e delega l'elaborazione completa a `routeFetchRequest`.
+ * @param {FetchEvent} event - Evento di recupero della risorsa telematica.
+ * @returns {void}
+ */
+self.addEventListener('fetch', (event) => {
+    let url;
+    let cleanPath;
+    try {
+        url = new URL(event.request.url);
+        cleanPath = normalize(url.pathname);
+
+        if (!isAllowedFetchRequest(event, url)) {
+            return; // ⏩ Delegato direttamente al browser
+        }
+
+        // 🛑 Intercetta il segnale di chiusura scheda/PWA inviato in keepalive
+        if (url.pathname.endsWith('__panzer_close_vault__') && event.request.method.toUpperCase() === 'POST') {
+            event.respondWith(handleVaultCloseBeacon(event));
+            return;
+        }
+    } catch (_) {
         return; // 🛑 Blocco difensivo in caso di URL telematico corrotto o non parsabile
     }
 
-    // 🚧 SEZIONE I B : GESTIONE CACHE & FALLBACK...
-    event.respondWith((async () => {
-        // ⏱️ Marcatore iniziale:
-        const startFetchTime = performance.now();
-        let finalPath = cleanPath;
-
-		if (finalPath === normalize(BASE_PATH) || finalPath.endsWith('/')) {
-			const mainEntry = activeCoreAssets.find(asset => asset.toLowerCase().includes('.html'));
-			finalPath = normalize(mainEntry);
-		}
-        // 📮 POST (e metodi non idempotenti): MAI serviti dalla cache e MAI bloccati su reti Medium/Low.
-        // Prima: nel ramo SWR il POST non partiva in rete → 503, oppure riceveva la risposta GET in cache ❌.
-        // Ora: passano sempre direttamente in rete, con le intestazioni di sicurezza.
-        if (event.request.method.toUpperCase() !== 'GET' && event.request.method.toUpperCase() !== 'HEAD') {
-            try {
-                return injectSecurityHeaders(await fetch(event.request));
-            } catch (_) {
-                return new Response('Service Unavailable', { status: 503, statusText: 'Service Unavailable', headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-            }
-        }
-        const mainCache = await caches.open(CONFIG.cacheName);
-        const userCache = await caches.open(CONFIG.userCacheName);
-        const existsInMain = await mainCache.match(finalPath, { ignoreSearch: true });
-		const cached = existsInMain || await userCache.match(finalPath, { ignoreSearch: true });
-
-		const isCoreAsset = CORE_ASSETS_SET.has(finalPath);
-        const shouldBeEncrypted = isCoreAsset || existsInMain;
-		const targetCache = shouldBeEncrypted ? "📦🛡️ (Bunker)" : "📦🔓 (Magazzino)";
-
-		// Scarto Tecnico mio !
-		if (event.request.url.includes('favicon.ico')) {
-            return new Response(null, { status: 204 });
-        }
-		// 🛡️ DEFINIZIONI ANTICIPATE ...
-		const contentsType = event.request.headers.get('Accept') || "";
-        const isHTML = contentsType.includes('text/html') || finalPath.endsWith('.html') || finalPath === normalize(BASE_PATH);
-
-        /**
-         * 🛡️💾 Valida forensicamente (`isValidBlob`) una `Response` di rete e la salva cifrata
-         * nel Bunker principale oppure in chiaro con impronta contestuale (`getHash`) nel Magazzino,
-         * rilasciando lo stream di rete se scartato.
-         * @param {Response} responseToProcess - Risposta HTTP clonata da validare e archiviare.
-         * @param {AbortSignal} controllerSignal - Segnale di interruzione della richiesta corrente.
-         * @returns {Promise<void>}
-         */
-        const processAndStore = async (responseToProcess, controllerSignal) => {
-            //await waitTillIdle(50);
-            if (event.request.method.toUpperCase() !== 'GET') {
-                return;
-            }
-			try {
-                const isOk = await verifyVaultIntegrity();
-                if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
-                if (!responseToProcess || !isLogicEnabled || isSyncing) return;
-
-                // 🚪🔓 WHITELIST CACHE IN CHIARO (Magazzino): salviamo solo asset statici "innocui".
-                // Prima: QUALSIASI GET same-origin finiva in chiaro (API con dati utente comprese ❌).
-                if (!shouldBeEncrypted) {
-                    const cc = (responseToProcess.headers.get('Cache-Control') || '').toLowerCase();
-                    const vary = (responseToProcess.headers.get('Vary') || '').trim();
-                    const ext = (finalPath.split('?')[0].split('.').pop() || '').toLowerCase();
-                    const allowedExt = CONFIG.userCacheAllowedExt || [];
-                    // 🙅 Rispetta no-store/private e 'Vary: *'; 🙅 niente query string (la chiave cache la scarta → collisioni ?id=1/?id=2)
-                    if (cc.includes('no-store') || cc.includes('private') || vary === '*' ||
-                        url.search !== '' || !allowedExt.includes(ext)) {
-                        console.info(`🚫🔓 SW: Non salvato nel Magazzino (fuori whitelist/no-store/query) : ${finalPath}`);
-                        return;
-                    }
-                }
-
-                const contentType = responseToProcess.headers.get('Content-Type') || '';
-                const lastMod = responseToProcess.headers.get('Last-Modified');
-                const localLastMod = existsInMain ? existsInMain.headers.get('X-PWA-LastMod') : null;
-                const UserlocalLastMod = cached ? cached.headers.get('X-PWA-LastMod') : null;
-
-                if (lastMod && ((localLastMod && lastMod === localLastMod) || (UserlocalLastMod && lastMod === UserlocalLastMod))) {
-					console.info(`👮‍♂🚫♻️ SW: Risorsa Fresca Esistente !\n🌐💾🚫 SALVATAGGIO Anullato :\n ${finalPath}`);
-					return;
-                }
-				
-                const check = await isValidBlob(responseToProcess, contentType, 0, false, controllerSignal);
-                if (check.valid) {
-                    let finalBlob = check.blob;
-                    const updatedHeaders = new Headers(responseToProcess.headers);
-                    const pwaDate = Date.now().toString();
-                    updatedHeaders.set('X-PWA-Date', pwaDate);
-                    if (lastMod) updatedHeaders.set('X-PWA-LastMod', lastMod);
-
-					console.info(`👮‍♂⚡️ SW: SALVA RISORSA da WEB In Background :\n🔄💾 [ ${targetCache} ]\n♻️ File: ${finalPath}`);
-
-                    if (shouldBeEncrypted) {
-                        finalBlob = await encryptBlob(finalBlob);
-                        updatedHeaders.set('X-PWA-Encrypted', 'true');
-                    } else {
-                        // 🧬 Impronta vincolata a blob, percorso, MIME, data/Last-Modified e salt di sessione (se sbloccata)
-                        const integrityTag = await getHash(finalBlob, 'SHA-256', {
-                            mode: 'sign',
-                            context: {
-                                path: finalPath,
-                                type: contentType,
-                                date: pwaDate,
-                                lastMod: lastMod || ''
-                            }
-                        });
-                        if (integrityTag) {
-                            updatedHeaders.set('X-PWA-Hash', integrityTag);
-                        }
-                    }
-
-                    const targetCacheObj = shouldBeEncrypted ? mainCache : userCache;
-                    let bufferToClear = (finalBlob instanceof Uint8Array) ? finalBlob : null;
-
-                    try {
-                        await targetCacheObj.put(finalPath, new Response(finalBlob, {
-                            status: responseToProcess.status,
-                            statusText: responseToProcess.statusText,
-                            headers: updatedHeaders
-                        }));
-                        console.info(`✅🔄💾 SW: [ ${targetCache} ], Aggiornamento - File: ${finalPath}`);
-                    } catch (cacheError) {
-                        // 🏴‍☠️ ACCECAMENTO INTERMEDIO:
-                        const cleanCacheErr = {};
-                        Object.defineProperties(cleanCacheErr, {
-                            name: { value: "CacheWriteError", enumerable: true },
-                            message: { value: "Impossibile allocare la risorsa nel segmento isolato", enumerable: true },
-                            stack: { value: undefined, configurable: false, writable: false, enumerable: false }
-                        });
-                        Object.freeze(cleanCacheErr);
-                        console.error(`💥⚠️ SW: Fallimento scrittura in ${targetCache} - File: ${finalPath}`, cleanCacheErr);
-                        if (await QuotaExceeded_User_Assets(cacheError) !== false) {
-                            try {
-                                await targetCacheObj.put(finalPath, new Response(finalBlob, {
-                                    status: responseToProcess.status,
-                                    statusText: responseToProcess.statusText,
-                                    headers: updatedHeaders
-                                }));
-                                console.info(`✅🔄💾 SW: [ ${targetCache} ], Salvataggio riuscito dopo pulizia: ${finalPath}`);
-                            } catch (retryError) {
-                                // 🏴‍☠️ ACCECAMENTO SUL RETRY: Distruzione dello Stack Trace sul fallimento definitivo
-                                const cleanRetryErr = {};
-                                Object.defineProperties(cleanRetryErr, {
-                                    name: { value: "FatalCacheStorageError", enumerable: true },
-                                    message: { value: "Saturazione persistente o violazione del perimetro di archiviazione", enumerable: true },
-                                    stack: { value: undefined, configurable: false, writable: false, enumerable: false }
-                                });
-                                Object.freeze(cleanRetryErr);
-                                console.error("🧹❌ SW: Fallimento critico anche dopo pulizia:", cleanRetryErr);
-                                throw cleanRetryErr; // Rilanciamo l'errore già accecato verso il catch superiore
-                            }
-                        } else {
-                            console.warn("📦⚠️ SW: Update cache fallito:", cleanCacheErr);
-                            throw cleanCacheErr; // Rilanciamo l'errore già accecato verso il catch superiore
-                        }
-                    } finally {
-                        if (bufferToClear) {
-                            bufferToClear.fill(0);
-                            console.log(`🛡️🧹 SW: Bonifica RAM eseguita per: ${finalPath}`);
-                        }
-                    }
-                } else {
-                    throw new Error(`Integrità/DNA Fallito per ${finalPath}`);
-                }
-            } catch (err) {
-                // 🪝🛡️⏱️ INNESTO TEMPORALE ANTI-PROFILING NELLA PIPELINE DI BACKGROUND
-                if (typeof injectTimingNoise === 'function') await injectTimingNoise(startFetchTime, 30);
-
-                // 🏴‍☠️ ANTI-PROFILING: Sterilizzazione radicale dello Stack Trace del fallimento DNA/Scrittura
-                console.error("💥💾 SW: Errore fatale nel flusso di salvataggio in fetch: ", createCleanError("ForensicValidationError", err && err.message ? String(err.message) : "Eccezione controllata nel modulo Fetch Vault"));
-            }
-        };
-        
-        		/**
-         		 * 🔄📡 Esegue in background l'aggiornamento di rete per la strategia Stale-While-Revalidate
-         		 * delegando validazione forense e archiviazione sicura a `processAndStore`.
-         		 * @param {FetchEvent} event - Evento fetch originale intercettato.
-         		 * @param {string} C_Method - Strategia di caching (`NetworkFirst` / `StaleWhileRevalidate`).
-         		 * @param {boolean} [requireValid=false] - Forza la validazione forense anche se già presente in cache.
-         		 * @returns {Promise<Response|null>}
-         		 */
-        		const SWR_SAVE = async (event, C_Method, requireValid = false) => {
-			if (C_Method === 'GET') {
-				const isOnline = await checkRealOnline('fetch');
-				if (!isOnline) {
-					return null;
-				}
-			}
-			// 🌐 SEZIONE II.I: FLUSSO DI INSTRADAMENTO, LA RETE E ATTIVA ( ONLINE GATEWAY )
-			// CACHE MISS: Nessuna cache locale, fetch di rete immediato per la Ux
-			let tId = null;
-			try {
-				const currentProfile = getNetworkProfile(self.navigator);
-				const baseTimeoutMs = currentProfile.timeout * 1000;
-				const TIMEOUT_MS = (C_Method === 'HEAD')
-					? Math.min(baseTimeoutMs, 5500)
-					: baseTimeoutMs;
-				const controller = new AbortController();
-				tId = setTimeout(() => controller.abort(), TIMEOUT_MS);
-				const fetchSignal = globalAbortController
-					? AbortSignal.any([globalAbortController?.signal, controller?.signal])
-					: controller?.signal;
-
-				const networkResponse = await fetch(event.request, {
-					cache: 'no-cache',
-					signal: fetchSignal
-				});
-				clearTimeout(tId);
-
-				if (!networkResponse) {
-					return null;
-				}
-
-				// 🛡️ Se il server risponde con errore 5xx, lasciamo spazio all'eventuale copia valida in cache
-				if (networkResponse.status >= 500) {
-					return null;
-				}
-
-				// 🛡️🚧 SBARRAMENTO & VALIDAZIONE RISPOSTA DI RETE (escluso HEAD)
-				if (networkResponse.ok && C_Method !== 'HEAD') {
-					if (requireValid) {
-						const contentType = networkResponse.headers.get('Content-Type') || '';
-						const expectedSize = parseInt(networkResponse.headers.get('Content-Length') || '0', 10);
-						const check = await isValidBlob(networkResponse.clone(), contentType, expectedSize, false, fetchSignal);
-						if (!check.valid) {
-							// 🛡️ v5.6: se il body ha magic %PDF-, non bloccare l'erogazione (evita 503 visore su FP forense)
-							let pdfMagic = false;
-							try {
-								const headBuf = await networkResponse.clone().arrayBuffer();
-								const h = new Uint8Array(headBuf, 0, Math.min(8, headBuf.byteLength));
-								pdfMagic = h.length >= 5 && h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46 && h[4] === 0x2D;
-								try { new Uint8Array(headBuf).fill(0); } catch (_) {}
-							} catch (_) {}
-							if (!pdfMagic) {
-								if (typeof injectTimingNoise === 'function') {
-									await injectTimingNoise(startFetchTime, 45);
-								}
-								return null;
-							}
-							console.warn('⚠️ SW Forensics: DNA non valido ma magic %PDF- presente — erogo comunque (no 503)');
-						}
-					}
-
-					if (C_Method === 'GET' && isLogicEnabled && !isSyncing) {
-						event.waitUntil(processAndStore((networkResponse.clone()), fetchSignal));
-					}
-				}
-
-				// 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-				return injectSecurityHeaders(networkResponse);
-			} catch (_) { // 🔇
-				clearTimeout(tId);
-				return null;
-			}
-		};
-		// 🌐 SEZIONE II: FLUSSO DI INSTRADAMENTO RETE ( SWR / NetworkFirst )
-		// Se la telemetria rileva connettività reale, attiva il canale polimorfo dando priorità alla rete
-		// o avviando la routine di sincronizzazione asincrona e aggiornamento dei magazzini in background.
-		const finalStrategy = assegnaFlussoPolimorfo(cached, self.navigator);
-		const currentMethod = event.request.method.toUpperCase();
-
-		// 🔐🌐 Estensione essenziale di pagina web a caveau chiuso: delegata a NetworkFirst (che verifica la rete reale tramite fetch)
-		const cleanReqPath = finalPath.split('?')[0].split('#')[0].toLowerCase();
-		const isRootEntry = cleanReqPath === '/' || cleanReqPath === normalize(BASE_PATH).toLowerCase() || cleanReqPath.endsWith('/');
-		const reqExt = isRootEntry
-			? 'html'
-			: (cleanReqPath.includes('.') ? cleanReqPath.split('.').pop() : '');
-		const isVaultClosedCodeOnlineOnly = !encryptionKey &&
-			Array.isArray(CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY) &&
-			CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY.includes(reqExt);
-
-		// 🎯 STRATEGIA: Network-First, altrimenti SWR se c'è cache ( zero attese su reti lente ).
-		if (finalStrategy === 'NetworkFirst' || (isCoreAsset && !cached) || isNewInstallation || isVaultClosedCodeOnlineOnly) {
-			// 🌐❌ Se NetworkFirst fallisce per rete assente, errore 5xx o DNA non valido ma c'è la cache, passiamo alla cache
-			const netRes = await SWR_SAVE(event, currentMethod, true);
-			if (netRes !== null) {
-				return netRes;
-			}
-		} else if (finalStrategy === 'SWR') {
-			// 🚀 SWR Immediato: Save Background ...
-			if (currentMethod === 'GET' && !isSyncing) {
-				event.waitUntil(SWR_SAVE(event, currentMethod, false));
-			}
-			// 🗄️ CADE NELLA SEZIONE III: ( CACHE HIT LAYER )
-			//console.info(`👮‍♂🗄️ SW: Erogazione Risorsa da Cached ( 🚀 SWR ) :\n ${finalPath} ]`);
-		}
-		if ( cached ) {
-			// 🗄️ SEZIONE III: FALLBACK LOCALE E COERENZA INTERNA ( CACHE HIT LAYER )
-			// Intercetta la risorsa memorizzata localmente nelle stive. Se l'asset appartiene al Bunker Core,
-			// devia il flusso verso il modulo di decrittazione asincrona nativa per ripristinare il plaintext.
-            if (cached.headers.get('X-PWA-Encrypted') === 'true') {
-                let buffer = null;
-                let decrypted = null;
-                let exactBuffer = null;
-                let plainBytesView = null;
-
-                try {
-                    const isOk = await verifyVaultIntegrity();
-                    if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
-
-                    buffer = await cached.clone().arrayBuffer();
-                    decrypted = await decryptBuffer(buffer);
-                    buffer = null;
-
-                    if (decrypted && decrypted.byteLength > 0) {
-                        const detectedContentType = cached.headers.get('Content-Type') || '';
-                        const dotIdx = finalPath.lastIndexOf('.');
-                        const ext = dotIdx !== -1 ? finalPath.substring(dotIdx + 1).toLowerCase() : '';
-
-                        const decryptedBytes = new Uint8Array(decrypted);
-                        exactBuffer = decryptedBytes.buffer.slice(
-                            decryptedBytes.byteOffset,
-                            decryptedBytes.byteOffset + decryptedBytes.byteLength
-                        );
-                        decryptedBytes.fill(0);
-                        decrypted = null;
-
-                        // 🛡️ DNA CHECK FORENSE POST-DECRITTAZIONE SUL PLAINTEXT
-                        const decryptedBlob = new Blob([exactBuffer], { type: detectedContentType });
-                        const forensicCheck = await isValidBlob(decryptedBlob, detectedContentType, 0, false, globalAbortController?.signal); // 🔬 Dopo la decrittazione il blob è in chiaro: controllo reale (prima true = no-op ❌)
-                        if (!forensicCheck.valid) {
-                            // 🛡️ v5.6: magic %PDF- → eroga comunque (FP forense non deve produrre 503/404 nel visore)
-                            const hb = new Uint8Array(exactBuffer, 0, Math.min(5, exactBuffer.byteLength));
-                            const isPdf = hb.length >= 5 && hb[0] === 0x25 && hb[1] === 0x50 && hb[2] === 0x44 && hb[3] === 0x46 && hb[4] === 0x2D;
-                            if (!isPdf) {
-                                throw new Error("VAULT_PLAINTEXT_DNA_CORRUPTED");
-                            }
-                            console.warn('⚠️ SW Forensics: DNA post-decrypt non valido ma %PDF- ok — erogo dal Bunker');
-                        }
-
-                        plainBytesView = new Uint8Array(exactBuffer);
-                        const safePayloadBlob = new Blob([plainBytesView], { type: detectedContentType });
-                        plainBytesView.fill(0);
-                        plainBytesView = null;
-                        exactBuffer = null;
-
-                        const secureHeaders = new Headers({
-                            'Content-Type': detectedContentType,
-                            'X-PWA-Source': 'Bunker-Decrypted',
-                            'Content-Length': safePayloadBlob.size.toString(),
-                            'Cache-Control': 'private, no-cache, max-age=0',
-                            'Pragma': 'no-cache',
-                            'Expires': '0'
-                        });
-                        if (ext && CONFIG.extExlPHr.includes(ext)) {
-                            secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${ext}"`);
-                        }
-
-                        const outResponse = new Response(safePayloadBlob, { status: 200, headers: secureHeaders });
-                        console.info(`💾🛡️ SW: Risorsa estratta dal, ${targetCache}\nURL : ${finalPath}\n🛡️🧹 SW: Bonifica RAM eseguita.`);
-                        return injectSecurityHeaders(outResponse);
-                    }
-
-                    throw new Error("VAULT_PLAINTEXT_EMPTY");
-                } catch (err) {
-                    const isVaultError = err && err.message === 'VAULT_LOCKED_NO_KEY';
-                    // 🪝🛡️⏱️ INNESTO TEMPORALE SU FALLIMENTO DECRITTAZIONE (PREVIENE TIMING ATTACKS SULLE CHIAVI)
-                    if (typeof injectTimingNoise === 'function') {
-                        await injectTimingNoise(startFetchTime, isVaultError ? 150 : 120);
-                    }
-
-                    // 🏴‍☠️ ACCECAMENTO: Rimozione totale delle tracce crittografiche dall'oggetto errore
-                    const cleanDecryptErr = createCleanError(
-                        "CryptoShieldError",
-                        isVaultError ? "VAULT_LOCKED_NO_KEY" : "Decryption integrity violation"
-                    );
-                    console.error(`❌🔑 SW: Decrittazione fallita per :\n ${finalPath}`, cleanDecryptErr);
-
-                    if (isVaultError) {
-                        // 🚧🔐 Errore temporaneo: caveau bloccato o chiave assente. Nessuna cancellazione della risorsa.
-                        // 🖥️ Navigazione HTML: il SW genera la pagina di sblocco (PIN / Passkey) al posto dell'errore.
-                        // 🛡️ Risorse non HTML (immagini, PDF, script): restano negate (403) finché il caveau è chiuso.
-                        if (isHTML && event.request.mode === 'navigate') {
-                            return generateUnlockPage();
-                        }
-                        return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
-                    }
-
-                    // 🗑️ Errore strutturale/corruzione accertata: la risorsa viene eliminata dalla cache.
-                    let deletedMain = false;
-                    try {
-                        deletedMain = await mainCache.delete(finalPath, { ignoreSearch: true });
-                    } catch (_) {
-                        deletedMain = false;
-                    }
-                    if (deletedMain) {
-                        console.log(`⚠️🧹 SW: Risorsa Corrotta nel ( 🛡️ Bunker )\n✅ eliminata correttamente: ${finalPath}`);
-                    }
-                    if (isHTML) {
-                        return await generateErrorPage(globalPlaceholderBlob, url.pathname);
-                    }
-                    return new Response(null, {
-                        status: deletedMain ? 404 : 500,
-                        statusText: deletedMain ? "Resource Corrupted & Deleted" : "Vault Decryption Error"
-                    });
-                } finally {
-                    // 🧼 BONIFICA GARANTITA RAM:
-                    if (plainBytesView instanceof Uint8Array) {
-                        try { plainBytesView.fill(0); } catch (_) {}
-                        plainBytesView = null;
-                    }
-                    if (exactBuffer instanceof ArrayBuffer) {
-                        try { new Uint8Array(exactBuffer).fill(0); } catch (_) {}
-                        exactBuffer = null;
-                    }
-                    if (decrypted instanceof ArrayBuffer) {
-                        try { new Uint8Array(decrypted).fill(0); } catch (_) {}
-                        decrypted = null;
-                    }
-                    if (buffer instanceof ArrayBuffer) {
-                        try { new Uint8Array(buffer).fill(0); } catch (_) {}
-                        buffer = null;
-                    }
-                }
-            } else {
-                try {
-                    const blob = await cached.clone().blob();
-                    const mimeType = cached.headers.get('Content-Type') || '';
-                    const storedHash = cached.headers.get('X-PWA-Hash');
-                    const isVaultUnlocked = Boolean(encryptionKey);
-
-                    if (isVaultUnlocked && storedHash) {
-                        const isHashValid = await getHash(blob, 'SHA-256', {
-                            mode: 'verify',
-                            expectedHash: storedHash,
-                            context: {
-                                path: finalPath,
-                                type: mimeType,
-                                date: cached.headers.get('X-PWA-Date') || '',
-                                lastMod: cached.headers.get('X-PWA-LastMod') || ''
-                            }
-                        });
-
-                        if (!isHashValid) {
-                            console.info(`🧬❌ SW: Impronta userCache non valida o manomessa per: ${finalPath}`);
-                            try {
-                                await userCache.delete(finalPath, { ignoreSearch: true });
-                            } catch (_) {}
-                            if (isHTML) {
-                                return await generateErrorPage(globalPlaceholderBlob, url.pathname);
-                            }
-                            return new Response(null, { status: 404, statusText: "Resource Tampered & Deleted" });
-                        }
-                    } else {
-                        if (!isVaultUnlocked && storedHash) {
-                            console.info(`🧬⏳ SW: Impronta X-PWA-Hash presente ma caveau bloccato; ripiego su DNA check per: ${finalPath}`);
-                        }
-                        const check = await isValidBlob(blob, mimeType, 0, false, globalAbortController?.signal);
-                        if (!check.valid) {
-                            try {
-                                await userCache.delete(finalPath, { ignoreSearch: true });
-                            } catch (_) {}
-                            if (isHTML) {
-                                return await generateErrorPage(globalPlaceholderBlob, url.pathname);
-                            }
-                            return new Response(null, { status: 404, statusText: "Resource Corrupted & Deleted" });
-                        }
-                    }
-                } catch (_) {}
-                console.info(`💾🛡️ SW: Risorsa estratta dal, ${targetCache}\nURL : ${finalPath}`);
-                // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-                return injectSecurityHeaders( cached.clone() );
-            }
-		} else {
-		    // 🖼️ SEZIONE IV.I: FILTRO MULTIMEDIALE
-		    // Gestisce gli asset grafici analizzando l'estensione del percorso. Il blocco opera su due livelli:
-		    // Rilevamento e deviazione su estensioni varianti (altPath) con tracciamento forense via console.info.
-		    const dotIdx = finalPath.lastIndexOf('.');
-		    let altPath = null;
-			let altCached_Find = false;
-			const isExcluded = CONFIG.extExlPHr.some(ext => finalPath.toLowerCase().endsWith('.' + ext));
-			const imageExtensions = CONFIG.extensions.filter(ext => !CONFIG.extExlPHr.includes(ext));
-			const imgRegex = new RegExp(`\\.(${imageExtensions.join('|')})$`, 'i');
-			const isImageRequest = (contentsType.includes('image/') && !isHTML) || imgRegex.test(finalPath);
-			
-		    if (isImageRequest && dotIdx > 0) {
-                const basePath = finalPath.substring(0, dotIdx);
-
-		        for (let variantExt of CONFIG.extensions) {
-		            altPath = basePath + '.' + variantExt;
-		            if (altPath === finalPath) continue;
-                    let buffer = null;
-                    let decrypted = null;
-                    let exactBufferIMG = null;
-                    let plainImgView = null;
-                    try {
-                        const fromMain = await mainCache.match(altPath, { ignoreSearch: true });
-                        const fromUser = fromMain ? null : await userCache.match(altPath, { ignoreSearch: true });
-                        const altCached = fromMain || fromUser;
-                        if (altCached) {
-                            const contentTypeIMG = altCached.headers.get('Content-Type') || '';
-                            if (contentTypeIMG.includes('image/')) {
-                                console.info(`🛸🎯 SW Recovery: Trovata variante :\n ${altPath}`);
-                                altCached_Find = true;
-                                if (altCached.headers.get('X-PWA-Encrypted') === 'true') {
-                                    const isAltOk = await verifyVaultIntegrity();
-                                    if (!isAltOk || !encryptionKey) {
-                                        altCached_Find = false;
-                                        continue;
-                                    }
-                                    buffer = await altCached.clone().arrayBuffer();
-                                    decrypted = await decryptBuffer(buffer);
-                                    buffer = null;
-                                    if (decrypted && decrypted.byteLength > 0) {
-                                        const variantExtLower = variantExt.toLowerCase();
-
-                                        const decryptedBytesIMG = new Uint8Array(decrypted);
-                                        exactBufferIMG = decryptedBytesIMG.buffer.slice(
-                                            decryptedBytesIMG.byteOffset,
-                                            decryptedBytesIMG.byteOffset + decryptedBytesIMG.byteLength
-                                        );
-                                        decryptedBytesIMG.fill(0);
-                                        decrypted = null;
-
-                                        plainImgView = new Uint8Array(exactBufferIMG);
-                                        const safeImgBlob = new Blob([plainImgView], { type: contentTypeIMG || 'image/png' });
-                                        plainImgView.fill(0);
-                                        plainImgView = null;
-                                        exactBufferIMG = null;
-
-                                        const secureHeaders = new Headers({
-                                            'Content-Type': contentTypeIMG,
-                                            'X-PWA-Source': 'Bunker-Decrypted',
-                                            'Content-Length': safeImgBlob.size.toString(),
-                                            'Cache-Control': 'private, no-cache, max-age=0',
-                                            'Pragma': 'no-cache',
-                                            'Expires': '0'
-                                        });
-                                        if (CONFIG.extExlPHr.includes(variantExtLower)) {
-                                            secureHeaders.set('Content-Disposition', `inline; filename="secure_document.${variantExtLower}"`);
-                                        }
-
-                                        const variantResponse = new Response(safeImgBlob, { status: 200, headers: secureHeaders });
-                                        // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-                                        return injectSecurityHeaders(variantResponse);
-                                    }
-                                } else if (fromUser) {
-                                    const altBlob = await altCached.clone().blob();
-                                    const altStoredHash = altCached.headers.get('X-PWA-Hash');
-                                    const isVaultUnlocked = Boolean(encryptionKey);
-
-                                    if (isVaultUnlocked && altStoredHash) {
-                                        const isAltHashValid = await getHash(altBlob, 'SHA-256', {
-                                            mode: 'verify',
-                                            expectedHash: altStoredHash,
-                                            context: {
-                                                path: altPath,
-                                                type: contentTypeIMG,
-                                                date: altCached.headers.get('X-PWA-Date') || '',
-                                                lastMod: altCached.headers.get('X-PWA-LastMod') || ''
-                                            }
-                                        });
-
-                                        if (!isAltHashValid) {
-                                            console.info(`🧬❌ SW: Variante userCache non valida o manomessa: ${altPath}`);
-                                            try {
-                                                await userCache.delete(altPath, { ignoreSearch: true });
-                                            } catch (_) {}
-                                            altCached_Find = false;
-                                            continue;
-                                        }
-                                    } else {
-                                        const altCheck = await isValidBlob(altBlob, contentTypeIMG, 0, false, globalAbortController?.signal);
-                                        if (!altCheck.valid) {
-                                            try {
-                                                await userCache.delete(altPath, { ignoreSearch: true });
-                                            } catch (_) {}
-                                            altCached_Find = false;
-                                            continue;
-                                        }
-                                    }
-                                }
-                                // 💉🔰️ Iniezione chirurgica delle intestazioni di sicurezza prima di servire la risposta al browser.
-                                return injectSecurityHeaders( altCached.clone() );
-                            }
-                        }
-                    } catch (decryptErr) { // 🔇
-                        altCached_Find = false;
-                        continue;
-                    } finally {
-                        // 🧼 BONIFICA GARANTITA RAM:
-                        if (plainImgView instanceof Uint8Array) {
-                            try { plainImgView.fill(0); } catch (_) {}
-                            plainImgView = null;
-                        }
-                        if (exactBufferIMG instanceof ArrayBuffer) {
-                            try { new Uint8Array(exactBufferIMG).fill(0); } catch (_) {}
-                            exactBufferIMG = null;
-                        }
-                        if (buffer instanceof ArrayBuffer) {
-                            try { new Uint8Array(buffer).fill(0); } catch (_) {}
-                            buffer = null;
-                        }
-                        if (decrypted instanceof ArrayBuffer) {
-                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
-                            decrypted = null;
-                        }
-                    }
-		        }
-		    }
-			// 🖼️ SEZIONE IV.II: EROGAZIONE PLACEHOLDER ( GRAPHIC RESILIENCE )
-			 // Fallback finale con iniezione del vettore statico base64 o SVG di emergenza.
-			if ( isImageRequest || isHTML ) {
-				if( !altCached_Find && currentMethod === 'HEAD' ) {
-					return new Response(null, { status: 404, statusText: "HEAD RES IMG NOT FOUND" });
-				}
-			    const placeholderPath = normalize(CONFIG.defPlaceHolderLogo);
-			    const placeholder = await caches.match(placeholderPath);
-			    if ( placeholder ) {
-			        let bufferP = null;
-			        try {
-			            if (globalPlaceholderBlob === null) {
-			                if (!globalPlaceholderPromise) {
-			                    globalPlaceholderPromise = (async () => {
-			                        let localBufferP = null;
-			                        let decryptedP = null;
-			                        let exactBufferP = null;
-			                        let plainPlaceholderView = null;
-			                        try {
-			                            if (placeholder.headers.get('X-PWA-Encrypted') === 'true') {
-			                                const isPhOk = await verifyVaultIntegrity();
-			                                if (isPhOk && encryptionKey) {
-			                                    localBufferP = await placeholder.clone().arrayBuffer();
-			                                    decryptedP = await decryptBuffer(localBufferP);
-			                                    localBufferP = null;
-
-			                                    if (decryptedP && decryptedP.byteLength > 0) {
-			                                        const decryptedBytesP = new Uint8Array(decryptedP);
-			                                        exactBufferP = decryptedBytesP.buffer.slice(
-			                                            decryptedBytesP.byteOffset,
-			                                            decryptedBytesP.byteOffset + decryptedBytesP.byteLength
-			                                        );
-			                                        decryptedBytesP.fill(0);
-			                                        decryptedP = null;
-
-			                                        plainPlaceholderView = new Uint8Array(exactBufferP);
-			                                        globalPlaceholderBlob = new Blob(
-			                                            [plainPlaceholderView],
-			                                            { type: placeholder.headers.get('Content-Type') || 'image/png' }
-			                                        );
-			                                        plainPlaceholderView.fill(0);
-			                                        plainPlaceholderView = null;
-			                                        exactBufferP = null;
-			                                    }
-			                                }
-			                            } else {
-			                                globalPlaceholderBlob = await placeholder.clone().blob();
-			                            }
-			                        } finally {
-			                            if (plainPlaceholderView instanceof Uint8Array) {
-			                                try { plainPlaceholderView.fill(0); } catch (_) {}
-			                            }
-			                            if (exactBufferP instanceof ArrayBuffer) {
-			                                try { new Uint8Array(exactBufferP).fill(0); } catch (_) {}
-			                            }
-			                            if (localBufferP instanceof ArrayBuffer) {
-			                                try { new Uint8Array(localBufferP).fill(0); } catch (_) {}
-			                            }
-			                            if (decryptedP instanceof ArrayBuffer) {
-			                                try { new Uint8Array(decryptedP).fill(0); } catch (_) {}
-			                            }
-			                            globalPlaceholderPromise = null;
-			                        }
-			                    })();
-			                }
-			                await globalPlaceholderPromise;
-			            }
-			            if (isImageRequest && !isHTML && !isExcluded && globalPlaceholderBlob ) {
-			                console.info(`🖼️🩹 SW Placeholder: Emergenza -> ${finalPath}`);
-			                return new Response(globalPlaceholderBlob, {
-			                    status: 200,
-			                    headers: {
-			                        'Content-Type': placeholder.headers.get('Content-Type') || 'image/png',
-			                        'Content-Length': globalPlaceholderBlob.size.toString(),
-			                        'X-PWA-Source': 'Bunker-Placeholder'
-                                }
-			                });
-			            }
-			        } catch (_) { // 🔇
-			            globalPlaceholderPromise = null;
-			        }
-			    }
-				// 🎯 FALLBACK DI EMERGENZA.
-				if (isImageRequest && !isHTML && !isExcluded) {
-				    console.info(`🖼️🩹❌ SW Placeholder Fallback: Emergenza :\n ${finalPath}`);
-				    return new Response(GLOBAL_BROKEN_BLOB, {
-		                status: 200,
-				        headers: {
-				           'Content-Type': 'image/svg+xml',
-				            'X-PWA-Source': 'Bunker-Placeholder'
-				        }
-				    });
-			    }
-			}
-		    // 🖥️ SEZIONE V: DISPOSITIVO DI TOLLERANZA AI GUASTI ( CRITICAL FALLBACK BLOCK )
-		    if ( !isImageRequest && isExcluded ) {
-		        console.info(`📦❌ SW: Recupero fallito per: ${finalPath}`);
-		    }
-		    if ( isCoreAsset && !isNewInstallation ) {
-		        const isOnlineCore = await checkRealOnline('fetch');
-		        if (isOnlineCore) {
-		            console.info(`⚠️📡 SW CORE: Risorsa critica non recuperabile con rete attiva:\n ${finalPath}`);
-		            await CoreAssets_Destroy_Caches();
-		        } else {
-		            console.info(`📡❌ SW CORE: Rete off-line per risorsa critica:\n ${finalPath}`);
-		        }
-	     	}
-	     	if (isHTML) {
-		        return await generateErrorPage(globalPlaceholderBlob, url.pathname);
-		    }
-		    const fallbackBody = currentMethod === 'HEAD'
-		        ? null
-		        : `📡🚫 Resource Off-line :\n ${finalPath}`;
-		    return injectSecurityHeaders(new Response(fallbackBody, {
-		        status: 503,
-		        statusText: 'Service Unavailable',
-		        headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-		    }));
-        }
-		
-    })());
+    event.respondWith(routeFetchRequest(event, url, cleanPath));
 });
 
 
