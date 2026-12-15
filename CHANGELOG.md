@@ -6,7 +6,25 @@
 <br>
 
 <details>
-<summary><strong>🪖 NOVITÀ v7.9.65+ (<code>🧬⏱️ PRF Rate-Limit & Helpers, 🛡️📄 Policy DNA PDF, ✍️ Ramo Firma PAdES/CAdES</code>)</strong></summary>
+<summary><strong>🪖 NOVITÀ v7.9.65+ (<code>🧬⏱️ PRF Rate-Limit & Helpers, 🛡️📄 Policy DNA PDF, ✍️ Ramo Firma PAdES/CAdES, 🪳🔬 isValidBlob Auto-Contenuto, 🛡️ Hardening SVG & 🧩 Modularizzazione IPC/Fetch</code>)</strong></summary>
+
+<br>
+
+- 🔬🧬 **`isValidBlob` Completamente Auto-Contenuto & Incapsulato:** <br> Tutte le funzioni helper di analisi forense (`wipeRAM`, `createByteSink`, `createPdfFilterStream`, `scanPdfStreamStreaming`, `validateSvgForensics`, `validateRasterPolyglot`, `validateHeaderMagic`, `validateFooterMagic`, `validatePdfStructure`, `detectPadesMarkers`, `shouldRejectUndecodableStream`, `readStreamFilters`) sono interne a `isValidBlob` con intestazioni JSDoc ed emoji, senza residui sparsi fuori dalla funzione.
+
+   - ℹ️ **Perché è stato fatto:** elimina riferimenti esterni o frammenti sparsi e mantiene l'intera validazione forense incapsulata in un unico perimetro coerente.
+
+<br>
+
+- 🛡️🖼️ **Hardening Completo SVG (`validateSvgForensics`):** <br> Consente gli SVG legittimi (inclusi prologo `<?xml ...?>`, `<!DOCTYPE svg>`, BOM UTF-8, commenti XML, `<defs>`, `<style>` vettoriali e `<use href="#id">` interni, verificando la presenza effettiva di `<svg` e `</svg>`) e blocca byte nulli (`0x00`), entity esterne DOCTYPE/XXE, decodifica multi-passaggio (fino a 3 cicli) contro doppia codifica di entità XML/HTML, tag attivi (`<script>`, `<foreignObject>`, `<embed>`, `<object>`, `<iframe>`, `<link>`, `<meta>`, `<base>`, `<handler>`, `<listener>`), `<use>` esterni o `data:`, vettori CSS pericolosi (`@import`, `expression()`, `-moz-binding`, `behavior:`, `url(javascript:...)`), animazioni SMIL su `href`/`xlink:href` o attributi `on*`, gestori di eventi inline e URI eseguibili.
+
+   - ℹ️ **Perché è stato fatto:** previene vettori XSS, XXE e CSS/SMIL malevoli negli SVG riducendo al minimo i falsi positivi sui file grafici legittimi.
+
+<br>
+
+- 🧩🔒 **Modularizzazione IPC (`message`) e Router `fetch` (`Object.freeze` + JSDoc ed emoji):** <br> Estratti in funzioni dedicate sigillate con `Object.freeze` e documentate con JSDoc ed emoji i gestori IPC (`isValidIpcEvent`, `validateNonTrivialPin`, `handleIpcLockVault`, `handleIpcCheckVaultStatus`, `handleIpcSubmitPin`, `handleIpcChangePin`, `handleIpcGetPrfConfig`, `handleIpcReportPrfFailure`, `handleIpcUnlockPrf`, `handleIpcRegisterPrf`, `runUniversalAssetScanner`, `handleIpcInitDb`, `dispatchIpcCommand`) e le fasi del router `fetch` (`isAllowedFetchRequest`, `handleVaultCloseBeacon`, `handleNonIdempotentRequest`, `processAndStoreFetchedResponse`, `fetchAndRevalidateFromNetwork`, `serveEncryptedFromBunker`, `servePlainFromUserCache`, `resolveImageVariantFallback`, `servePlaceholderFallback`, `handleCriticalFallback`, `routeFetchRequest`).
+
+   - ℹ️ **Perché è stato fatto:** rende più leggibile, manutenibile e protetto da alterazioni a runtime il flusso di messaggistica IPC e di instradamento delle richieste in `ServiceWorker.js`.
 
 <br>
 
