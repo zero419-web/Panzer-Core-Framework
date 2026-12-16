@@ -1,7 +1,7 @@
 /**
  * ⚙️⚡ App Controller 
  * Dashboard PA & Gestione UI
- * v2.4.6.5
+ * v2.4.7.0
  *
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -151,6 +151,103 @@ const PIN_MODAL_THEME = deepFreeze({
         verifyingPin: '⏳ Verifica PIN...'
     }
 });
+
+/**
+ * 🔐🪖 Tema pagina sblocco caveau (SW generateUnlockPage). @version 1.0.0
+ */
+const UNLOCK_PAGE_THEME = deepFreeze({
+    pageTitle: 'Sblocco Caveau', heroEmoji: '🔐🪖', heading: 'SICUREZZA BUNKER PA',
+    promptUnlock: '🔒🔑 Inserisci il PIN per sbloccare il caveau:',
+    pinPlaceholder: 'Inserisci PIN (16-32 caratteri)', clearTitle: 'Svuota campo', clearLabel: '❌',
+    prfButton: '🔐🧬 Entra con Passkey / Biometria', unlockButton: 'Sblocca Caveau',
+    checkingSession: '⏳🔐 Verifica sessione in corso...', sessionRestored: '✅ Sessione già attiva. Ricarico...',
+    wipedError: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+    wrongPinError: '❌🔒 PIN errato. Riprova.',
+    prfFallbackError: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
+    pinLengthWarning: '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
+    noControllerWarning: '⚠️ Controller non attivo. Ricarica la pagina.',
+    checkingPin: '⏳ Verifica PIN...', sendPinError: '⚠️ Errore invio PIN al Service Worker.',
+    checkingPrf: '⏳ Verifica Passkey / Biometria...',
+    prfUnavailableWarning: '🔐 Passkey non disponibile: inserisci il PIN.',
+    prfCancelledWarning: '⚠️ Passkey annullata: inserisci il PIN.',
+    prfLockedWarning: '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.',
+    colors: {
+        bodyBg: '#0f172a', cardBg: '#1e293b', border: '#475569', text: '#f8fafc', textMuted: '#cbd5e1',
+        accent: '#38bdf8', inputBg: '#0f172a', inputBorder: '#64748b', btnPrimary: '#2563eb',
+        btnSecondaryBg: '#0f172a', btnClearBg: '#334155', warning: '#fbbf24', error: '#f87171',
+        shadow: 'rgba(0,0,0,.5)'
+    }
+});
+
+/**
+ * 🚨📡 Tema pagina errore 503 (SW generateErrorPage). @version 1.0.0
+ */
+const ERROR_PAGE_THEME = deepFreeze({
+    pageTitle: 'Risorsa non disponibile (503)',
+    headingIt: 'Risorsa non disponibile 📡❌', headingEn: 'Resource not available 📡❌',
+    reportLabel: '📝 Segnala il problema (opzionale)',
+    reportPlaceholder: 'Descrivi brevemente cosa stavi cercando...',
+    sendEmailBtn: '📧 Invia segnalazione via email',
+    emailSubject: 'Segnalazione risorsa non disponibile - PWA PA', emailTo: '',
+    colors: {
+        bodyBg: '#000000', boxBorder: '#ff4444', heading: '#ff4444', textMuted: '#aaaaaa',
+        svgStroke: '#ff4444', inputBg: '#111111', inputBorder: '#333333', inputText: '#ffffff',
+        btnBg: '#2563eb', btnText: '#ffffff'
+    }
+});
+
+/**
+ * 🕵️ Tema blocker modalità Incognito. @version 1.0.0
+ */
+const INCOGNITO_MODAL_THEME = deepFreeze({
+    Icons: '⚠️ ❌🕵️',
+    blockerID: 'PA_popup_Incognite',
+    title: 'Modalità Protetta Richiesta',
+    message: 'Il sistema di sicurezza <strong>🪖 PANZER SDK</strong> richiede una sessione di navigazione standard per garantire la persistenza dei documenti della Pubblica Amministrazione.<br><br>Ti invitiamo ad aprire l\'applicazione in una <strong>finestra di navigazione normale</strong>.',
+    buttonText: '🔄 Ricarica in modalità normale',
+    overlayBg: 'rgba(15, 23, 42, 0.98)', cardBg: '#1e293b', borderColor: '#475569',
+    titleColor: '#f87171', textColor: '#cbd5e1', buttonBg: '#2563eb', buttonTextCol: '#ffffff'
+});
+
+/**
+ * 🚨🗄️ Tema blocker wipe cache anomalo. @version 1.0.0
+ */
+const CACHE_WIPE_MODAL_THEME = deepFreeze({
+    Icons: '🚨 ❌🗄️',
+    blockerID: 'PA_popup_CacheWipe',
+    title: 'Stiva Locale Compromessa o Svuotata',
+    message: 'Il 🐺 watchdog di sicurezza <strong>🪖 PANZER SDK</strong> ha rilevato la rimozione imprevista della ⚠️❌🗄️ cache protetta.<br><br>È necessario ricaricare e risincronizzare la stiva della Pubblica Amministrazione.',
+    buttonText: '🔄🗄️ Risincronizza e Ripristina Stiva',
+    overlayBg: 'rgba(15, 23, 42, 0.98)', cardBg: '#1e293b', borderColor: '#475569',
+    titleColor: '#f87171', textColor: '#cbd5e1', buttonBg: '#2563eb', buttonTextCol: '#ffffff'
+});
+
+/**
+ * ✅🗑️ Tema blocker purga volontaria completata. @version 1.0.0
+ */
+const PURGE_SUCCESS_MODAL_THEME = deepFreeze({
+    Icons: '✅🗑️',
+    blockerID: 'PA_popup_PurgeSuccess',
+    title: 'Purga Volontaria Completata',
+    message: 'Hai pulito manualmente la stiva 🗑️🗄️ e la cache protetta.<br><br>Il sistema è pronto: <strong>ricarica la pagina</strong> per rigenerare il 🪖 Service-Worker e ripartire con un\'installazione pulita.',
+    buttonText: '🔄 Ricarica e Riavvia Stiva',
+    overlayBg: 'rgba(15, 23, 42, 0.98)', cardBg: '#1e293b', borderColor: '#475569',
+    titleColor: '#38bdf8', textColor: '#cbd5e1', buttonBg: '#2563eb', buttonTextCol: '#ffffff'
+});
+
+/** 🖼️ Logo/segnaposto emergenza per SW (generateErrorPage / placeholder). */
+const DEF_PLACEHOLDER_LOGO = './icon.png';
+
+/**
+ * 🎨 Payload temi UI per il Service Worker (unlock/error/placeholder).
+ * @returns {Object}
+ */
+const buildUiThemePayload = () => Object.freeze({
+    unlock: UNLOCK_PAGE_THEME,
+    error: ERROR_PAGE_THEME,
+    defPlaceHolderLogo: DEF_PLACEHOLDER_LOGO
+});
+
 
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
@@ -2970,6 +3067,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         checkTimeout: 6660,
         lockIdleMs: getDefined_LockIdleMs,
         backgroundLockMs: getDefined_BackgroundLockMs,
+
+        // 🎨 Temi unlock/error + placeholder (app → SDK → SW)
+        uiTheme: buildUiThemePayload(),
+        defPlaceHolderLogo: DEF_PLACEHOLDER_LOGO,
         
         // 🔏 Hook per l'apertura del modale PIN gestito dall'App
         onPromptPin: (mode, msg) => {
@@ -2977,57 +3078,24 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         },
 
         incognitoBlocker: {
-            Icons: `⚠️ ❌🕵️`,
-            blockerID: 'PA_popup_Incognite',
-            title: "Modalità Protetta Richiesta",
-            message: "Il sistema di sicurezza <strong>🪖 PANZER SDK</strong> richiede una sessione di navigazione standard per garantire la persistenza dei documenti della Pubblica Amministrazione.<br><br>Ti invitiamo ad aprire l'applicazione in una <strong>finestra di navigazione normale</strong>.",
-            buttonText: "🔄 Ricarica in modalità normale",
+            ...INCOGNITO_MODAL_THEME,
             buttonAction: () => {
                 localStorage.removeItem('pwa_check_point');
                 window.location.reload();
-            },
-            overlayBg: "rgba(15, 23, 42, 0.98)",
-            cardBg: "#1e293b",
-            borderColor: "#475569",
-            titleColor: "#f87171",
-            textColor: "#cbd5e1",
-            buttonBg: "#2563eb",
-            buttonTextCol: "#ffffff"
+            }
         },
         cacheWipeBlocker: {
-            Icons: `🚨 ❌🗄️`,
-            blockerID: 'PA_popup_CacheWipe',
-            title: "Stiva Locale Compromessa o Svuotata",
-            message: "Il 🐺 watchdog di sicurezza <strong>🪖 PANZER SDK</strong> ha rilevato la rimozione imprevista della ⚠️❌🗄️ cache protetta.<br><br>È necessario ricaricare e risincronizzare la stiva della Pubblica Amministrazione.",
-            buttonText: "🔄🗄️ Risincronizza e Ripristina Stiva",
+            ...CACHE_WIPE_MODAL_THEME,
             buttonAction: async () => {
                 clearPanzerSessionFlags();
                 window.location.reload();
-            },
-            overlayBg: "rgba(15, 23, 42, 0.98)",
-            cardBg: "#1e293b",
-            borderColor: "#475569",
-            titleColor: "#f87171",
-            textColor: "#cbd5e1",
-            buttonBg: "#2563eb",
-            buttonTextCol: "#ffffff"
+            }
         },
         purgeSuccessBlocker: {
-            Icons: '✅🗑️',
-            blockerID: 'PA_popup_PurgeSuccess',
-            title: "Purga Volontaria Completata",
-            message: "Hai pulito manualmente la stiva 🗑️🗄️ e la cache protetta.<br><br>Il sistema è pronto: <strong>ricarica la pagina</strong> per rigenerare il 🪖 Service-Worker e ripartire con un'installazione pulita.",
-            buttonText: "🔄 Ricarica e Riavvia Stiva",
+            ...PURGE_SUCCESS_MODAL_THEME,
             buttonAction: () => {
                 window.location.reload();
-            },
-            overlayBg: "rgba(15, 23, 42, 0.98)",
-            cardBg: "#1e293b",
-            borderColor: "#475569",
-            titleColor: "#38bdf8",
-            textColor: "#cbd5e1",
-            buttonBg: "#2563eb",
-            buttonTextCol: "#ffffff"
+            }
         },
         onLogMessage: (level, msg) => logToTerminal(level, msg),
         

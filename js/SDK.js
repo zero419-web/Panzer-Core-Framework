@@ -1,5 +1,5 @@
 /**
- * ⚙️🪖🛡️ PanzerSDK - v2.3.9.5
+ * ⚙️🪖🛡️ PanzerSDK - v2.4.0.0
  * 
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
@@ -1658,6 +1658,10 @@ export class PanzerSDK {
         this.onOnline = options.onOnline || (() => {});
         this.onOffline = options.onOffline || (() => {});
         this.onVaultLocked = options.onVaultLocked || (() => {});
+        this.uiTheme = (options.uiTheme && typeof options.uiTheme === 'object') ? options.uiTheme : null;
+        this.defPlaceHolderLogo = (typeof options.defPlaceHolderLogo === 'string')
+            ? options.defPlaceHolderLogo
+            : (this.uiTheme && typeof this.uiTheme.defPlaceHolderLogo === 'string' ? this.uiTheme.defPlaceHolderLogo : '');
 
         if (this.autoInit) {
             this.init();
@@ -2393,14 +2397,25 @@ export class PanzerSDK {
                 return;
             }
 
-                        const safePayload = Object.freeze({
+                        const themePayload = (this.uiTheme && typeof this.uiTheme === 'object') ? this.uiTheme : null;
+            const safePayload = Object.freeze({
                 type: 'INIT_DB',
                 version: String(version),
                 data: manifestData,
-                overrideCoreAssets: effectiveCoreAssets
+                overrideCoreAssets: effectiveCoreAssets,
+                uiTheme: themePayload,
+                defPlaceHolderLogo: this.defPlaceHolderLogo || (themePayload && themePayload.defPlaceHolderLogo) || ''
             });
 
             navigator.serviceWorker.controller.postMessage(safePayload);
+            try {
+                if (themePayload || this.defPlaceHolderLogo) {
+                    navigator.serviceWorker.controller.postMessage(Object.freeze({
+                        type: 'SET_UI_THEME',
+                        uiTheme: themePayload || { defPlaceHolderLogo: this.defPlaceHolderLogo }
+                    }));
+                }
+            } catch (_) {}
 
         } catch (err) {
             this.onLogMessage('error', `❌ 📨 Errore di comunicazione IPC con il 🪖 Service-Worker: ${err.message}`);
