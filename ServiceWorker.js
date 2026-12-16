@@ -4608,12 +4608,17 @@ const serveEncryptedFromBunker = async (event, ctx) => {
     let plainBytesView = null;
 
     try {
-        // 🔑 CRITICO (refresh offline): restore sessione PRIMA di qualsiasi decisione vault locked
+        // 🔑 CRITICO (refresh offline / Android): aspetta restore con retry interni.
+        // Chrome può terminare il SW: al primo fetch IDB a volte non è ancora pronto.
         if (typeof ensureSessionRestored === 'function') {
             await ensureSessionRestored();
         }
         if (!encryptionKey && typeof ensureSessionRestored === 'function') {
-            await ensureSessionRestored(); // secondo tentativo (promise azzerata se miss)
+            // secondo giro: ensureSessionRestored azzera la promise su miss e ritenta
+            try {
+                await (typeof sleep === 'function' ? sleep(60) : new Promise(r => setTimeout(r, 60)));
+            } catch (_) {}
+            await ensureSessionRestored();
         }
 
         // 🛡️ REGOLA FERREA: se la Master Key è in RAM, NON generare mai la unlock page.
@@ -5868,9 +5873,10 @@ const purgeSessionKey = () => {
 };
 
 /**
- * 🔑♻️ Ripristina la Master Key da sessionKeyStore (single-flight).
- * Se il tentativo fallisce, la promise viene azzerata così il fetch successivo può riprovare
- * (IDB a volte non è pronto al primo tick dopo il riavvio del SW).
+ * 🔑♻️ Ripristina la Master Key da sessionKeyStore (single-flight + retry).
+ * Su Android/Chrome offline, dopo terminazione del SW IndexedDB spesso non è pronto
+ * al primo tick: fino a 4 tentativi con backoff breve. Se fallisce, azzera la promise
+ * così il fetch successivo può riprovare.
  * @returns {Promise<boolean>} true se encryptionKey è disponibile dopo il tentativo.
  */
 const ensureSessionRestored = () => {
@@ -5878,17 +5884,29 @@ const ensureSessionRestored = () => {
     if (!sessionRestorePromise) {
         const epochAtStart = vaultLockEpoch;
         sessionRestorePromise = (async () => {
-            try {
-                if (typeof getStoredKey === 'function') {
-                    await getStoredKey(null);
+            const maxAttempts = 4;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                if (epochAtStart !== vaultLockEpoch) {
+                    sessionRestorePromise = null;
+                    return false;
                 }
-                const ok = encryptionKey !== null && epochAtStart === vaultLockEpoch;
-                if (!ok) sessionRestorePromise = null; // 🔄 consenti retry su miss transitorio
-                return ok;
-            } catch (_) {
-                sessionRestorePromise = null;
-                return false;
+                try {
+                    if (typeof getStoredKey === 'function') {
+                        await getStoredKey(null);
+                    }
+                    if (encryptionKey !== null && epochAtStart === vaultLockEpoch) {
+                        return true;
+                    }
+                } catch (_) { /* retry */ }
+                if (attempt < maxAttempts) {
+                    const waitMs = 40 * attempt; // 40, 80, 120 ms
+                    try {
+                        await (typeof sleep === 'function' ? sleep(waitMs) : new Promise(r => setTimeout(r, waitMs)));
+                    } catch (_) {}
+                }
             }
+            sessionRestorePromise = null; // 🔄 consenti retry su miss transitorio
+            return false;
         })();
     }
     return sessionRestorePromise;
@@ -6479,6 +6497,15 @@ const getStoredKey = async (pinBytes = null) => {
     }
 };
 Object.freeze(getStoredKey);
+
+// 🔑🚀 Eager restore all'avvio dello script SW (anche senza evento activate).
+// Quando Chrome termina il SW e lo riattiva su un fetch offline, activate NON rifà:
+// solo lo script viene rivalutato. Avviare qui il restore fa guadagnare tempo prima del navigate.
+try {
+    if (typeof ensureSessionRestored === 'function') {
+        ensureSessionRestored().catch(() => {});
+    }
+} catch (_) {}
 
 /**
  * 🔐 ARCHITETTURA BUNKER: Cifratura asincrona dei flussi di memoria.
