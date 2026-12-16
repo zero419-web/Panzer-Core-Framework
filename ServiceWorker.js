@@ -2677,6 +2677,16 @@ Object.freeze(handleIpcLockVault);
  * @returns {Promise<void>}
  */
 const handleIpcCheckVaultStatus = async (source) => {
+    // 🔑 Offline / primo fetch dopo kill SW: completa SEMPRE il restore (con retry) prima di rispondere.
+    // Altrimenti app.js initVaultCheck vede unlocked:false e apre showPinModal anche se la sessione c'è.
+    try {
+        if (typeof ensureSessionRestored === 'function') {
+            await ensureSessionRestored();
+        } else if (encryptionKey === null && typeof getStoredKey === 'function') {
+            await getStoredKey(null);
+        }
+    } catch (_) {}
+
     if (encryptionKey !== null) {
         // ⏳ Verifica che la sessione persistita non sia scaduta prima di confermare lo sblocco
         // ⚠️ Solo null = scaduta/assente. false = errore I/O → non toccare la chiave in RAM.
@@ -2689,13 +2699,6 @@ const handleIpcCheckVaultStatus = async (source) => {
                 try {
                     await sessionKeyStore.clear();
                 } catch (_) {}
-            }
-        } catch (_) {}
-    } else {
-        // 🔄 Ripristino automatico dalla sessione persistita dopo riavvio SW o reload
-        try {
-            if (typeof getStoredKey === 'function') {
-                await getStoredKey();
             }
         } catch (_) {}
     }
