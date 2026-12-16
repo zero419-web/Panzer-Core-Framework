@@ -1,8 +1,32 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.65+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.66+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v7.9.66+ (<code>🔬🧬 SW Forensics v5.7, Token-Safe /js, Normalizzazione svg+xml & Override Soglia %PDF-</code>)</strong></summary>
+
+<br>
+
+- 🔬🧬 **SW Forensics & DNA Check `v5.7` — Token-Safe `/js` (`isPdfNameToken`, `CONFIG.minSizeMap.pdf.pdfShortPatterns`):** <br> Introdotta la verifica di confine token PDF (`isPdfNameToken`) per i pattern corti configurati in `pdfShortPatterns` (`['/js']`), assicurando che `/js` venga segnalato solo quando compare come nome/token PDF autonomo (evitando falsi positivi su flussi binari decompressi come font o immagini deflate) e mantenendo il rifiuto su `/javascript`, `/launch`, `/submitform`, `/importdata`, `/uricall`, `/encrypt`, `/richmedia` e `/embeddedfile`.
+
+   - ℹ️ **Perché è stato fatto:** elimina i falsi positivi generati da sequenze casuali `js` all'interno di stream binari decompressi senza indebolire il blocco dei riferimenti `/JS` strutturali nel PDF.
+
+<br>
+
+- 🖼️🧩 **Normalizzazione Sottotipo MIME `svg+xml` → `svg` (`isValidBlob`):** <br> Aggiunta la normalizzazione esplicita di `subType === 'svg+xml'` verso la chiave `'svg'` di `CONFIG.minSizeMap.image` prima del calcolo di `minSize`. In precedenza i file serviti con `Content-Type: image/svg+xml` ricadevano su `defaultMin` (`500` byte) anziché sulla soglia dedicata `svg: 100` byte, scartando erroneamente icone e vettori SVG legittimi compatti.
+
+   - ℹ️ **Perché è stato fatto:** evita il falso scarto di asset `image/svg+xml` legittimi di dimensioni comprese tra `100` e `499` byte.
+
+<br>
+
+- 📄🛡️ **Override Soglia Dimensionale su Header `%PDF-` Valido & Fail-Soft Decompressione (`isValidBlob`):** <br> Rafforzata la verifica preliminare nei primi 8 byte quando `blob.size < minSize`: se il file inizia con la firma binaria `%PDF-` (`0x25 0x50 0x44 0x46 0x2D`), l'analisi forense prosegue comunque verso le fasi strutturali anziché bloccare il documento per `Content-Length` o soglia minima; confermata inoltre la gestione fail-soft degli errori di `DecompressionStream` (`rejectOnDecompressFailure: false`) e l'aggiornamento delle cache a `PA_PANZER_ENGINE_v7.9.66` / `user_PA_PANZER_ENGINE_v7.9.66`.
+
+   - ℹ️ **Perché è stato fatto:** impedisce falsi rifiuti su PDF legittimi compatti o con intestazioni `Content-Length` non allineate, mantenendo invariata l'ispezione strutturale e degli stream.
+
+</details>
 <br>
 
 <details>
@@ -1298,7 +1322,7 @@
 
 - 🧯🔓 **Interruzione Sicura & Sblocco Pulsanti (`wipeRam`, `setScanProfileLock`, `syncScanButtonState`):** <br> Aggiornata l'interruzione/bonifica con `🧯 Interrompi e bonifica`, riabilitando subito caricamento immagine e selezione profilo a fine scansione e mantenendo l'avviso su cambio PIN quando un `DEV-ID` Break-Glass è già calcolato.
 
-  - ℹ️ **Cosa fa:** ferma e pulisce la memoria in sicurezza e sblocca i controlli senza lasciare lo stato bloccato.
+  - ℹ️ **Perché è stato fatto:** ferma e pulisce la memoria in sicurezza e sblocca i controlli senza lasciare lo stato bloccato.
 
   - ℹ️ **Perché è stato fatto:** evita che i pulsanti restino disabilitati dopo un'interruzione o il completamento del ciclo.
 

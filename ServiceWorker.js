@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.65+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
  * Fix: 001
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
@@ -87,9 +87,9 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.65',
+    cacheName:      'PA_PANZER_ENGINE_v7.9.66',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.65',
+    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.66',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -536,7 +536,7 @@ const waitTillIdle = (minPauseMs = 50, timeoutMs = 8000) => {
 Object.freeze(waitTillIdle);
 
 /**
- * 🔬🧬 SW Forensics & DNA Check - v5.6 (decompress fail soft; token-safe /js; PDF magic size override)
+ * 🔬🧬 SW Forensics & DNA Check - v5.7 (decompress fail soft; token-safe /js; PDF magic size override)
  *
  * Esegue la verifica forense e l'analisi d'integrità su `Response` o `Blob` in tre fasi:
  * 1. **Testa (Header & Magic Numbers):** Valida firma binaria/testuale iniziale, soglie minime, SVG e poliglotti raster.
@@ -1839,6 +1839,8 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
 
         mainType = finalContentType.split('/')[0]?.toLowerCase() || '';
         subType = finalContentType.split('/')[1]?.split(';')[0]?.toLowerCase() || '';
+        // 🧩 Normalizza i sottotipi MIME "composti" alla chiave usata in minSizeMap ('svg+xml' → 'svg'): prima cadeva su defaultMin (500 B) e scartava gli SVG legittimi piccoli ❌
+        if (subType === 'svg+xml') subType = 'svg';
 
         const isTransformed = encoding !== null && encoding !== undefined && encoding !== '' && encoding.toLowerCase() !== 'identity';
 
@@ -5585,7 +5587,7 @@ let failedPinAttempts = 0;
  * 🔑🗝️ DERIVAZIONE CHIAVE KEK (Key Encryption Key) :
  * Deriva una chiave crittografica simmetrica sicura a 256 bit dai byte grezzi del PIN utente
  * combinandoli con un Salt casuale tramite l'algoritmo standard industriale PBKDF2
- * (numero di iterazioni configurabile tramite CONFIG.PBKDF2_PIN_Interations, default 100.000, SHA-256).
+ * (numero di iterazioni configurabile tramite CONFIG.PBKDF2_PIN_Interations, default 4500.000, SHA-256).
  * @param {Uint8Array} pinBytes - Array binario contenente i byte del PIN inserito dall'operatore.
  * @param {Uint8Array} salt - Vettore di salt crittografico casuale (16 byte) recuperato dal database.
  * @returns {Promise<CryptoKey>} L'istanza della chiave derivata utilizzata esclusivamente per il Key Wrapping.
@@ -5600,7 +5602,7 @@ const deriveKeyFromPinBytes = async (pinBytes, salt) => {
     );
     const pinIterations = (typeof CONFIG?.PBKDF2_PIN_Interations === "number" && Number.isFinite(CONFIG.PBKDF2_PIN_Interations) && CONFIG.PBKDF2_PIN_Interations > 0)
         ? CONFIG.PBKDF2_PIN_Interations
-        : 100000;
+        : 450000;
     return await crypto.subtle.deriveKey(
         { name: "PBKDF2", salt: salt, iterations: pinIterations, hash: "SHA-256" },
         keyMaterial,
