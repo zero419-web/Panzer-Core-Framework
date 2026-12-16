@@ -70,6 +70,8 @@
  */
  
  let encryptionKey = null;
+/** @type {number} Timestamp ultimo sblocco PIN/PRF riuscito in questo worker (anti unlock-page al 1° refresh). */
+let lastVaultUnlockAt = 0;
 
  let isLogicEnabled = false;
  let syncAbortController = null;
@@ -3000,6 +3002,7 @@ const handleIpcSubmitPin = async (payload, source) => {
             if (key === "WIPED") {
                 source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
             } else if (key && key !== false) {
+                lastVaultUnlockAt = Date.now();
                 source?.postMessage({ type: 'PIN_RESULT', success: true });
             } else {
                 const persistedAttempts = failedPinAttempts;
@@ -3464,6 +3467,7 @@ const handleIpcUnlockPrf = async (payload, source) => {
                 await injectTimingNoise(startPrfTime, 150);
             }
 
+            lastVaultUnlockAt = Date.now();
             source?.postMessage({
                 type: 'PRF_UNLOCK_RESULT',
                 success: true,
@@ -4825,8 +4829,31 @@ const serveEncryptedFromBunker = async (event, ctx) => {
                     return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
                 }
             }
-            // Sessione davvero assente/scaduta → solo qui la unlock page (HTML navigate)
+            // HTML navigate: se session key valida → bounce (no PIN); solo se scaduta → form PIN
             if (ctx.isHTML && event.request.mode === 'navigate') {
+                const lockedRes = await resolveLockedNavigationResponse();
+                if (lockedRes === null && encryptionKey) {
+                    try {
+                        buffer = await ctx.cached.clone().arrayBuffer();
+                        decrypted = await decryptBuffer(buffer);
+                        buffer = null;
+                        if (decrypted && decrypted.byteLength > 0) {
+                            const detectedContentType = ctx.cached.headers.get('Content-Type') || '';
+                            const outBlob = new Blob([decrypted], { type: detectedContentType });
+                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                            decrypted = null;
+                            return injectSecurityHeaders(new Response(outBlob, {
+                                status: 200,
+                                headers: {
+                                    'Content-Type': detectedContentType,
+                                    'X-PWA-Source': 'Bunker-Session-Valid',
+                                    'Cache-Control': 'private, no-cache, max-age=0'
+                                }
+                            }));
+                        }
+                    } catch (_) {}
+                }
+                if (lockedRes) return lockedRes;
                 return generateUnlockPage();
             }
             return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
@@ -7072,6 +7099,127 @@ Object.freeze(generateErrorPage);
  * Lo script inline è autorizzato da un nonce crittografico casuale per ogni risposta (CSP strict).
  * @returns {Response} Flusso HTML di sblocco iniettato con header di sicurezza.
  */
+/**
+ * 🔑👀 Legge solo createdAt/expiresAt della session key (niente decrypt).
+ * @returns {Promise<'alive'|'expired'|'absent'|'unknown'>}
+ */
+const peekSessionTimeValid = async () => {
+    let db = null;
+    try {
+        while (vaultLockInFlight) await vaultLockInFlight;
+        db = await openVaultDB();
+        const rec = await new Promise((res, rej) => {
+            try {
+                const tx = db.transaction('keys', 'readonly');
+                const req = tx.objectStore('keys').get('session_wrapped_key');
+                tx.oncomplete = () => res(req.result || null);
+                tx.onerror = () => rej(tx.error);
+                tx.onabort = () => rej(tx.error);
+            } catch (e) { rej(e); }
+        });
+        if (!rec || !rec.wrapped) return 'absent';
+        const now = Date.now();
+        if (typeof rec.expiresAt === 'number' && now > rec.expiresAt) return 'expired';
+        if (typeof rec.createdAt === 'number' && now < (rec.createdAt - CLOCK_ROLLBACK_TOLERANCE_MS)) return 'expired';
+        return 'alive';
+    } catch (_) {
+        return 'unknown';
+    } finally {
+        if (db) { try { db.close(); } catch (_) {} }
+    }
+};
+Object.freeze(peekSessionTimeValid);
+
+/**
+ * 🔄 Pagina leggera di ripristino sessione (NESSUN form PIN).
+ * Usata al 1° refresh dopo PIN ok: la session key è valida, non serve reinserire il PIN.
+ * Il client chiede CHECK_VAULT_STATUS e ricarica; se resta bloccata dopo i bounce → unlock reale.
+ * @returns {Response}
+ */
+const generateSessionRestoreBounce = () => {
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ripristino sessione</title>
+<style>html,body{margin:0;min-height:100vh;background:#0f172a;color:#cbd5e1;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center}
+.box{text-align:center;padding:24px}.t{font-size:1rem;margin:0 0 8px}.s{font-size:.85rem;color:#94a3b8;margin:0}</style></head>
+<body><div class="box"><p class="t">⏳ Ripristino sessione…</p><p class="s">Non è richiesto il PIN</p></div>
+<script>
+(function(){
+  var KEY='panzer_sess_bounce_v1';
+  var n=0;
+  try{n=parseInt(sessionStorage.getItem(KEY)||'0',10)||0;}catch(e){}
+  n+=1;
+  try{sessionStorage.setItem(KEY,String(n));}catch(e){}
+  var done=false;
+  var finish=function(unlocked){
+    if(done)return; done=true;
+    try{if(unlocked)sessionStorage.removeItem(KEY);}catch(e){}
+    try{location.replace(location.pathname+location.search+location.hash);}catch(e){location.reload();}
+  };
+  var ask=function(){
+    try{
+      var c=navigator.serviceWorker&&navigator.serviceWorker.controller;
+      if(c)c.postMessage({type:'CHECK_VAULT_STATUS'});
+    }catch(e){}
+  };
+  if(navigator.serviceWorker){
+    navigator.serviceWorker.addEventListener('message',function(e){
+      var d=e.data||{};
+      if(d.type==='VAULT_STATUS_RESULT'){
+        if(d.unlocked){finish(true);return;}
+        // ancora locked: se troppi bounce lascia che il prossimo fetch mostri il PIN reale
+        if(n>=2){finish(false);return;}
+      }
+    });
+  }
+  ask();
+  var i=0;
+  var id=setInterval(function(){
+    i++; ask();
+    if(i>=10){clearInterval(id);finish(false);}
+  },50);
+})();
+</script></body></html>`;
+    return new Response(html, {
+        status: 200,
+        headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store, private',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY',
+            'Referrer-Policy': 'no-referrer'
+        }
+    });
+};
+Object.freeze(generateSessionRestoreBounce);
+
+/**
+ * 🚪 Decide: contenuto / bounce ripristino / pagina PIN.
+ * Se session key ancora valida (o sblocco appena avvenuto) → MAI form PIN.
+ * @returns {Promise<Response>}
+ */
+const resolveLockedNavigationResponse = async () => {
+    // Sblocco recentissimo nello stesso worker (1° refresh tipico)
+    if (lastVaultUnlockAt && (Date.now() - lastVaultUnlockAt) < 30000) {
+        try { await ensureUnlockedOrRestoreSession(); } catch (_) {}
+        if (encryptionKey) {
+            return null; // chiamante riprova decrypt
+        }
+        return generateSessionRestoreBounce();
+    }
+    let peek = 'unknown';
+    try { peek = await peekSessionTimeValid(); } catch (_) { peek = 'unknown'; }
+    if (peek === 'alive' || peek === 'unknown') {
+        try { await ensureUnlockedOrRestoreSession(); } catch (_) {}
+        if (encryptionKey) return null;
+        // Record di sessione ancora valido temporalmente → niente form PIN
+        if (peek === 'alive') return generateSessionRestoreBounce();
+        // unknown: un bounce, non il form
+        return generateSessionRestoreBounce();
+    }
+    // expired / absent → form PIN vero
+    return generateUnlockPage();
+};
+Object.freeze(resolveLockedNavigationResponse);
+
 const generateUnlockPage = () => {
     const nonceBytes = crypto.getRandomValues(new Uint8Array(16));
     const nonce = btoa(String.fromCharCode(...nonceBytes));
