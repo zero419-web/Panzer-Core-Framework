@@ -3334,7 +3334,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
          * Un solo checkStatus immediato apriva showPinModal per unlocked:false temporaneo.
          * Ritenta a intervallo fisso breve PRIMA di mostrare il modale (nessun ritardo sul modale stesso).
          */
-        const maxStatusAttempts = 10;
+        const maxStatusAttempts = 3;
         let statusAttempt = 0;
 
         const runStatusAttempt = () => {
@@ -3370,7 +3370,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
                     // 🔄 Restore in corso (desktop/mobile): ritenta a intervallo fisso, senza crescere
                     if (configured && !unlocked && statusAttempt < maxStatusAttempts) {
-                        setTimeout(runStatusAttempt, 100);
+                        setTimeout(runStatusAttempt, 40);
                         return;
                     }
 
