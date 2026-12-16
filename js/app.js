@@ -3260,47 +3260,76 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             return;
         }
 
-        try {
-            sdk.vaultManager.checkStatus((status) => {
-                vaultCheckRunning = false;
-                logToTerminal('vault', `🛡️🔒 [ CAVEAU ] Stato del caveau all'avvio\n` +
-            `   ├─ Configurato: ${status.configured}\n` +
-            `   └─ Sbloccato: ${status.unlocked}`)
+        /**
+         * 🔑 Offline / refresh: la sessione SW può ripristinarsi 100–500ms dopo il load.
+         * Un solo checkStatus immediato apre showPinModal per errore (unlocked:false temporaneo).
+         * Ritenta alcune volte prima di mostrare il modale.
+         */
+        const maxStatusAttempts = 5;
+        let statusAttempt = 0;
 
-                let everSynced = false;
-                try {
-                    everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
-                } catch (_) {
-                    everSynced = false;
-                }
+        const runStatusAttempt = () => {
+            statusAttempt += 1;
+            try {
+                sdk.vaultManager.checkStatus((status) => {
+                    const configured = Boolean(status && status.configured);
+                    const unlocked = Boolean(status && status.unlocked);
 
-                // 🔒 SE IL CAVEAU È CONFIGURATO MA NON SBLOCCATO
-                if (status.configured && !status.unlocked) {
-                    logToTerminal('warn', `🔒🔑 [ CAVEAU ] Caveau bloccato all'avvio\n` +
-            `   └─ Richiesto sblocco tramite PIN o Passkey`)
-                    showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
-                }
-                // 🆕 SE NON È CONFIGURATO
-                else if (!status.configured) {
-                    if (everSynced) {
-                        showPinModal('unlock', '🔒 Caveau protetto. Inserisci il PIN per sbloccare:');
-                    } else {
-                        showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
+                    logToTerminal('vault', `🛡️🔒 [ CAVEAU ] Stato del caveau all'avvio (tentativo ${statusAttempt}/${maxStatusAttempts})\n` +
+            `   ├─ Configurato: ${configured}\n` +
+            `   └─ Sbloccato: ${unlocked}`);
+
+                    let everSynced = false;
+                    try {
+                        everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
+                    } catch (_) {
+                        everSynced = false;
                     }
-                }
-                // ⚠️ SE È GIÀ SBLOCCATO MA NON HA MAI FATTO IL SYNC
-                else if (status.unlocked && !everSynced) {
-                    logToTerminal('warn', `⚠️🗄️ [ STIVA ] Stiva non sincronizzata\n` +
-            `   └─ Caveau sbloccato ma sincronizzazione iniziale mancante`)
-                }
-                else {
-                    logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
-            `   └─ Stiva pronta per la consultazione`)
-                }
-            });
-        } catch (_) {
-            vaultCheckRunning = false;
-        }
+
+                    // 🟢 Già sbloccato → non aprire mai il modale
+                    if (unlocked) {
+                        vaultCheckRunning = false;
+                        if (!everSynced) {
+                            logToTerminal('warn', `⚠️🗄️ [ STIVA ] Stiva non sincronizzata\n` +
+            `   └─ Caveau sbloccato ma sincronizzazione iniziale mancante`);
+                        } else {
+                            logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
+            `   └─ Stiva pronta per la consultazione`);
+                        }
+                        return;
+                    }
+
+                    // 🔄 Restore sessione in corso (tipico offline al 1° refresh): ritenta
+                    if (configured && !unlocked && statusAttempt < maxStatusAttempts) {
+                        setTimeout(runStatusAttempt, 120 * statusAttempt);
+                        return;
+                    }
+
+                    vaultCheckRunning = false;
+
+                    // 🔒 Configurato ma ancora bloccato dopo i retry
+                    if (configured && !unlocked) {
+                        const existingModal = document.getElementById('PA-pin-manager-modal');
+                        if (existingModal && existingModal.style.display !== 'none') {
+                            return;
+                        }
+                        logToTerminal('warn', `🔒🔑 [ CAVEAU ] Caveau bloccato all'avvio\n` +
+            `   └─ Richiesto sblocco tramite PIN o Passkey`);
+                        showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
+                    } else if (!configured) {
+                        if (everSynced) {
+                            showPinModal('unlock', '🔒 Caveau protetto. Inserisci il PIN per sbloccare:');
+                        } else {
+                            showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
+                        }
+                    }
+                });
+            } catch (_) {
+                vaultCheckRunning = false;
+            }
+        };
+
+        runStatusAttempt();
     };
 
     // Avvia il controllo...
