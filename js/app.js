@@ -3329,11 +3329,12 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
 
         /**
-         * 🔑 Offline / refresh: la sessione SW può ripristinarsi 100–500ms dopo il load.
-         * Un solo checkStatus immediato apre showPinModal per errore (unlocked:false temporaneo).
-         * Ritenta alcune volte prima di mostrare il modale.
+         * 🔑 Offline / refresh (desktop + mobile): la sessione SW può ripristinarsi dopo il load
+         * (Chrome Android termina spesso il SW; IDB non è pronto al primo tick).
+         * Un solo checkStatus immediato apriva showPinModal per unlocked:false temporaneo.
+         * Ritenta a intervallo fisso breve PRIMA di mostrare il modale (nessun ritardo sul modale stesso).
          */
-        const maxStatusAttempts = 5;
+        const maxStatusAttempts = 10;
         let statusAttempt = 0;
 
         const runStatusAttempt = () => {
@@ -3367,9 +3368,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                         return;
                     }
 
-                    // 🔄 Restore sessione in corso (tipico offline al 1° refresh): ritenta
+                    // 🔄 Restore in corso (desktop/mobile): ritenta a intervallo fisso, senza crescere
                     if (configured && !unlocked && statusAttempt < maxStatusAttempts) {
-                        setTimeout(runStatusAttempt, 120 * statusAttempt);
+                        setTimeout(runStatusAttempt, 100);
                         return;
                     }
 
