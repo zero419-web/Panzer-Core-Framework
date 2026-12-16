@@ -4726,22 +4726,11 @@ const serveEncryptedFromBunker = async (event, ctx) => {
     let plainBytesView = null;
 
     try {
-        // 🔑 CRITICO (refresh offline / desktop+mobile): restore single-flight con retry.
-        // Chrome Android termina il SW: al primo fetch IDB può non essere ancora pronto.
-        if (typeof ensureSessionRestored === 'function') {
-            await ensureSessionRestored();
-        }
-        if (!encryptionKey && typeof ensureSessionRestored === 'function') {
-            // secondo giro se la promise era stata azzerata su miss transitorio
-            await ensureSessionRestored();
-        }
-
-        // 🛡️ REGOLA FERREA: se la Master Key è in RAM, NON generare mai la unlock page.
-        // Non chiamare verifyVaultIntegrity qui: poteva azzerare encryptionKey su errori IDB
-        // e far ricomparire generateUnlockPage al primo refresh offline.
-        if (!encryptionKey) {
+        // 🔑 CRITICO offline/desktop/mobile: se session key valida → chiave in RAM, MAI unlock page
+        if (!(await ensureUnlockedOrRestoreSession())) {
             throw new Error("VAULT_LOCKED_NO_KEY");
         }
+
 
         buffer = await ctx.cached.clone().arrayBuffer();
         decrypted = await decryptBuffer(buffer);
@@ -4798,8 +4787,9 @@ const serveEncryptedFromBunker = async (event, ctx) => {
         throw new Error("VAULT_PLAINTEXT_EMPTY");
     } catch (err) {
         const isVaultError = err && err.message === 'VAULT_LOCKED_NO_KEY';
-        if (typeof injectTimingNoise === 'function') {
-            await injectTimingNoise(ctx.startFetchTime, isVaultError ? 150 : 120);
+        // Niente timing noise su vault locked: offline deve essere snello (no lentezza modali)
+        if (!isVaultError && typeof injectTimingNoise === 'function') {
+            await injectTimingNoise(ctx.startFetchTime, 120);
         }
 
         const cleanDecryptErr = createCleanError(
@@ -4809,10 +4799,9 @@ const serveEncryptedFromBunker = async (event, ctx) => {
         console.error(`❌🔑 SW: Decrittazione fallita per :\n ${ctx.finalPath}`, cleanDecryptErr);
 
         if (isVaultError) {
-            // 🛡️ Ultimo controllo: se nel frattempo la key è tornata in RAM, NON mostrare unlock
-            if (encryptionKey) {
+            // 🔑 Offline/desktop/mobile: se la session key è ancora valida NON creare unlock page
+            if (await ensureUnlockedOrRestoreSession()) {
                 try {
-                    // ritenta erogazione invece della unlock page
                     buffer = await ctx.cached.clone().arrayBuffer();
                     decrypted = await decryptBuffer(buffer);
                     buffer = null;
@@ -4825,73 +4814,20 @@ const serveEncryptedFromBunker = async (event, ctx) => {
                             status: 200,
                             headers: {
                                 'Content-Type': detectedContentType,
-                                'X-PWA-Source': 'Bunker-Decrypted-Retry',
+                                'X-PWA-Source': 'Bunker-Session-Valid',
                                 'Cache-Control': 'private, no-cache, max-age=0'
                             }
                         }));
                     }
                 } catch (_) {}
-            }
-            // Ultimo gate: se la key è apparsa in RAM non generare l'interfaccia di sblocco
-            if (encryptionKey) {
-                return new Response(null, { status: 204, statusText: 'Vault Already Unlocked' });
-            }
-            if (ctx.isHTML && event.request.mode === 'navigate' && !encryptionKey) {
-                // micro-attesa + recheck prima di creare davvero la unlock UI
-                try {
-                    if (typeof ensureSessionRestored === 'function') {
-                        await ensureSessionRestored();
-                    }
-                } catch (_) {}
+                // Chiave ok ma decrypt fallito su altro motivo: non mostrare PIN
                 if (encryptionKey) {
-                    try {
-                        buffer = await ctx.cached.clone().arrayBuffer();
-                        decrypted = await decryptBuffer(buffer);
-                        buffer = null;
-                        if (decrypted && decrypted.byteLength > 0) {
-                            const ct = ctx.cached.headers.get('Content-Type') || '';
-                            const blob = new Blob([decrypted], { type: ct });
-                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
-                            decrypted = null;
-                            return injectSecurityHeaders(new Response(blob, {
-                                status: 200,
-                                headers: {
-                                    'Content-Type': ct,
-                                    'X-PWA-Source': 'Bunker-Decrypted-Late',
-                                    'Cache-Control': 'private, no-cache, max-age=0'
-                                }
-                            }));
-                        }
-                    } catch (_) {}
+                    return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
                 }
-                // Ultimo restore prima del PIN page (desktop + mobile)
-                if (!encryptionKey && typeof ensureSessionRestored === 'function') {
-                    try { await ensureSessionRestored(); } catch (_) {}
-                }
-                if (encryptionKey) {
-                    try {
-                        buffer = await ctx.cached.clone().arrayBuffer();
-                        decrypted = await decryptBuffer(buffer);
-                        buffer = null;
-                        if (decrypted && decrypted.byteLength > 0) {
-                            const ct = ctx.cached.headers.get('Content-Type') || '';
-                            const blob = new Blob([decrypted], { type: ct });
-                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
-                            decrypted = null;
-                            return injectSecurityHeaders(new Response(blob, {
-                                status: 200,
-                                headers: {
-                                    'Content-Type': ct,
-                                    'X-PWA-Source': 'Bunker-Decrypted-Restored',
-                                    'Cache-Control': 'private, no-cache, max-age=0'
-                                }
-                            }));
-                        }
-                    } catch (_) {}
-                }
-                if (!encryptionKey) {
-                    return generateUnlockPage();
-                }
+            }
+            // Sessione davvero assente/scaduta → solo qui la unlock page (HTML navigate)
+            if (ctx.isHTML && event.request.mode === 'navigate') {
+                return generateUnlockPage();
             }
             return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
         }
@@ -5308,14 +5244,9 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     // 🔑 Navigazione HTML offline: ripristina la sessione PRIMA di scegliere NetworkFirst / unlock page
     const earlyAccept = event.request.headers.get('Accept') || '';
     const earlyIsNavigate = event.request.mode === 'navigate' || earlyAccept.includes('text/html');
-    if (earlyIsNavigate && !encryptionKey && typeof ensureSessionRestored === 'function') {
+    if (earlyIsNavigate && !encryptionKey) {
         try {
-            // Single-flight con retry interni (desktop + Chrome Android / iOS PWA)
-            await ensureSessionRestored();
-            // Secondo passaggio se la prima promise era stata azzerata su miss transitorio
-            if (!encryptionKey) {
-                await ensureSessionRestored();
-            }
+            await ensureUnlockedOrRestoreSession();
         } catch (_) {}
     }
 
@@ -6069,8 +6000,9 @@ const ensureSessionRestored = () => {
     if (!sessionRestorePromise) {
         const epochAtStart = vaultLockEpoch;
         sessionRestorePromise = (async () => {
-            // Desktop + mobile (Chrome Android): IDB spesso non pronto al risveglio SW
-            const maxAttempts = 14;
+            // Desktop + mobile: pochi tentativi RAPIDI (niente attese lunghe → niente modali lenti)
+            // Chrome Android: IDB a volte busy solo al 1° tick dopo kill SW
+            const maxAttempts = 6;
             for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 if (epochAtStart !== vaultLockEpoch) {
                     sessionRestorePromise = null;
@@ -6079,28 +6011,62 @@ const ensureSessionRestored = () => {
                 try {
                     if (typeof getStoredKey === 'function') {
                         const got = await getStoredKey(null);
-                        // false = I/O transitorio → ritenta, non concludere "scaduta"
-                        void got;
+                        void got; // false = I/O transitorio → ritenta
                     }
                     if (encryptionKey !== null && epochAtStart === vaultLockEpoch) {
                         return true;
                     }
                 } catch (_) { /* retry */ }
                 if (attempt < maxAttempts) {
-                    // Backoff corto: mobile ha bisogno di più tentativi, non di attese lunghe
-                    const waitMs = Math.min(180, 20 + (20 * attempt));
-                    try {
-                        await (typeof sleep === 'function' ? sleep(waitMs) : new Promise(r => setTimeout(r, waitMs)));
-                    } catch (_) {}
+                    const waitMs = attempt === 1 ? 0 : Math.min(40, 10 * attempt);
+                    if (waitMs > 0) {
+                        try {
+                            await (typeof sleep === 'function' ? sleep(waitMs) : new Promise(r => setTimeout(r, waitMs)));
+                        } catch (_) {}
+                    }
                 }
             }
-            sessionRestorePromise = null; // 🔄 consenti retry su miss transitorio
+            sessionRestorePromise = null;
             return encryptionKey !== null && epochAtStart === vaultLockEpoch;
         })();
     }
     return sessionRestorePromise;
 };
 Object.freeze(ensureSessionRestored);
+
+/**
+ * 🔑🛡️ True solo se la Master Key è in RAM OPPURE la session key in IDB è ancora valida e viene ripristinata.
+ * Usare PRIMA di generateUnlockPage: se true → NON creare la pagina PIN (sessione già ok).
+ * @returns {Promise<boolean>}
+ */
+const ensureUnlockedOrRestoreSession = async () => {
+    if (encryptionKey !== null) return true;
+    try {
+        if (typeof ensureSessionRestored === 'function') {
+            await ensureSessionRestored();
+        }
+    } catch (_) {}
+    if (encryptionKey !== null) return true;
+    // Peek diretto: se la session key esiste e non è scaduta, caricala (offline-safe)
+    try {
+        if (typeof sessionKeyStore !== 'undefined' && sessionKeyStore && typeof sessionKeyStore.get === 'function') {
+            const sess = await sessionKeyStore.get();
+            if (sess && sess !== false) {
+                encryptionKey = sess;
+                if (typeof lastVaultCheck !== 'undefined') lastVaultCheck = Date.now();
+                return true;
+            }
+            // false = I/O transitorio: un ultimo tentativo restore
+            if (sess === false) {
+                try { await ensureSessionRestored(); } catch (_) {}
+                return encryptionKey !== null;
+            }
+        }
+    } catch (_) {}
+    return encryptionKey !== null;
+};
+Object.freeze(ensureUnlockedOrRestoreSession);
+
 
 const sessionKeyStore = {
     /**
@@ -7278,17 +7244,18 @@ const generateUnlockPage = () => {
   };
   askStatus();
   ask();
-  // 🔄 Desktop+mobile: attende restore sessione; form solo se resta bloccata (scaduta davvero)
+  // 🔄 Se sessione valida → VAULT_STATUS_RESULT unlocked e reload immediato (niente form).
+  // Form solo dopo pochi check falliti (sessione realmente scaduta), senza spinner lungo.
   var polls=0;
   var pollId=setInterval(function(){
     polls++;
     askStatus();
-    if(polls>=20){
+    if(polls>=4){
       clearInterval(pollId);
       pollId=null;
       revealForm();
     }
-  },100);
+  },50);
   if(navigator.serviceWorker){
     navigator.serviceWorker.addEventListener('controllerchange',function(){askStatus();ask();});
   }
