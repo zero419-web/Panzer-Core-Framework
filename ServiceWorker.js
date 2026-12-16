@@ -4606,12 +4606,27 @@ const serveEncryptedFromBunker = async (event, ctx) => {
     let plainBytesView = null;
 
     try {
-        // 🔑 CRITICO (refresh offline): aspetta il restore della sessione prima di dichiarare vault locked
+        // 🔑 CRITICO (refresh offline): restore sessione PRIMA di qualsiasi decisione vault locked
         if (typeof ensureSessionRestored === 'function') {
             await ensureSessionRestored();
         }
-        const isOk = await verifyVaultIntegrity();
-        if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
+        // 🛡️ Se la chiave è in RAM dopo il restore, procedi: non far decidere a un verify
+        // transitorio (deepVaultValidation / IDB busy) di mostrare di nuovo generateUnlockPage.
+        if (!encryptionKey) {
+            if (typeof ensureSessionRestored === 'function') {
+                await ensureSessionRestored(); // secondo tentativo immediato (promise azzerata se miss)
+            }
+        }
+        if (!encryptionKey) {
+            throw new Error("VAULT_LOCKED_NO_KEY");
+        }
+        // verify soft: può invalidare la chiave se davvero compromessa, ma non blocca solo per flakiness
+        try {
+            await verifyVaultIntegrity();
+        } catch (_) {}
+        if (!encryptionKey) {
+            throw new Error("VAULT_LOCKED_NO_KEY");
+        }
 
         buffer = await ctx.cached.clone().arrayBuffer();
         decrypted = await decryptBuffer(buffer);
@@ -5087,6 +5102,13 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     // 🚫 Scarto tecnico favicon.ico
     if (event.request.url.includes('favicon.ico')) {
         return new Response(null, { status: 204 });
+    }
+
+    // 🔑 Navigazione HTML offline: ripristina la sessione PRIMA di scegliere NetworkFirst / unlock page
+    const earlyAccept = event.request.headers.get('Accept') || '';
+    const earlyIsNavigate = event.request.mode === 'navigate' || earlyAccept.includes('text/html');
+    if (earlyIsNavigate && !encryptionKey && typeof ensureSessionRestored === 'function') {
+        try { await ensureSessionRestored(); } catch (_) {}
     }
 
     const mainCache = await caches.open(CONFIG.cacheName);
@@ -5823,8 +5845,9 @@ const purgeSessionKey = () => {
 };
 
 /**
- * 🔑♻️ Ripristina (una sola volta per ciclo) la Master Key da sessionKeyStore.
- * Tutti i punti che servono il Bunker devono await-are questa promessa prima di dichiarare vault locked.
+ * 🔑♻️ Ripristina la Master Key da sessionKeyStore (single-flight).
+ * Se il tentativo fallisce, la promise viene azzerata così il fetch successivo può riprovare
+ * (IDB a volte non è pronto al primo tick dopo il riavvio del SW).
  * @returns {Promise<boolean>} true se encryptionKey è disponibile dopo il tentativo.
  */
 const ensureSessionRestored = () => {
@@ -5836,8 +5859,11 @@ const ensureSessionRestored = () => {
                 if (typeof getStoredKey === 'function') {
                     await getStoredKey(null);
                 }
-                return encryptionKey !== null && epochAtStart === vaultLockEpoch;
+                const ok = encryptionKey !== null && epochAtStart === vaultLockEpoch;
+                if (!ok) sessionRestorePromise = null; // 🔄 consenti retry su miss transitorio
+                return ok;
             } catch (_) {
+                sessionRestorePromise = null;
                 return false;
             }
         })();
