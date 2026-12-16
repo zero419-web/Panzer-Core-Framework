@@ -7228,20 +7228,30 @@ const generateUnlockPage = () => {
   askStatus();
   ask();
   // 🔄 Se sessione valida → VAULT_STATUS_RESULT unlocked e reload immediato (niente form).
-  // Form solo dopo pochi check falliti (sessione realmente scaduta), senza spinner lungo.
+  // Finestra estesa (30 x 60ms = 1800ms) per assorbire il cold-start/restore IDB su mobile.
   var polls=0;
+  var POLL_MAX=30;
+  var POLL_MS=60;
   var pollId=setInterval(function(){
+    if(formRevealed){
+      clearInterval(pollId);
+      pollId=null;
+      return;
+    }
     polls++;
     askStatus();
-    if(polls>=5){
+    if(polls>=POLL_MAX){
       clearInterval(pollId);
       pollId=null;
       revealForm();
     }
-  },40);
+  },POLL_MS);
   if(navigator.serviceWorker){
     navigator.serviceWorker.addEventListener('controllerchange',function(){askStatus();ask();});
   }
+  document.addEventListener('visibilitychange',function(){
+    if(!document.hidden&&!formRevealed&&pollId){askStatus();}
+  });
 })();`;
 
     const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(UI_STRINGS.pageTitle)}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">${escapeHtml(UI_STRINGS.heroEmoji)}</div><h3>${escapeHtml(UI_STRINGS.heading)}</h3><p id="m">${escapeHtml(UI_STRINGS.checkingSession || '⏳🔐 Verifica sessione in corso...')}</p><div id="boot">⏳</div><div id="form" style="display:none"><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="${escapeHtml(UI_STRINGS.pinPlaceholder)}" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off"><button id="clr" type="button" title="${escapeHtml(UI_STRINGS.clearTitle)}">${escapeHtml(UI_STRINGS.clearLabel)}</button></div><button id="k" type="button">${escapeHtml(UI_STRINGS.prfButton)}</button><button id="b" type="button">${escapeHtml(UI_STRINGS.unlockButton)}</button></div></div><script nonce="${nonce}">${script}</script></body></html>`;
