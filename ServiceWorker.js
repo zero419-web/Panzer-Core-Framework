@@ -2,7 +2,7 @@
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
  * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
- * Fix: 001
+ * Fix: 010
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -125,7 +125,8 @@ const CONFIG = {
         'GET_PRF_CONFIG',
         'UNLOCK_PRF',
         'REGISTER_PRF',
-        'REPORT_PRF_FAILURE'
+        'REPORT_PRF_FAILURE',
+        'SET_UI_THEME'
     ],
     // 🗓️ Durata massima (in giorni) di permanenza dei file nel Magazzino in chiaro (userCache) prima della purga automatica
     userCacheTTL: 7,
@@ -374,6 +375,106 @@ const deepFreeze = (obj) => {
 };
 Object.freeze(deepFreeze);
 deepFreeze(CONFIG);
+
+/**
+ * 🎨🔒 UI Theme runtime (personalizzabile da app → SDK → SW via SET_UI_THEME / INIT_DB).
+ * @version 1.1.0
+ */
+let UI_THEME = Object.freeze({
+    unlock: Object.freeze({
+        pageTitle: 'Sblocco Caveau', heroEmoji: '🔐🪖', heading: 'SICUREZZA BUNKER PA',
+        promptUnlock: '🔒🔑 Inserisci il PIN per sbloccare il caveau:',
+        pinPlaceholder: 'Inserisci PIN (16-32 caratteri)', clearTitle: 'Svuota campo', clearLabel: '❌',
+        prfButton: '🔐🧬 Entra con Passkey / Biometria', unlockButton: 'Sblocca Caveau',
+        checkingSession: '⏳🔐 Verifica sessione in corso...', sessionRestored: '✅ Sessione già attiva. Ricarico...',
+        wipedError: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        wrongPinError: '❌🔒 PIN errato. Riprova.',
+        prfFallbackError: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
+        pinLengthWarning: '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
+        noControllerWarning: '⚠️ Controller non attivo. Ricarica la pagina.',
+        checkingPin: '⏳ Verifica PIN...', sendPinError: '⚠️ Errore invio PIN al Service Worker.',
+        checkingPrf: '⏳ Verifica Passkey / Biometria...',
+        prfUnavailableWarning: '🔐 Passkey non disponibile: inserisci il PIN.',
+        prfCancelledWarning: '⚠️ Passkey annullata: inserisci il PIN.',
+        prfLockedWarning: '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.',
+        colors: Object.freeze({
+            bodyBg: '#0f172a', cardBg: '#1e293b', border: '#475569', text: '#f8fafc',
+            textMuted: '#cbd5e1', accent: '#38bdf8', inputBg: '#0f172a', inputBorder: '#64748b',
+            btnPrimary: '#2563eb', btnSecondaryBg: '#0f172a', btnClearBg: '#334155',
+            warning: '#fbbf24', error: '#f87171', shadow: 'rgba(0,0,0,.5)'
+        })
+    }),
+    error: Object.freeze({
+        pageTitle: 'Risorsa non disponibile (503)',
+        headingIt: 'Risorsa non disponibile 📡❌', headingEn: 'Resource not available 📡❌',
+        reportLabel: '📝 Segnala il problema (opzionale)',
+        reportPlaceholder: 'Descrivi brevemente cosa stavi cercando...',
+        sendEmailBtn: '📧 Invia segnalazione via email',
+        emailSubject: 'Segnalazione risorsa non disponibile - PWA PA', emailTo: '',
+        colors: Object.freeze({
+            bodyBg: '#000000', boxBorder: '#ff4444', heading: '#ff4444', textMuted: '#aaaaaa',
+            svgStroke: '#ff4444', inputBg: '#111111', inputBorder: '#333333', inputText: '#ffffff',
+            btnBg: '#2563eb', btnText: '#ffffff'
+        })
+    }),
+    defPlaceHolderLogo: ''
+});
+
+/**
+ * 🎨🛡️ Applica un tema UI parziale validato (solo chiavi note).
+ * @param {Object} partial
+ * @returns {void}
+ */
+const applyUiTheme = (partial) => {
+    if (!partial || typeof partial !== 'object') return;
+    const safeStr = (v, max = 200) => {
+        if (typeof v !== 'string') return null;
+        const t = v.trim();
+        if (!t || t.length > max || /[<>]/.test(t)) return null;
+        return t;
+    };
+    const mergeColors = (base, inc) => {
+        if (!inc || typeof inc !== 'object') return base;
+        const out = { ...base };
+        for (const k of Object.keys(base)) {
+            const v = safeStr(inc[k], 40);
+            if (v && (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v) || /^rgba?\(/.test(v))) out[k] = v;
+        }
+        return Object.freeze(out);
+    };
+    const next = {
+        unlock: { ...UI_THEME.unlock, colors: { ...UI_THEME.unlock.colors } },
+        error: { ...UI_THEME.error, colors: { ...UI_THEME.error.colors } },
+        defPlaceHolderLogo: UI_THEME.defPlaceHolderLogo
+    };
+    if (partial.unlock && typeof partial.unlock === 'object') {
+        for (const k of Object.keys(next.unlock)) {
+            if (k === 'colors') continue;
+            const v = safeStr(partial.unlock[k], 300);
+            if (v !== null) next.unlock[k] = v;
+        }
+        next.unlock.colors = mergeColors(next.unlock.colors, partial.unlock.colors);
+    }
+    if (partial.error && typeof partial.error === 'object') {
+        for (const k of Object.keys(next.error)) {
+            if (k === 'colors') continue;
+            const v = safeStr(partial.error[k], 300);
+            if (v !== null) next.error[k] = v;
+        }
+        next.error.colors = mergeColors(next.error.colors, partial.error.colors);
+    }
+    if (typeof partial.defPlaceHolderLogo === 'string' && partial.defPlaceHolderLogo.length < 400 && !partial.defPlaceHolderLogo.includes('..')) {
+        next.defPlaceHolderLogo = partial.defPlaceHolderLogo;
+    }
+    next.unlock = Object.freeze({ ...next.unlock, colors: Object.freeze(next.unlock.colors) });
+    next.error = Object.freeze({ ...next.error, colors: Object.freeze(next.error.colors) });
+    UI_THEME = Object.freeze(next);
+    if (next.defPlaceHolderLogo) {
+        try { self.__PANZER_PLACEHOLDER_PATH__ = next.defPlaceHolderLogo; } catch (_) {}
+    }
+};
+Object.freeze(applyUiTheme);
+
 
 /*
  * 🔇🧊 KILL-SWITCH DEI LOG ( DEBUG_LOG )
@@ -3760,6 +3861,13 @@ const handleIpcInitDb = async (payload) => {
     }
     CORE_ASSETS_SET = new Set(activeCoreAssets);
 
+    try {
+        if (payload && payload.uiTheme && typeof applyUiTheme === 'function') applyUiTheme(payload.uiTheme);
+        if (payload && typeof payload.defPlaceHolderLogo === 'string' && typeof applyUiTheme === 'function') {
+            applyUiTheme({ defPlaceHolderLogo: payload.defPlaceHolderLogo });
+        }
+    } catch (_) {}
+
     const startNetworkTime = performance.now();
     let vaultLockedAbort = false;
     let hasActuallyChanged = false;
@@ -4183,6 +4291,13 @@ const dispatchIpcCommand = async (eventDataSnapshot, source) => {
             return;
         case 'INIT_DB':
             await handleIpcInitDb(eventDataSnapshot);
+            return;
+        case 'SET_UI_THEME':
+            try {
+                if (typeof applyUiTheme === 'function') {
+                    applyUiTheme(eventDataSnapshot && (eventDataSnapshot.uiTheme || eventDataSnapshot.theme || eventDataSnapshot));
+                }
+            } catch (_) {}
             return;
         default:
             console.warn("⚠️ SW: Comando IPC non riconosciuto");
@@ -5004,7 +5119,12 @@ const servePlaceholderFallback = async (ctx, altCachedFind) => {
         return new Response(null, { status: 404, statusText: "HEAD RES IMG NOT FOUND" });
     }
 
-    const placeholderPath = normalize(CONFIG.defPlaceHolderLogo);
+    const placeholderPath = normalize(
+        (typeof self.__PANZER_PLACEHOLDER_PATH__ === 'string' && self.__PANZER_PLACEHOLDER_PATH__)
+            || (typeof UI_THEME !== 'undefined' && UI_THEME.defPlaceHolderLogo)
+            || CONFIG.defPlaceHolderLogo
+            || ''
+    );
     const placeholder = await caches.match(placeholderPath);
     if (placeholder) {
         try {
@@ -5167,7 +5287,13 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     const earlyAccept = event.request.headers.get('Accept') || '';
     const earlyIsNavigate = event.request.mode === 'navigate' || earlyAccept.includes('text/html');
     if (earlyIsNavigate && !encryptionKey && typeof ensureSessionRestored === 'function') {
-        try { await ensureSessionRestored(); } catch (_) {}
+        try {
+            await ensureSessionRestored();
+            if (!encryptionKey) {
+                try { await (typeof sleep === 'function' ? sleep(80) : new Promise(r => setTimeout(r, 80))); } catch (_) {}
+                await ensureSessionRestored();
+            }
+        } catch (_) {}
     }
 
     const mainCache = await caches.open(CONFIG.cacheName);
@@ -5920,7 +6046,7 @@ const ensureSessionRestored = () => {
     if (!sessionRestorePromise) {
         const epochAtStart = vaultLockEpoch;
         sessionRestorePromise = (async () => {
-            const maxAttempts = 4;
+            const maxAttempts = 8; // 🔑 offline/Android IDB busy
             for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 if (epochAtStart !== vaultLockEpoch) {
                     sessionRestorePromise = null;
@@ -5935,7 +6061,7 @@ const ensureSessionRestored = () => {
                     }
                 } catch (_) { /* retry */ }
                 if (attempt < maxAttempts) {
-                    const waitMs = 40 * attempt; // 40, 80, 120 ms
+                    const waitMs = Math.min(280, 50 * attempt);
                     try {
                         await (typeof sleep === 'function' ? sleep(waitMs) : new Promise(r => setTimeout(r, waitMs)));
                     } catch (_) {}
@@ -6815,73 +6941,124 @@ const cleanUserCache = async (forceAll = false) => {
 };
 Object.freeze(cleanUserCache);
 
-/** v2.0
+/** v2.5
  * 🖥️🚨 INTERFACCIA DI CORTESIA: Generatore Statico Fallback Digitale (503).
- * Rilascia al frontend un documento HTML sterile d'emergenza in modalità provvisoria Della Risorsa Non Trovata.
- * @param {Blob|string|null} logoBlob - Blob di byte del logo dell Ente, se null inserisce una generica icona (!) rossa.
- * @param {string} failedPath - URI telematico della risorsa che ha generato il blocco.
- * @returns {Promise<Response>} Flusso HTML di cortesia iniettato con header di sicurezza.
+ * Personalizzabile da app → SDK → SW (`UI_THEME.error` / SET_UI_THEME).
+ * Colori bordo/SVG/testi/bottoni tematici + textarea segnalazione e mailto con nonce monouso.
+ * @param {Blob|string|null} logoBlob - Blob del logo Ente; se null usa SVG di emergenza tematico.
+ * @param {string} failedPath - URI della risorsa che ha generato il blocco.
+ * @returns {Promise<Response>} HTML di cortesia con header di sicurezza.
  */
 const generateErrorPage = async (logoBlob, failedPath) => {
-    const svgNewLogo = "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmY0NDQ0IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxsaW5lIHgxPSIxMiIgeTE9IjgiIHgyPSIxMiIgeTI9IjEyIi8+PGxpbmUgeDE9IjEyIiB5MT0iMTYiIHgyPSIxMi4wMSIgeTI9IjE2Ii8+PC9zdmc+";
+    const theme = (typeof UI_THEME !== 'undefined' && UI_THEME.error) ? UI_THEME.error : {};
+    const colors = theme.colors || {};
+    const bodyBg = colors.bodyBg || '#000000';
+    const borderCol = colors.boxBorder || '#ff4444';
+    const headingCol = colors.heading || borderCol;
+    const mutedCol = colors.textMuted || '#aaaaaa';
+    const svgStroke = colors.svgStroke || borderCol;
+    const inputBg = colors.inputBg || '#111111';
+    const inputBorder = colors.inputBorder || '#333333';
+    const inputText = colors.inputText || '#ffffff';
+    const btnBg = colors.btnBg || '#2563eb';
+    const btnText = colors.btnText || '#ffffff';
+
+    const svgNewLogo = 'data:image/svg+xml;base64,' + btoa(
+        '<svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="' + svgStroke +
+        '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">' +
+        '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+    );
     let imgContent = svgNewLogo;
 
     if (typeof Blob !== 'undefined' && logoBlob instanceof Blob) {
         try {
             imgContent = await new Promise((res, rej) => {
                 const r = new FileReader();
-                r.onloadend = () => (typeof r.result === 'string' && r.result ? res(r.result) : rej(new Error("EmptyDataUrl")));
-                r.onerror = () => rej(new Error("ReadFailed"));
+                r.onloadend = () => (typeof r.result === 'string' && r.result ? res(r.result) : rej(new Error('EmptyDataUrl')));
+                r.onerror = () => rej(new Error('ReadFailed'));
                 r.readAsDataURL(logoBlob);
             });
         } catch (e) {
             if (typeof createCleanError === 'function') {
-                // ⚠️🏴‍☠️ LOG ANTI-PROFILING:
-                console.warn("⚠️ SW: ErrorPage B64 Not Blob...", createCleanError("AssetLoadingError", "Fallimento decodifica risorsa grafica di fallback"));
+                console.warn('⚠️ SW: ErrorPage B64 Not Blob...', createCleanError('AssetLoadingError', 'Fallimento decodifica risorsa grafica di fallback'));
             } else {
-                console.warn("⚠️ SW: ErrorPage B64 Not Blob...");
+                console.warn('⚠️ SW: ErrorPage B64 Not Blob...');
             }
             imgContent = svgNewLogo;
         }
     }
 
-    // 🔒 PARSING & SANITIZZAZIONE URI: Protezione da sequenze malformate e troncatura preventiva
     const maxPathLen = (typeof CONFIG !== 'undefined' && Number.isFinite(Number(CONFIG.MAX_PATH_LENGTH)))
-        ? Number(CONFIG.MAX_PATH_LENGTH)
-        : 200;
+        ? Number(CONFIG.MAX_PATH_LENGTH) : 200;
 
     let decodedPath = '???';
-    try {
-        decodedPath = decodeURIComponent(failedPath || '???').slice(0, maxPathLen);
-    } catch (e) {
-        decodedPath = 'URI non valido';
-    }
+    try { decodedPath = decodeURIComponent(failedPath || '???').slice(0, maxPathLen); }
+    catch (e) { decodedPath = 'URI non valido'; }
 
-    // 🛡️ ENTITY ENCODING: Neutralizzazione sicura anche senza helper esterno
     /**
-     * 🛡️🔤 Sanitizza una stringa destinata all'HTML della pagina di errore 503 eseguendo
-     * l'escape dei caratteri critici (`&`, `<`, `>`, `"`, `'`) in assenza di `escapeHtml` globale.
-     * @param {*} str - Valore da rendere sicuro per l'inserimento nel markup HTML.
-     * @returns {string} Stringa con entità HTML codificate.
+     * 🛡️🔤 Escape HTML per markup della pagina 503.
+     * @param {*} str
+     * @returns {string}
      */
     const fallbackEscapeHtml = (str) => String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-    const safePath = typeof escapeHtml === 'function'
-        ? escapeHtml(decodedPath)
-        : fallbackEscapeHtml(decodedPath);
+    const safePath = typeof escapeHtml === 'function' ? escapeHtml(decodedPath) : fallbackEscapeHtml(decodedPath);
+    const pageTitle = fallbackEscapeHtml(theme.pageTitle || 'Risorsa non disponibile (503)');
+    const headingIt = fallbackEscapeHtml(theme.headingIt || 'Risorsa non disponibile 📡❌');
+    const headingEn = fallbackEscapeHtml(theme.headingEn || 'Resource not available 📡❌');
+    const reportLabel = fallbackEscapeHtml(theme.reportLabel || '📝 Segnala il problema (opzionale)');
+    const reportPlaceholder = fallbackEscapeHtml(theme.reportPlaceholder || 'Descrivi brevemente cosa stavi cercando...');
+    const sendEmailBtn = fallbackEscapeHtml(theme.sendEmailBtn || '📧 Invia segnalazione via email');
+    const emailSubject = theme.emailSubject || 'Segnalazione risorsa non disponibile - PWA PA';
+    const emailTo = (typeof theme.emailTo === 'string' ? theme.emailTo : '').replace(/[^\w@.\-+]/g, '');
 
-    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Risorsa non disponibile (503)</title><style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;width:100%;min-height:100vh;min-height:100dvh;background:#000;color:#fff;font-family:system-ui,-apple-system,sans-serif}body{display:flex;justify-content:center;align-items:center;padding:12px;overflow-x:hidden;overflow-y:auto}.box{width:100%;max-width:960px;min-height:calc(100vh - 24px);min-height:calc(100dvh - 24px);border:2px solid #ff4444;border-radius:10px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px 16px;gap:8px}h2{color:#ff4444;margin:4px 0;font-size:clamp(1.05rem,2.5vw,1.45rem);line-height:1.3}small{color:#aaa;margin-top:18px;font-size:clamp(0.65rem,1.8vw,0.8rem);line-height:1.4;word-break:break-word;overflow-wrap:anywhere;max-width:100%;border-top:1px solid #222;padding-top:12px}img{max-width:140px;width:auto;height:auto;max-height:26dvh;margin-bottom:14px;object-fit:contain}</style></head><body><div class="box"><img src="${imgContent}" alt="Icona avviso"><h2>Risorsa non disponibile &#x1F4E1;&#x274C;</h2><h2>Resource not available &#x1F4E1;&#x274C;</h2><small>&#x1F4C4;&#x274C; ${safePath}</small></div></body></html>`;
+    const nonceBytes = crypto.getRandomValues(new Uint8Array(12));
+    const reportNonce = Array.from(nonceBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+    nonceBytes.fill(0);
+
+    const scriptBody = (
+        '(function(){var used=false,btn=document.getElementById("rbtn"),ta=document.getElementById("rta");' +
+        'if(!btn||!ta)return;var n=' + JSON.stringify(reportNonce) + ',subj=' + JSON.stringify(emailSubject) +
+        ',to=' + JSON.stringify(emailTo) + ',path=' + JSON.stringify(decodedPath) + ';' +
+        'btn.addEventListener("click",function(){if(used)return;used=true;btn.disabled=true;' +
+        'var body=encodeURIComponent("Nonce: "+n+"\\nPath: "+path+"\\nUA: "+(navigator.userAgent||"")+"\\n\\n"+(ta.value||"").slice(0,2000));' +
+        'try{location.href="mailto:"+encodeURIComponent(to)+"?subject="+encodeURIComponent(subj)+"&body="+body;}catch(_){}' +
+        'setTimeout(function(){used=false;btn.disabled=false;},1500);});})();'
+    ).replace(/</g, '\\u003c');
+
+    const html = '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+        '<title>' + pageTitle + '</title><style>' +
+        '*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;width:100%;min-height:100vh;min-height:100dvh;' +
+        'background:' + bodyBg + ';color:#fff;font-family:system-ui,-apple-system,sans-serif}' +
+        'body{display:flex;justify-content:center;align-items:center;padding:12px;overflow-x:hidden;overflow-y:auto}' +
+        '.box{width:100%;max-width:960px;min-height:calc(100vh - 24px);min-height:calc(100dvh - 24px);' +
+        'border:2px solid ' + borderCol + ';border-radius:10px;display:flex;flex-direction:column;justify-content:center;' +
+        'align-items:center;text-align:center;padding:24px 16px;gap:8px}' +
+        'h2{color:' + headingCol + ';margin:4px 0;font-size:clamp(1.05rem,2.5vw,1.45rem);line-height:1.3}' +
+        'small{color:' + mutedCol + ';margin-top:12px;font-size:clamp(0.65rem,1.8vw,0.8rem);line-height:1.4;' +
+        'word-break:break-word;overflow-wrap:anywhere;max-width:100%;border-top:1px solid #222;padding-top:12px}' +
+        'img{max-width:140px;width:auto;height:auto;max-height:26dvh;margin-bottom:14px;object-fit:contain}' +
+        '.report{width:100%;max-width:520px;margin-top:16px;text-align:left}' +
+        'label{display:block;color:' + mutedCol + ';font-size:0.85rem;margin-bottom:6px}' +
+        'textarea{width:100%;min-height:88px;resize:vertical;background:' + inputBg + ';border:1px solid ' + inputBorder +
+        ';color:' + inputText + ';border-radius:8px;padding:10px;font-family:inherit;font-size:0.9rem}' +
+        'button{margin-top:10px;width:100%;padding:12px;border:none;border-radius:8px;background:' + btnBg +
+        ';color:' + btnText + ';font-weight:700;font-size:0.95rem;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}' +
+        '</style></head><body><div class="box"><img src="' + imgContent + '" alt="Icona avviso">' +
+        '<h2>' + headingIt + '</h2><h2>' + headingEn + '</h2><small>📄❌ ' + safePath + '</small>' +
+        '<div class="report"><label for="rta">' + reportLabel + '</label>' +
+        '<textarea id="rta" maxlength="2000" placeholder="' + reportPlaceholder + '"></textarea>' +
+        '<button id="rbtn" type="button">' + sendEmailBtn + '</button></div></div>' +
+        '<script>' + scriptBody + '</script></body></html>';
 
     return new Response(html, {
         status: 503,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             'X-Content-Type-Options': 'nosniff',
             'X-Frame-Options': 'DENY',
             'Referrer-Policy': 'no-referrer',
@@ -6891,7 +7068,7 @@ const generateErrorPage = async (logoBlob, failedPath) => {
 };
 Object.freeze(generateErrorPage);
 
-/** v2.3
+/** v2.5
  * 🔐🪖 INTERFACCIA DI SBLOCCO: Generatore Pagina Caveau Bloccato (PIN + Passkey).
  * Rilascia al frontend una pagina HTML autonoma, generata dal Service Worker, quando una risorsa
  * HTML cifrata nel Bunker non può essere decifrata perché la Master Key non è in RAM.
@@ -6906,27 +7083,30 @@ const generateUnlockPage = () => {
     const nonce = btoa(String.fromCharCode(...nonceBytes));
     nonceBytes.fill(0);
 
+    const th = (typeof UI_THEME !== 'undefined' && UI_THEME.unlock) ? UI_THEME.unlock : {};
     const UI_STRINGS = Object.freeze({
-        pageTitle: 'Sblocco Caveau',
-        heroEmoji: '🔐🪖',
-        heading: 'SICUREZZA BUNKER PA',
-        promptUnlock: '🔒🔑 Inserisci il PIN per sbloccare il caveau:',
-        pinPlaceholder: 'Inserisci PIN (16-32 caratteri)',
-        clearTitle: 'Svuota campo',
-        clearLabel: '❌',
-        prfButton: '🔐🧬 Entra con Passkey / Biometria',
-        unlockButton: 'Sblocca Caveau',
-        wipedError: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
-        wrongPinError: '❌🔒 PIN errato. Riprova.',
-        prfFallbackError: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
-        pinLengthWarning: '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
-        noControllerWarning: '⚠️ Controller non attivo. Ricarica la pagina.',
-        checkingPin: '⏳ Verifica PIN...',
-        sendPinError: '⚠️ Errore invio PIN al Service Worker.',
-        checkingPrf: '⏳ Verifica Passkey / Biometria...',
-        prfUnavailableWarning: '🔐 Passkey non disponibile: inserisci il PIN.',
-        prfCancelledWarning: '⚠️ Passkey annullata: inserisci il PIN.',
-        prfLockedWarning: '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.'
+        pageTitle: th.pageTitle || 'Sblocco Caveau',
+        heroEmoji: th.heroEmoji || '🔐🪖',
+        heading: th.heading || 'SICUREZZA BUNKER PA',
+        promptUnlock: th.promptUnlock || '🔒🔑 Inserisci il PIN per sbloccare il caveau:',
+        pinPlaceholder: th.pinPlaceholder || 'Inserisci PIN (16-32 caratteri)',
+        clearTitle: th.clearTitle || 'Svuota campo',
+        clearLabel: th.clearLabel || '❌',
+        prfButton: th.prfButton || '🔐🧬 Entra con Passkey / Biometria',
+        unlockButton: th.unlockButton || 'Sblocca Caveau',
+        checkingSession: th.checkingSession || '⏳🔐 Verifica sessione in corso...',
+        sessionRestored: th.sessionRestored || '✅ Sessione già attiva. Ricarico...',
+        wipedError: th.wipedError || '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        wrongPinError: th.wrongPinError || '❌🔒 PIN errato. Riprova.',
+        prfFallbackError: th.prfFallbackError || '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
+        pinLengthWarning: th.pinLengthWarning || '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
+        noControllerWarning: th.noControllerWarning || '⚠️ Controller non attivo. Ricarica la pagina.',
+        checkingPin: th.checkingPin || '⏳ Verifica PIN...',
+        sendPinError: th.sendPinError || '⚠️ Errore invio PIN al Service Worker.',
+        checkingPrf: th.checkingPrf || '⏳ Verifica Passkey / Biometria...',
+        prfUnavailableWarning: th.prfUnavailableWarning || '🔐 Passkey non disponibile: inserisci il PIN.',
+        prfCancelledWarning: th.prfCancelledWarning || '⚠️ Passkey annullata: inserisci il PIN.',
+        prfLockedWarning: th.prfLockedWarning || '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.'
     });
 
     /**
@@ -6950,7 +7130,18 @@ const generateUnlockPage = () => {
   var m=document.getElementById('m'),p=document.getElementById('p'),
       clr=document.getElementById('clr'),b=document.getElementById('b'),k=document.getElementById('k');
   var prfCfg=null;
+  var formRevealed=false;
+  var form=document.getElementById('form'),boot=document.getElementById('boot');
   var getSW=function(){return navigator.serviceWorker&&navigator.serviceWorker.controller;};
+  var revealForm=function(){
+    if(formRevealed)return;
+    formRevealed=true;
+    if(boot)boot.style.display='none';
+    if(form)form.style.display='block';
+    m.textContent=T.promptUnlock;
+    m.style.color='#cbd5e1';
+    try{p.focus();}catch(_){}
+  };
   var zeroBuf=function(ab){try{if(ab instanceof ArrayBuffer&&!ab.detached&&ab.byteLength>0){new Uint8Array(ab).fill(0);}}catch(_){}};
   var wipeClipboard=function(){
     try{
@@ -6975,8 +7166,13 @@ const generateUnlockPage = () => {
       if(e.origin&&e.origin!==location.origin)return;
       var d=e.data||{};
       if(d.type==='VAULT_STATUS_RESULT'){
-        // 🔑 Se la key in RAM è già attiva, non chiedere il PIN: ricarica subito la pagina vera
-        if(d.unlocked){done();return;}
+        if(d.unlocked){
+          m.textContent=T.sessionRestored||'✅ Sessione già attiva. Ricarico...';
+          m.style.color='#4ade80';
+          done();
+          return;
+        }
+        revealForm();
       } else if(d.type==='PIN_RESULT'){
         if(d.success){done();}
         else if(d.wiped){
@@ -7044,28 +7240,29 @@ const generateUnlockPage = () => {
   b.addEventListener('click',go);
   k.addEventListener('click',goPrf);
   p.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
-  p.focus();
   var ask=function(){var sw=getSW();if(sw)sw.postMessage({type:'GET_PRF_CONFIG'});};
-  // 🔑 All'apertura: se il caveau è già sbloccato in RAM, esci subito (niente form inutile)
   var askStatus=function(){
     var sw=getSW();
     if(sw){try{sw.postMessage({type:'CHECK_VAULT_STATUS'});}catch(_){}}
   };
   askStatus();
   ask();
-  // 🔄 Poll breve: il restore IDB può completarsi 100–400ms dopo il primo paint offline
+  // 🔄 Offline: attende restore sessione; solo dopo rivela il form se ancora bloccato
   var polls=0;
   var pollId=setInterval(function(){
     polls++;
     askStatus();
-    if(polls>=6){clearInterval(pollId);}
-  },120);
+    if(polls>=10){
+      clearInterval(pollId);
+      revealForm();
+    }
+  },180);
   if(navigator.serviceWorker){
     navigator.serviceWorker.addEventListener('controllerchange',function(){askStatus();ask();});
   }
 })();`;
 
-    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(UI_STRINGS.pageTitle)}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">${escapeHtml(UI_STRINGS.heroEmoji)}</div><h3>${escapeHtml(UI_STRINGS.heading)}</h3><p id="m">${escapeHtml(UI_STRINGS.promptUnlock)}</p><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="${escapeHtml(UI_STRINGS.pinPlaceholder)}" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off"><button id="clr" type="button" title="${escapeHtml(UI_STRINGS.clearTitle)}">${escapeHtml(UI_STRINGS.clearLabel)}</button></div><button id="k" type="button">${escapeHtml(UI_STRINGS.prfButton)}</button><button id="b" type="button">${escapeHtml(UI_STRINGS.unlockButton)}</button></div><script nonce="${nonce}">${script}</script></body></html>`;
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(UI_STRINGS.pageTitle)}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;justify-content:center;align-items:center;background:#0f172a;font-family:system-ui,sans-serif;color:#f8fafc;padding:20px}.c{background:#1e293b;border:1px solid #475569;padding:30px;border-radius:12px;max-width:380px;width:100%;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.5)}.i{font-size:36px;margin-bottom:12px}h3{margin:0 0 12px;color:#38bdf8;font-size:1.2rem}p{font-size:.9rem;color:#cbd5e1;margin:0 0 20px}.rw{display:flex;gap:8px;align-items:center;margin-bottom:12px}.rw input{flex:1;width:auto;margin-bottom:0}#clr{width:auto;padding:12px 14px;background:#334155;color:#f8fafc;border:1px solid #64748b;font-weight:600}input{width:100%;padding:12px;background:#0f172a;border:1px solid #64748b;color:#fff;font-size:1.1rem;border-radius:6px;text-align:center;letter-spacing:4px;margin-bottom:12px}button{width:100%;padding:12px;border-radius:6px;font-size:1rem;cursor:pointer}#b{background:#2563eb;color:#fff;border:none;font-weight:bold}#k{display:none;margin-bottom:14px;padding:10px;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}button:disabled{opacity:.6;cursor:not-allowed}</style></head><body><div class="c"><div class="i">${escapeHtml(UI_STRINGS.heroEmoji)}</div><h3>${escapeHtml(UI_STRINGS.heading)}</h3><p id="m">${escapeHtml(UI_STRINGS.checkingSession || '⏳🔐 Verifica sessione in corso...')}</p><div id="boot">⏳</div><div id="form" style="display:none"><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="${escapeHtml(UI_STRINGS.pinPlaceholder)}" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off"><button id="clr" type="button" title="${escapeHtml(UI_STRINGS.clearTitle)}">${escapeHtml(UI_STRINGS.clearLabel)}</button></div><button id="k" type="button">${escapeHtml(UI_STRINGS.prfButton)}</button><button id="b" type="button">${escapeHtml(UI_STRINGS.unlockButton)}</button></div></div><script nonce="${nonce}">${script}</script></body></html>`;
 
     return new Response(html, {
         status: 200,

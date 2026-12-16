@@ -4,9 +4,24 @@
 <summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.66+</code> )</strong></summary>
 
 <br>
-
 <details>
-<summary><strong>🪖 NOVITÀ v7.9.66+ (<code>🔬🧬 SW Forensics v5.7, Token-Safe /js, Normalizzazione svg+xml & Override Soglia %PDF-</code>)</strong></summary>
+<summary><strong>🪖 NOVITÀ v7.9.66+ (<code>🔬🧬 SW Forensics v5.7, Token-Safe /js, Normalizzazione svg+xml & Override Soglia %PDF-</code>) — UI Theme Runtime, Unlock/Error Page v2.5 & Offline Session UX (<code>UI_THEME</code>, <code>generateUnlockPage</code>, <code>generateErrorPage</code>, <code>SET_UI_THEME</code>)</strong></summary>
+
+- 🎨🔒 **UI Theme Runtime nel Service Worker (`UI_THEME`, `applyUiTheme`, IPC `SET_UI_THEME`):** <br> Introdotto il dizionario runtime `UI_THEME` (`unlock`, `error`, `defPlaceHolderLogo`) applicabile a caldo da payload validato (`applyUiTheme`: solo chiavi note, colori `#hex`/`rgba`, testi sanitizzati senza `<>`). Nuovo comando IPC `SET_UI_THEME` in `ALLOWED_IPC_TYPES` e applicazione anche da `INIT_DB` (`payload.uiTheme` / `defPlaceHolderLogo`). Il percorso placeholder di emergenza può essere sovrascritto da tema (`self.__PANZER_PLACEHOLDER_PATH__`).
+
+   - ℹ️ **Perché è stato fatto:** consente all’Ente di personalizzare testi e colori delle pagine generate dal SW senza modificare il Core Engine, mantenendo un perimetro di input ristretto e anti-injection.
+
+<br>
+
+- 🔐🪖 **Pagina di sblocco `generateUnlockPage` v2.5 — verifica sessione prima del form:** <br> All’apertura mostra solo *「Verifica sessione in corso…」* (form PIN/Passkey nascosto). Interroga `CHECK_VAULT_STATUS` con poll breve; se `unlocked` ricarica subito (`sessionRestored`) senza form disabilitato; se ancora bloccato rivela il form. Testi da `UI_THEME.unlock`. Rafforzato `ensureSessionRestored` (fino a 8 tentativi, backoff) e doppio restore sulle navigazioni HTML early.
+
+   - ℹ️ **Perché è stato fatto:** offline/Android la chiave di sessione può ripristinarsi dopo decine/centinaia di ms; evitare il form “disabilitato” riduce confusione operativa e falsi sblocchi falliti.
+
+<br>
+
+- 🖥️🚨 **Pagina di cortesia `generateErrorPage` v2.5 — tema completo + segnalazione email:** <br> Bordo, heading, testi muted, SVG di emergenza (`svgStroke`), campi e bottone derivati da `UI_THEME.error.colors`/testi. Aggiunta textarea opzionale e pulsante *Invia segnalazione via email* con `mailto` e **nonce monouso** (anti-replay banale lato client). CSP aggiornata con `script-src 'unsafe-inline'` solo per lo script di segnalazione.
+
+   - ℹ️ **Perché è stato fatto:** allinea il fallback 503 al branding PA e offre un canale di segnalazione leggero senza backend dedicato.
 
 <br>
 
@@ -629,8 +644,32 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.3.9.5</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.6.5</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.4.0.0</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.7.0</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ SDK v2.4.0.0 & APP v2.4.7.0 (<code>🎨 Temi UI centralizzati, pipeline App→SDK→SW, blocker theme & offline unlock UX</code>)</strong></summary>
+
+<br>
+
+- 🎨📦 **Pipeline temi UI App → SDK → Service Worker (`SDK.js` `v2.4.0.0`):** <br> Il costruttore accetta `uiTheme` e `defPlaceHolderLogo`. In `initDB` il payload `INIT_DB` include `uiTheme` / `defPlaceHolderLogo` e, in seguito, viene emesso anche `SET_UI_THEME` verso il controller attivo, così le pagine generate dal SW (`generateUnlockPage`, `generateErrorPage`) e il logo di emergenza restano allineati al branding dell’Ente dopo sync o aggiornamento tema.
+
+   - ℹ️ **Perché è stato fatto:** un solo punto di configurazione lato app alimenta Core, pagine autonome del SW e placeholder senza duplicare stringhe/colori nel Service Worker.
+
+<br>
+
+- 🎛️🧊 **Temi Dashboard e Blocker organizzati (`app.js` `v2.4.7.0`):** <br> Aggiunti `UNLOCK_PAGE_THEME`, `ERROR_PAGE_THEME`, `INCOGNITO_MODAL_THEME`, `CACHE_WIPE_MODAL_THEME`, `PURGE_SUCCESS_MODAL_THEME`, `DEF_PLACEHOLDER_LOGO` e `buildUiThemePayload()`, tutti sigillati con `deepFreeze` come `PIN_MODAL_THEME`. I blocker passati a `new PanzerSDK({...})` usano lo spread dei theme (`...INCOGNITO_MODAL_THEME`, ecc.) mantenendo solo le `buttonAction` locali.
+
+   - ℹ️ **Perché è stato fatto:** personalizzazione testi/colori (sblocco, 503, Incognito, wipe, purga) in un unico file app, riducendo rischi di UI spoofing e divergenze tra modali.
+
+<br>
+
+- 🔑📴 **Coordinamento offline / restore sessione in avvio (`app.js` `v2.4.7.0`):** <br> `initVaultCheck` ritenta `checkStatus` fino a 5 volte con backoff prima di aprire `showPinModal`, evitando falsi “caveau bloccato” quando il Service Worker sta ancora ripristinando la session key da IndexedDB (tipico su refresh offline Android/Chrome).
+
+   - ℹ️ **Perché è stato fatto:** elimina la richiesta PIN superflua quando la sessione è ancora valida ma non ancora ripristinata in RAM al primo paint.
+
+</details>
 <br>
 
 <details>
