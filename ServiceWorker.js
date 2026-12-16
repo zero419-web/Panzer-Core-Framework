@@ -4726,16 +4726,13 @@ const serveEncryptedFromBunker = async (event, ctx) => {
     let plainBytesView = null;
 
     try {
-        // 🔑 CRITICO (refresh offline / Android): aspetta restore con retry interni.
-        // Chrome può terminare il SW: al primo fetch IDB a volte non è ancora pronto.
+        // 🔑 CRITICO (refresh offline / desktop+mobile): restore single-flight con retry.
+        // Chrome Android termina il SW: al primo fetch IDB può non essere ancora pronto.
         if (typeof ensureSessionRestored === 'function') {
             await ensureSessionRestored();
         }
         if (!encryptionKey && typeof ensureSessionRestored === 'function') {
-            // secondo giro: ensureSessionRestored azzera la promise su miss e ritenta
-            try {
-                await (typeof sleep === 'function' ? sleep(60) : new Promise(r => setTimeout(r, 60)));
-            } catch (_) {}
+            // secondo giro se la promise era stata azzerata su miss transitorio
             await ensureSessionRestored();
         }
 
@@ -4861,6 +4858,31 @@ const serveEncryptedFromBunker = async (event, ctx) => {
                                 headers: {
                                     'Content-Type': ct,
                                     'X-PWA-Source': 'Bunker-Decrypted-Late',
+                                    'Cache-Control': 'private, no-cache, max-age=0'
+                                }
+                            }));
+                        }
+                    } catch (_) {}
+                }
+                // Ultimo restore prima del PIN page (desktop + mobile)
+                if (!encryptionKey && typeof ensureSessionRestored === 'function') {
+                    try { await ensureSessionRestored(); } catch (_) {}
+                }
+                if (encryptionKey) {
+                    try {
+                        buffer = await ctx.cached.clone().arrayBuffer();
+                        decrypted = await decryptBuffer(buffer);
+                        buffer = null;
+                        if (decrypted && decrypted.byteLength > 0) {
+                            const ct = ctx.cached.headers.get('Content-Type') || '';
+                            const blob = new Blob([decrypted], { type: ct });
+                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                            decrypted = null;
+                            return injectSecurityHeaders(new Response(blob, {
+                                status: 200,
+                                headers: {
+                                    'Content-Type': ct,
+                                    'X-PWA-Source': 'Bunker-Decrypted-Restored',
                                     'Cache-Control': 'private, no-cache, max-age=0'
                                 }
                             }));
@@ -5288,9 +5310,10 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     const earlyIsNavigate = event.request.mode === 'navigate' || earlyAccept.includes('text/html');
     if (earlyIsNavigate && !encryptionKey && typeof ensureSessionRestored === 'function') {
         try {
+            // Single-flight con retry interni (desktop + Chrome Android / iOS PWA)
             await ensureSessionRestored();
+            // Secondo passaggio se la prima promise era stata azzerata su miss transitorio
             if (!encryptionKey) {
-                try { await (typeof sleep === 'function' ? sleep(80) : new Promise(r => setTimeout(r, 80))); } catch (_) {}
                 await ensureSessionRestored();
             }
         } catch (_) {}
@@ -6046,7 +6069,8 @@ const ensureSessionRestored = () => {
     if (!sessionRestorePromise) {
         const epochAtStart = vaultLockEpoch;
         sessionRestorePromise = (async () => {
-            const maxAttempts = 8; // 🔑 offline/Android IDB busy
+            // Desktop + mobile (Chrome Android): IDB spesso non pronto al risveglio SW
+            const maxAttempts = 14;
             for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 if (epochAtStart !== vaultLockEpoch) {
                     sessionRestorePromise = null;
@@ -6054,21 +6078,24 @@ const ensureSessionRestored = () => {
                 }
                 try {
                     if (typeof getStoredKey === 'function') {
-                        await getStoredKey(null);
+                        const got = await getStoredKey(null);
+                        // false = I/O transitorio → ritenta, non concludere "scaduta"
+                        void got;
                     }
                     if (encryptionKey !== null && epochAtStart === vaultLockEpoch) {
                         return true;
                     }
                 } catch (_) { /* retry */ }
                 if (attempt < maxAttempts) {
-                    const waitMs = Math.min(280, 50 * attempt);
+                    // Backoff corto: mobile ha bisogno di più tentativi, non di attese lunghe
+                    const waitMs = Math.min(180, 20 + (20 * attempt));
                     try {
                         await (typeof sleep === 'function' ? sleep(waitMs) : new Promise(r => setTimeout(r, waitMs)));
                     } catch (_) {}
                 }
             }
             sessionRestorePromise = null; // 🔄 consenti retry su miss transitorio
-            return false;
+            return encryptionKey !== null && epochAtStart === vaultLockEpoch;
         })();
     }
     return sessionRestorePromise;
@@ -6461,8 +6488,9 @@ const getStoredKey = async (pinBytes = null) => {
     if (!pinBytes) {
         const epochAtStart = vaultLockEpoch;
         const restored = await sessionKeyStore.get();
-        // false = errore I/O transitorio → non trattare come "nessuna sessione"
-        if (restored === false) return null;
+        // false = errore I/O transitorio → propagare false (NON = sessione scaduta)
+        // Critico su Chrome Android: IDB busy al risveglio SW non deve forzare PIN
+        if (restored === false) return false;
         if (restored && epochAtStart === vaultLockEpoch) {
             encryptionKey = restored;
             if (typeof lastVaultCheck !== "undefined") {
@@ -7169,10 +7197,13 @@ const generateUnlockPage = () => {
         if(d.unlocked){
           m.textContent=T.sessionRestored||'✅ Sessione già attiva. Ricarico...';
           m.style.color='#4ade80';
+          try{if(pollId){clearInterval(pollId);pollId=null;}}catch(_){}
           done();
           return;
         }
-        revealForm();
+        // Desktop+mobile: non rivelare il form al primo unlocked:false.
+        // Su Android il restore IDB può completarsi dopo il primo CHECK_VAULT_STATUS.
+        // Il form appare solo a fine poll se la sessione resta realmente bloccata.
       } else if(d.type==='PIN_RESULT'){
         if(d.success){done();}
         else if(d.wiped){
@@ -7247,16 +7278,17 @@ const generateUnlockPage = () => {
   };
   askStatus();
   ask();
-  // 🔄 Offline: attende restore sessione; solo dopo rivela il form se ancora bloccato
+  // 🔄 Desktop+mobile: attende restore sessione; form solo se resta bloccata (scaduta davvero)
   var polls=0;
   var pollId=setInterval(function(){
     polls++;
     askStatus();
-    if(polls>=10){
+    if(polls>=20){
       clearInterval(pollId);
+      pollId=null;
       revealForm();
     }
-  },180);
+  },100);
   if(navigator.serviceWorker){
     navigator.serviceWorker.addEventListener('controllerchange',function(){askStatus();ask();});
   }
