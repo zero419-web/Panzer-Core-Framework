@@ -2679,11 +2679,13 @@ Object.freeze(handleIpcLockVault);
 const handleIpcCheckVaultStatus = async (source) => {
     if (encryptionKey !== null) {
         // ⏳ Verifica che la sessione persistita non sia scaduta prima di confermare lo sblocco
+        // ⚠️ Solo null = scaduta/assente. false = errore I/O → non toccare la chiave in RAM.
         try {
             const activeSession = await sessionKeyStore.get();
-            if (!activeSession) {
+            if (activeSession === null) {
                 encryptionKey = null;
                 lastVaultCheck = 0;
+                sessionRestorePromise = null;
                 try {
                     await sessionKeyStore.clear();
                 } catch (_) {}
@@ -4610,20 +4612,13 @@ const serveEncryptedFromBunker = async (event, ctx) => {
         if (typeof ensureSessionRestored === 'function') {
             await ensureSessionRestored();
         }
-        // 🛡️ Se la chiave è in RAM dopo il restore, procedi: non far decidere a un verify
-        // transitorio (deepVaultValidation / IDB busy) di mostrare di nuovo generateUnlockPage.
-        if (!encryptionKey) {
-            if (typeof ensureSessionRestored === 'function') {
-                await ensureSessionRestored(); // secondo tentativo immediato (promise azzerata se miss)
-            }
+        if (!encryptionKey && typeof ensureSessionRestored === 'function') {
+            await ensureSessionRestored(); // secondo tentativo (promise azzerata se miss)
         }
-        if (!encryptionKey) {
-            throw new Error("VAULT_LOCKED_NO_KEY");
-        }
-        // verify soft: può invalidare la chiave se davvero compromessa, ma non blocca solo per flakiness
-        try {
-            await verifyVaultIntegrity();
-        } catch (_) {}
+
+        // 🛡️ REGOLA FERREA: se la Master Key è in RAM, NON generare mai la unlock page.
+        // Non chiamare verifyVaultIntegrity qui: poteva azzerare encryptionKey su errori IDB
+        // e far ricomparire generateUnlockPage al primo refresh offline.
         if (!encryptionKey) {
             throw new Error("VAULT_LOCKED_NO_KEY");
         }
@@ -4694,7 +4689,30 @@ const serveEncryptedFromBunker = async (event, ctx) => {
         console.error(`❌🔑 SW: Decrittazione fallita per :\n ${ctx.finalPath}`, cleanDecryptErr);
 
         if (isVaultError) {
-            if (ctx.isHTML && event.request.mode === 'navigate') {
+            // 🛡️ Ultimo controllo: se nel frattempo la key è tornata in RAM, NON mostrare unlock
+            if (encryptionKey) {
+                try {
+                    // ritenta erogazione invece della unlock page
+                    buffer = await ctx.cached.clone().arrayBuffer();
+                    decrypted = await decryptBuffer(buffer);
+                    buffer = null;
+                    if (decrypted && decrypted.byteLength > 0) {
+                        const detectedContentType = ctx.cached.headers.get('Content-Type') || '';
+                        const outBlob = new Blob([decrypted], { type: detectedContentType });
+                        try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                        decrypted = null;
+                        return injectSecurityHeaders(new Response(outBlob, {
+                            status: 200,
+                            headers: {
+                                'Content-Type': detectedContentType,
+                                'X-PWA-Source': 'Bunker-Decrypted-Retry',
+                                'Cache-Control': 'private, no-cache, max-age=0'
+                            }
+                        }));
+                    }
+                } catch (_) {}
+            }
+            if (ctx.isHTML && event.request.mode === 'navigate' && !encryptionKey) {
                 return generateUnlockPage();
             }
             return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
@@ -5572,9 +5590,14 @@ const verifyVaultIntegrity = async () => {
         // non deve distruggere una sessione ancora valida. La scadenza TTL è già gestita in sessionKeyStore.get().
         return false;
     }
+    // 🔑 REGOLA: chiave già in RAM → non invalidarla su errori I/O. Solo scadenza esplicita (null).
     const activeSession = await sessionKeyStore.get();
-    if (!activeSession) {
-        // Sessione assente/scaduta (get ha già eventualmente purgato il record scaduto)
+    if (activeSession === false) {
+        // Errore transitorio di lettura: tieni la chiave in RAM, considera il caveau sbloccato
+        return true;
+    }
+    if (activeSession === null) {
+        // Sessione assente o scaduta per TTL (get ha già eventualmente purgato il record)
         encryptionKey = null;
         lastVaultCheck = 0;
         sessionRestorePromise = null;
@@ -5968,7 +5991,10 @@ const sessionKeyStore = {
      * 🔑⚙️ Recupera e scompatta la chiave di sessione da IndexedDB se valida.
      * Se il TTL è superato o viene rilevato un rollback dell'orologio di sistema
      * (`Date.now() < createdAt - CLOCK_ROLLBACK_TOLERANCE_MS`), elimina il record e restituisce null.
-     * @returns {Promise<CryptoKey|null>} Chiave AES-GCM non esportabile ripristinata, oppure null.
+     * @returns {Promise<CryptoKey|null|false>}
+     *   - CryptoKey: sessione valida
+     *   - null: assente o scaduta (TTL / clock rollback)
+     *   - false: errore I/O transitorio (NON trattare come sessione scaduta)
      */
     async get() {
         let db = null;
@@ -6030,7 +6056,8 @@ const sessionKeyStore = {
 
             return epochAtStart === vaultLockEpoch ? imported : null;
         } catch (_) {
-            return null;
+            // ⚠️ Errore I/O / IDB busy: NON equivale a sessione scaduta
+            return false;
         } finally {
             if (decryptedView) {
                 try { decryptedView.fill(0); } catch (_) {}
@@ -6254,6 +6281,8 @@ const getStoredKey = async (pinBytes = null) => {
     if (!pinBytes) {
         const epochAtStart = vaultLockEpoch;
         const restored = await sessionKeyStore.get();
+        // false = errore I/O transitorio → non trattare come "nessuna sessione"
+        if (restored === false) return null;
         if (restored && epochAtStart === vaultLockEpoch) {
             encryptionKey = restored;
             if (typeof lastVaultCheck !== "undefined") {
