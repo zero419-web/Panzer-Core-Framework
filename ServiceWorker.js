@@ -4717,8 +4717,41 @@ const serveEncryptedFromBunker = async (event, ctx) => {
                     }
                 } catch (_) {}
             }
+            // Ultimo gate: se la key è apparsa in RAM non generare l'interfaccia di sblocco
+            if (encryptionKey) {
+                return new Response(null, { status: 204, statusText: 'Vault Already Unlocked' });
+            }
             if (ctx.isHTML && event.request.mode === 'navigate' && !encryptionKey) {
-                return generateUnlockPage();
+                // micro-attesa + recheck prima di creare davvero la unlock UI
+                try {
+                    if (typeof ensureSessionRestored === 'function') {
+                        await ensureSessionRestored();
+                    }
+                } catch (_) {}
+                if (encryptionKey) {
+                    try {
+                        buffer = await ctx.cached.clone().arrayBuffer();
+                        decrypted = await decryptBuffer(buffer);
+                        buffer = null;
+                        if (decrypted && decrypted.byteLength > 0) {
+                            const ct = ctx.cached.headers.get('Content-Type') || '';
+                            const blob = new Blob([decrypted], { type: ct });
+                            try { new Uint8Array(decrypted).fill(0); } catch (_) {}
+                            decrypted = null;
+                            return injectSecurityHeaders(new Response(blob, {
+                                status: 200,
+                                headers: {
+                                    'Content-Type': ct,
+                                    'X-PWA-Source': 'Bunker-Decrypted-Late',
+                                    'Cache-Control': 'private, no-cache, max-age=0'
+                                }
+                            }));
+                        }
+                    } catch (_) {}
+                }
+                if (!encryptionKey) {
+                    return generateUnlockPage();
+                }
             }
             return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
         }
@@ -6938,7 +6971,10 @@ const generateUnlockPage = () => {
     navigator.serviceWorker.addEventListener('message',function(e){
       if(e.origin&&e.origin!==location.origin)return;
       var d=e.data||{};
-      if(d.type==='PIN_RESULT'){
+      if(d.type==='VAULT_STATUS_RESULT'){
+        // 🔑 Se la key in RAM è già attiva, non chiedere il PIN: ricarica subito la pagina vera
+        if(d.unlocked){done();return;}
+      } else if(d.type==='PIN_RESULT'){
         if(d.success){done();}
         else if(d.wiped){
           try{localStorage.removeItem('panzer_has_ever_synced');localStorage.removeItem('panzer_vault_synced');sessionStorage.removeItem('panzer_active_session');}catch(_){}
@@ -7007,9 +7043,22 @@ const generateUnlockPage = () => {
   p.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
   p.focus();
   var ask=function(){var sw=getSW();if(sw)sw.postMessage({type:'GET_PRF_CONFIG'});};
+  // 🔑 All'apertura: se il caveau è già sbloccato in RAM, esci subito (niente form inutile)
+  var askStatus=function(){
+    var sw=getSW();
+    if(sw){try{sw.postMessage({type:'CHECK_VAULT_STATUS'});}catch(_){}}
+  };
+  askStatus();
   ask();
+  // 🔄 Poll breve: il restore IDB può completarsi 100–400ms dopo il primo paint offline
+  var polls=0;
+  var pollId=setInterval(function(){
+    polls++;
+    askStatus();
+    if(polls>=6){clearInterval(pollId);}
+  },120);
   if(navigator.serviceWorker){
-    navigator.serviceWorker.addEventListener('controllerchange',ask);
+    navigator.serviceWorker.addEventListener('controllerchange',function(){askStatus();ask();});
   }
 })();`;
 
