@@ -4606,6 +4606,10 @@ const serveEncryptedFromBunker = async (event, ctx) => {
     let plainBytesView = null;
 
     try {
+        // 🔑 CRITICO (refresh offline): aspetta il restore della sessione prima di dichiarare vault locked
+        if (typeof ensureSessionRestored === 'function') {
+            await ensureSessionRestored();
+        }
         const isOk = await verifyVaultIntegrity();
         if (!isOk || !encryptionKey) throw new Error("VAULT_LOCKED_NO_KEY");
 
@@ -5239,9 +5243,11 @@ self.addEventListener('activate', (event) => {
 
             (async () => {
 				try {
-					const key = await getStoredKey();
-					if (key) {
-						encryptionKey = key;
+					// 🔑 Avvia subito il single-flight restore (condiviso con eventuali fetch in parallelo)
+					const restored = (typeof ensureSessionRestored === 'function')
+						? await ensureSessionRestored()
+						: Boolean(await getStoredKey());
+					if (restored || encryptionKey) {
 						console.info("🗄️✅ SW: Vault Unlock Ok.");
 						console.info("🛡️🔍 SW: Check di Sicurezza...");
 						await deepVaultValidation();
@@ -5530,23 +5536,26 @@ const CHECK_INTERVAL = 300000;
  */
 const verifyVaultIntegrity = async () => {
     const now = Date.now();
+    // 🔑 Single-flight restore: evita race al refresh offline e non cancella la sessione su miss temporaneo
     if (encryptionKey === null) {
-        await getStoredKey(); // ripristina sessione se non scaduta !
+        if (typeof ensureSessionRestored === 'function') {
+            await ensureSessionRestored();
+        } else {
+            await getStoredKey(); // fallback
+        }
     }
     if (encryptionKey === null) {
         lastVaultCheck = 0;
-        try {
-            await sessionKeyStore.clear();
-        } catch (_) {}
+        // ⚠️ Non fare sessionKeyStore.clear() qui: un miss transitorio (IDB busy / SW appena riavviato)
+        // non deve distruggere una sessione ancora valida. La scadenza TTL è già gestita in sessionKeyStore.get().
         return false;
     }
     const activeSession = await sessionKeyStore.get();
     if (!activeSession) {
+        // Sessione assente/scaduta (get ha già eventualmente purgato il record scaduto)
         encryptionKey = null;
         lastVaultCheck = 0;
-        try {
-            await sessionKeyStore.clear();
-        } catch (_) {}
+        sessionRestorePromise = null;
         return false;
     }
     if (now - lastVaultCheck < CHECK_INTERVAL) return true;
@@ -5801,14 +5810,41 @@ const CLOCK_ROLLBACK_TOLERANCE_MS = 10 * 1000; // ⏱️ Tolleranza anti-falso p
 // 🔒 Coordinamento blocco/ripristino: dopo un blocco nessuna lettura concorrente può riportare la chiave in RAM.
 let vaultLockEpoch = 0;
 let vaultLockInFlight = null;
+/** 🔑⏳ Single-flight: una sola restore di sessione in volo (anti-race al riavvio SW / refresh offline). */
+let sessionRestorePromise = null;
 const purgeSessionKey = () => {
     vaultLockEpoch++;
+    sessionRestorePromise = null; // 🔄 invalida restore in corso dopo lock/wipe
     const task = sessionKeyStore.clear().finally(() => {
         if (vaultLockInFlight === task) vaultLockInFlight = null;
     });
     vaultLockInFlight = task;
     return task;
 };
+
+/**
+ * 🔑♻️ Ripristina (una sola volta per ciclo) la Master Key da sessionKeyStore.
+ * Tutti i punti che servono il Bunker devono await-are questa promessa prima di dichiarare vault locked.
+ * @returns {Promise<boolean>} true se encryptionKey è disponibile dopo il tentativo.
+ */
+const ensureSessionRestored = () => {
+    if (encryptionKey !== null) return Promise.resolve(true);
+    if (!sessionRestorePromise) {
+        const epochAtStart = vaultLockEpoch;
+        sessionRestorePromise = (async () => {
+            try {
+                if (typeof getStoredKey === 'function') {
+                    await getStoredKey(null);
+                }
+                return encryptionKey !== null && epochAtStart === vaultLockEpoch;
+            } catch (_) {
+                return false;
+            }
+        })();
+    }
+    return sessionRestorePromise;
+};
+Object.freeze(ensureSessionRestored);
 
 const sessionKeyStore = {
     /**
