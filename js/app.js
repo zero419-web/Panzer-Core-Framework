@@ -961,11 +961,9 @@ document.addEventListener('DOMContentLoaded', async () => {
      */
     const showSessionActivityPrompt = (secsLeft, reason = 'idle') => {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
-        const isTtl = reason === 'ttl';
-        const promptText = isTtl
-            ? `La chiave del caveau scade tra circa <strong>${secsLeft}s</strong> (TTL).<br><br>Il TTL non si rinnova con l'attività: alla scadenza dovrai sbloccare di nuovo il caveau.`
-            : `Il caveau si blocca per inattività tra circa <strong>${secsLeft}s</strong>.<br><br>Premi <strong>Continua</strong> per restare nella sessione.`;
-        const buttonText = isTtl ? 'Ho capito' : '▶ Continua';
+        if (reason === 'ttl') return;
+        const promptText = `Il caveau si blocca per inattività tra circa <strong>${secsLeft}s</strong>.<br><br>Premi <strong>Continua</strong> per restare nella sessione.`;
+        const buttonText = '▶ Continua';
         const rendered = renderCardBlockerViaSdk({
             Icons: '⏱️🛡️',
             blockerID: SESSION_ACTIVITY_CARD_ID,
@@ -1123,13 +1121,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (idleMs > leadMs) sessionIdleWarned = false;
         if (ttlMs === null || ttlMs > ttlLeadMs) sessionTtlWarned = false;
 
-        if (ttlMs !== null && ttlMs > 0 && ttlMs <= ttlLeadMs && ttlMs <= idleMs) {
-            if (!sessionTtlWarned) {
-                sessionTtlWarned = true;
-                dismissSessionActivityPrompt();
-                showSessionActivityPrompt(Math.ceil(ttlMs / 1000), 'ttl');
-            }
-        } else if (idleMs > 0 && idleMs <= leadMs && !sessionIdleWarned) {
+        if (idleMs > 0 && idleMs <= leadMs && !sessionIdleWarned) {
             sessionIdleWarned = true;
             showSessionActivityPrompt(Math.ceil(idleMs / 1000), 'idle');
         }
@@ -3721,10 +3713,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             return;
         }
 
-        const UNKNOWN_BACKOFF_MS = [0, 150, 300, 600, 1000, 1500]; // pausa prima del tentativo successivo a uno ignoto
+        const UNKNOWN_BACKOFF_MS = [0, 200, 400, 700, 1100, 1600]; // pausa prima del tentativo successivo a uno ignoto
         const MAX_UNKNOWN_ATTEMPTS = UNKNOWN_BACKOFF_MS.length + 1;
-        const MAX_LOCKED_ATTEMPTS = 3;                              // il SW risponde solo a restore concluso
-        const STATUS_TIMEOUT_MS = 4000;                             // cold start SW su mobile > 2 s
+        const MAX_LOCKED_ATTEMPTS = 5;                              // attende il restore IDB prima di aprire il modale PIN
+        const STATUS_TIMEOUT_MS = 5000;                             // cold start SW / restore offline su mobile
         let unknownAttempts = 0;
         let lockedAttempts = 0;
 
@@ -3783,11 +3775,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                         return;
                     }
 
-                    // 🔄 Configurato ma bloccato: poche riprove rapide (restore IDB in corso)
+                    // 🔄 Configurato ma bloccato: riprove rapide (restore IDB in corso, specie al refresh offline)
                     if (configured) {
                         lockedAttempts += 1;
                         if (lockedAttempts < MAX_LOCKED_ATTEMPTS) {
-                            setTimeout(runStatusAttempt, 60 * lockedAttempts);
+                            setTimeout(runStatusAttempt, 90 * lockedAttempts);
                             return;
                         }
                     }
