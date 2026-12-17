@@ -1,6 +1,6 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.8 (PANZER_ANALISI_FORENSE_DEMO.html)
+  🔬🧬 PANZER ANALISI FORENSE DEMO · v3.9 (auto-crop + deskew + prospettiva)
   
   ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
@@ -38,7 +38,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none';">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.8 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v3.9 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -651,6 +651,37 @@
           el('div', { class: 'field' }, [
             el('label', { for: 'scanProfile', title: 'Strategia di ricerca del watermark forense' }, '🎛️ Profilo di analisi'),
             el('select', { id: 'scanProfile', title: 'Scegli la strategia di ricerca del watermark: più è completa, più richiede tempo' }, profileOptions)
+          ])
+        ]),
+        el('div', {
+          id: 'cropHelpBox',
+          style: 'margin-top:10px;padding:9px 11px;border-radius:8px;background:#0b111c;border:1px solid var(--border);font-size:0.78rem;line-height:1.45;color:var(--muted);'
+        }, [
+          el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;' }, [
+            el('strong', { style: 'color:var(--text);font-size:0.82rem;' }, '✂️ Istruzioni Crop per aggancio reticolo 64×64'),
+            el('button', {
+              id: 'cropHelpToggle',
+              class: 'btn-table-toggle',
+              type: 'button',
+              title: 'Mostra/nascondi istruzioni crop',
+              'aria-expanded': 'false'
+            }, '🔻')
+          ]),
+          el('div', { id: 'cropHelpBody', style: 'display:none;' }, [
+            el('div', { style: 'margin-bottom:6px;' }, [
+              el('strong', { style: 'color:var(--accent);' }, 'Per foto di telefono / schermo :')
+            ]),
+            el('ol', { style: 'margin:0 0 8px 1.1em;padding:0;color:var(--text);' }, [
+              el('li', {}, 'Raddrizza e ritaglia solo la pagina del documento, elimina barre browser, bordi del telefono e mano.'),
+              el('li', {}, 'Mantieni proporzioni realistiche: il reticolo 64×64 funziona meglio se il documento è frontale e non troppo inclinato.'),
+              el('li', {}, 'Evita crop troppo stretti sul solo logo: lascia un po’ di margine bianco attorno al contenuto.'),
+              el('li', {}, 'Se possibile, usa un programma di deskew (o lo strumento “prospettiva”) prima di caricare qui.'),
+              el('li', {}, 'Profilo consigliato dopo il crop: 📸 Acquisizione Fotografica, oppure 🧭 Progressiva Completa.')
+            ]),
+            el('div', { style: 'margin-top:4px;padding:6px 8px;background:rgba(14,165,233,0.08);border-radius:6px;border:1px solid #1e3a5f;color:var(--text);' }, [
+              el('strong', {}, '💡 Novità: '),
+              'Con i profili 📸 Fotografica, 🧭 Progressiva e 🧠 Adattiva il tool prova da solo un auto-deskew + crop del documento (raddrizza inclinazioni tipiche da foto telefono e ritaglia l’area chiara), poi analizza.'
+            ])
           ])
         ]),
         el('div', { class: 'actions' }, [
@@ -2379,6 +2410,234 @@
           return [0.10, 0.14, 0.90, 0.86];
         }
         return [bx0, by0, bx1, by1];
+      };
+
+      /**
+       * 📄✂️ Individua il rettangolo dell'area chiara del documento (escludendo bordi del telefono,
+       * barra browser, cornice e mano) usando proiezioni di luminanza BT.601 su righe e colonne.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {?{x0:number,y0:number,x1:number,y1:number}} Bounding box in pixel oppure null se non significativo.
+       */
+      const detectBrightDocumentBox = (gray, w, h) => {
+        if (w < 200 || h < 200) return null;
+        const sample = [];
+        const sx = Math.max(1, Math.floor(w / 96));
+        const sy = Math.max(1, Math.floor(h / 96));
+        for (let y = 0; y < h; y += sy) {
+          const ro = y * w;
+          for (let x = 0; x < w; x += sx) sample.push(gray[ro + x]);
+        }
+        sample.sort((a, b) => a - b);
+        const p85 = sample[Math.floor(sample.length * 0.85)] || 180;
+        const p50 = sample[Math.floor(sample.length * 0.50)] || 128;
+        const p15 = sample[Math.floor(sample.length * 0.15)] || 60;
+        const thr = Math.max(100, Math.min(p85 - 16, (p85 * 0.72 + p50 * 0.28)));
+        const darkThr = Math.min(95, Math.max(45, p15 + 22));
+
+        const rowFrac = new Float32Array(h);
+        const rowDark = new Float32Array(h);
+        const colFrac = new Float32Array(w);
+        const colDark = new Float32Array(w);
+        for (let y = 0; y < h; y += 2) {
+          const ro = y * w;
+          let cnt = 0, dcnt = 0, tot = 0;
+          for (let x = 0; x < w; x += 2) {
+            const v = gray[ro + x];
+            tot++;
+            if (v >= thr) { cnt++; colFrac[x]++; }
+            if (v <= darkThr) { dcnt++; colDark[x]++; }
+          }
+          const f = tot ? cnt / tot : 0;
+          const df = tot ? dcnt / tot : 0;
+          rowFrac[y] = f; rowDark[y] = df;
+          if (y + 1 < h) { rowFrac[y + 1] = f; rowDark[y + 1] = df; }
+        }
+        const hSamples = Math.ceil(h / 2) || 1;
+        for (let x = 0; x < w; x += 2) {
+          const f = colFrac[x] / hSamples;
+          const df = colDark[x] / hSamples;
+          colFrac[x] = f; colDark[x] = df;
+          if (x + 1 < w) { colFrac[x + 1] = f; colDark[x + 1] = df; }
+        }
+
+        // Esclude prima eventuali barre scure del browser / navigazione smartphone (es. barra URL e barra inferiore)
+        let topLimit = 0;
+        for (let y = 0; y < Math.floor(h * 0.35); y++) {
+          if (rowDark[y] > 0.38) topLimit = y + 1;
+        }
+        let botLimit = h;
+        for (let y = h - 1; y > Math.floor(h * 0.65); y--) {
+          if (rowDark[y] > 0.42) botLimit = y;
+        }
+
+        const findSpan = (arr, start, end, minFrac) => {
+          let bestS = start, bestE = start, curS = -1;
+          for (let i = start; i < end; i++) {
+            if (arr[i] >= minFrac) {
+              if (curS < 0) curS = i;
+            } else if (curS >= 0) {
+              if (i - curS > bestE - bestS) { bestS = curS; bestE = i; }
+              curS = -1;
+            }
+          }
+          if (curS >= 0 && end - curS > bestE - bestS) { bestS = curS; bestE = end; }
+          return [bestS, bestE];
+        };
+
+        const [y0, y1] = findSpan(rowFrac, topLimit, botLimit, 0.36);
+        const [x0, x1] = findSpan(colFrac, 0, w, 0.34);
+        if (x1 - x0 < Math.max(180, w * 0.30) || y1 - y0 < Math.max(180, h * 0.30)) {
+          if (topLimit > 0 || botLimit < h) {
+            return { x0: Math.floor(w * 0.04), y0: Math.min(h - 10, topLimit + 4), x1: Math.ceil(w * 0.96), y1: Math.max(topLimit + 20, botLimit - 4) };
+          }
+          return null;
+        }
+        if ((x1 - x0) > w * 0.94 && (y1 - y0) > h * 0.94) return null;
+        const padX = Math.max(2, Math.floor((x1 - x0) * 0.015));
+        const padY = Math.max(2, Math.floor((y1 - y0) * 0.015));
+        return {
+          x0: Math.max(0, x0 + padX),
+          y0: Math.max(0, y0 + padY),
+          x1: Math.min(w, x1 - padX),
+          y1: Math.min(h, y1 - padY)
+        };
+      };
+
+      /**
+       * 📐🔄 Stima l'inclinazione principale (°) del documento tramite varianza delle proiezioni
+       * orizzontali dei bordi (righe di testo/linee grafiche) su immagine ridotta.
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {number} Angolo correttivo in gradi (positivo o negativo).
+       */
+      const estimateDocumentSkewAngle = (gray, w, h) => {
+        const maxSide = 360;
+        const sc = Math.min(1, maxSide / Math.max(w, h, 1));
+        const sw = Math.max(64, Math.round(w * sc));
+        const sh = Math.max(64, Math.round(h * sc));
+        const small = (sw === w && sh === h) ? gray : resizeBilinear(gray, w, h, sw, sh);
+        const blur = boxBlur2D(small, sw, sh, 2);
+        const edge = new Float32Array(sw * sh);
+        for (let i = 0; i < edge.length; i++) {
+          const d = small[i] - blur[i];
+          edge[i] = Math.abs(d) > 3.5 ? Math.min(40, d * d) : 0;
+        }
+        blur.fill(0);
+        if (small !== gray) small.fill(0);
+
+        const scoreAngle = (deg) => {
+          const rad = (deg * Math.PI) / 180;
+          const cosA = Math.cos(rad);
+          const sinA = Math.sin(rad);
+          const cx = sw * 0.5;
+          const cy = sh * 0.5;
+          const rowSum = new Float64Array(sh);
+          for (let y = 0; y < sh; y += 2) {
+            const dy = y - cy;
+            let acc = 0;
+            for (let x = 0; x < sw; x += 2) {
+              const dx = x - cx;
+              const sx = Math.round(cx + cosA * dx + sinA * dy);
+              const sy = Math.round(cy - sinA * dx + cosA * dy);
+              if (sx >= 0 && sx < sw && sy >= 0 && sy < sh) acc += edge[sy * sw + sx];
+            }
+            rowSum[y] = acc;
+          }
+          let varAcc = 0;
+          for (let y = 2; y < sh; y += 2) {
+            const diff = rowSum[y] - rowSum[y - 2];
+            varAcc += diff * diff;
+          }
+          return varAcc;
+        };
+
+        let bestAng = 0;
+        let bestScore = scoreAngle(0);
+        for (let a = -18; a <= 18; a += 1.5) {
+          if (a === 0) continue;
+          const s = scoreAngle(a);
+          if (s > bestScore * 1.03) { bestScore = s; bestAng = a; }
+        }
+        const fineBase = bestAng;
+        for (let a = fineBase - 1.25; a <= fineBase + 1.25 + 1e-6; a += 0.25) {
+          const s = scoreAngle(a);
+          if (s > bestScore) { bestScore = s; bestAng = a; }
+        }
+        edge.fill(0);
+        return Math.abs(bestAng) >= 0.4 ? bestAng : 0;
+      };
+
+      /**
+       * 📐🖼️ Applica una correzione prospettica/trapezio leggera (keystone X/Y) bilineare in puro JS.
+       * @param {Float32Array} src Buffer sorgente.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number} kx Fattore prospettiva orizzontale (es. -0.06..+0.06).
+       * @param {number} ky Fattore prospettiva verticale (es. -0.06..+0.06).
+       * @returns {Float32Array} Buffer rettificato.
+       */
+      const applyKeystoneBilinear = (src, w, h, kx, ky) => {
+        const dst = new Float32Array(w * h);
+        const cx = (w - 1) * 0.5;
+        const cy = (h - 1) * 0.5;
+        for (let y = 0; y < h; y++) {
+          const ny = (y - cy) / Math.max(1, cy);
+          const scaleX = 1 + ky * ny;
+          const ro = y * w;
+          for (let x = 0; x < w; x++) {
+            const nx = (x - cx) / Math.max(1, cx);
+            const scaleY = 1 + kx * nx;
+            const sx = cx + (x - cx) * scaleX;
+            const sy = cy + (y - cy) * scaleY;
+            if (sx < 0 || sx > w - 1 || sy < 0 || sy > h - 1) { dst[ro + x] = 0; continue; }
+            const x0 = sx | 0, y0 = sy | 0;
+            const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+            const fx = sx - x0, fy = sy - y0;
+            const i00 = y0 * w + x0, i10 = y0 * w + x1;
+            const i01 = y1 * w + x0, i11 = y1 * w + x1;
+            dst[ro + x] = (src[i00] * (1 - fx) + src[i10] * fx) * (1 - fy) + (src[i01] * (1 - fx) + src[i11] * fx) * fy;
+          }
+        }
+        return dst;
+      };
+
+      /**
+       * ✂️📐 Pre-elaborazione automatica per foto da telefono/schermo:
+       * individua l'area chiara del documento (escludendo barre browser scure), la ritaglia e la raddrizza (auto-deskew).
+       * @param {Float32Array} gray Buffer in scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {?{g:Float32Array,w:number,h:number,angle:number,cropped:boolean}} Buffer rettificato oppure null se non necessario.
+       */
+      const buildAutoDeskewedDocument = (gray, w, h) => {
+        const box = detectBrightDocumentBox(gray, w, h);
+        const cropped = Boolean(box);
+        let cw = w, ch = h;
+        let work = gray;
+        let owned = false;
+        if (box) {
+          cw = box.x1 - box.x0;
+          ch = box.y1 - box.y0;
+          work = new Float32Array(cw * ch);
+          for (let y = 0; y < ch; y++) {
+            work.set(gray.subarray((box.y0 + y) * w + box.x0, (box.y0 + y) * w + box.x0 + cw), y * cw);
+          }
+          owned = true;
+        }
+        const angle = estimateDocumentSkewAngle(work, cw, ch);
+        if (!cropped && Math.abs(angle) < 0.4) {
+          if (owned) work.fill(0);
+          return null;
+        }
+        if (Math.abs(angle) >= 0.4) {
+          const rot = rotateBilinear(work, cw, ch, angle);
+          if (owned) work.fill(0);
+          return { g: rot, w: cw, h: ch, angle, cropped };
+        }
+        return { g: work, w: cw, h: ch, angle: 0, cropped };
       };
 
       /**
@@ -4475,6 +4734,64 @@
             );
           }
 
+          // ✂️📐 Fallback automatico per foto telefono/schermo (solo profili Fotografica, Progressiva, Adattiva):
+          // prova auto-deskew + crop dell'area chiara del documento (elimina barre browser, cornice e mano)
+          if (!top && !isScanCancelled(currentToken) && ['phone_camera', 'gradual_all', 'adaptive_total'].includes(profile)) {
+            const deskewed = buildAutoDeskewedDocument(baseGray, w, h);
+            if (deskewed) {
+              try {
+                const descTxt = `auto-deskew ${deskewed.angle ? (deskewed.angle > 0 ? '+' : '') + deskewed.angle.toFixed(1) + '°' : '0°'}${deskewed.cropped ? ' + crop documento' : ''}`;
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + descTxt);
+                if (typeof window.__paAppendAuditLog === 'function') {
+                  window.__paAppendAuditLog(`✂️ Auto-deskew + crop documento avviato (${deskewed.w}×${deskewed.h} px · ${descTxt})`, false);
+                }
+                top = await runGridLock(deskewed.g, deskewed.w, deskewed.h, (m) => {
+                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
+                }, currentToken);
+                if (top) {
+                  top.stage = 'aggancio-griglia';
+                } else if (!isScanCancelled(currentToken)) {
+                  top = await runPhotoLock(deskewed.g, deskewed.w, deskewed.h, (m) => {
+                    if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
+                  }, currentToken);
+                  if (top) top.stage = 'aggancio-foto';
+                }
+                if (!top && !isScanCancelled(currentToken)) {
+                  top = await runPhonePhotoStage(deskewed.g, deskewed.w, deskewed.h, previewState, (m) => {
+                    if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
+                  }, [0.80, 0.99], currentToken);
+                  if (top) top.stage = 'phone_camera';
+                }
+                if (!top && !isScanCancelled(currentToken)) {
+                  const keystonePairs = [[-0.04, 0], [0.04, 0], [0, -0.04], [0, 0.04], [-0.03, -0.03], [0.03, 0.03]];
+                  for (const [kx, ky] of keystonePairs) {
+                    if (isScanCancelled(currentToken) || top) break;
+                    const ks = applyKeystoneBilinear(deskewed.g, deskewed.w, deskewed.h, kx, ky);
+                    try {
+                      top = await runGridLock(ks, deskewed.w, deskewed.h, (m) => {
+                        if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 📐 prospettiva · ' + m);
+                      }, currentToken);
+                      if (top) { top.stage = 'aggancio-griglia'; top.region = `${top.region || 'auto'} + prospettiva(${kx},${ky})`; break; }
+                      if (!isScanCancelled(currentToken)) {
+                        top = await runPhotoLock(ks, deskewed.w, deskewed.h, (m) => {
+                          if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 📐 prospettiva · ' + m);
+                        }, currentToken);
+                        if (top) { top.stage = 'aggancio-foto'; top.region = `${top.region || 'auto'} + prospettiva(${kx},${ky})`; break; }
+                      }
+                    } finally {
+                      ks.fill(0);
+                    }
+                  }
+                }
+                if (top) {
+                  top.region = `${top.region || 'auto'} + ${descTxt}`;
+                }
+              } finally {
+                deskewed.g.fill(0);
+              }
+            }
+          }
+
           if (isScanCancelled(currentToken)) return;
 
           scanProgressRatio = 1;
@@ -5224,6 +5541,17 @@ window.addEventListener('DOMContentLoaded', () => {
     };
     bindViewToggle('origViewBox', 'origToggleBtn', 'Origine');
     bindViewToggle('resViewBox', 'resToggleBtn', 'Residuo High-Pass');
+
+    const cropHelpToggle = $('cropHelpToggle');
+    const cropHelpBody = $('cropHelpBody');
+    if (cropHelpToggle && cropHelpBody) {
+        cropHelpToggle.addEventListener('click', () => {
+            const isHidden = cropHelpBody.style.display === 'none';
+            cropHelpBody.style.display = isHidden ? 'block' : 'none';
+            cropHelpToggle.textContent = isHidden ? '🔺' : '🔻';
+            cropHelpToggle.setAttribute('aria-expanded', String(isHidden));
+        });
+    }
 
     const openBtn = $('pa-audit-open-btn');
     const closeBtn = $('pa-audit-close-btn');

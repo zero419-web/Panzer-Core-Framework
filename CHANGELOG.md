@@ -1198,6 +1198,35 @@
 
 <br>
 <details>
+<summary><strong>🔬🧬 NOVITÀ v3.9 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
+<br>
+
+- ✂️📱 **Auto-Crop Consapevole delle Barre Scure (<code>detectBrightDocumentBox</code>):** <br> Esteso il rilevamento automatico dell'area documento per riconoscere non solo la zona chiara del foglio, ma anche le transizioni dalle barre scure del browser e di navigazione dello smartphone (es. barra URL e barra inferiore), ritagliando cornice, mani e sfondo anche quando il piano o il pavimento attorno al telefono è chiaro.
+
+  - ℹ️ **Cosa fa:** isola con maggiore precisione il documento nelle foto grezze scattate dallo schermo dello smartphone escludendo elementi di interfaccia e sfondo.
+
+  - ℹ️ **Perché è stato fatto:** evita che sfondi chiari o barre di sistema falsino il riquadro di analisi, migliorando l'aggancio del watermark nelle foto non pre-ritagliate.
+
+<br>
+
+- 📐🔄 **Auto-Deskew Esteso (<code>estimateDocumentSkewAngle</code>):** <br> Ampliato il raggio di ricerca dell'inclinazione da <code>±12°</code> a <code>±18°</code> con raffinamento fine a <code>0.25°</code> e soglia minima di attivazione abbassata a <code>0.4°</code>.
+
+  - ℹ️ **Cosa fa:** individua e compensa con maggiore granularità anche inclinazioni più marcate o leggere rotazioni residue negli scatti manuali.
+
+  - ℹ️ **Perché è stato fatto:** aumenta la probabilità di riallineare correttamente il reticolo 64×64 su foto leggermente storte prima della decodifica.
+
+<br>
+
+- 🧊📏 **Correzione Prospettica / Trapezio Leggera (<code>applyKeystoneBilinear</code>):** <br> Aggiunta in puro Vanilla JS (interpolazione bilineare con azzeramento esplicito del buffer nel blocco <code>finally</code>) come fallback sui profili <em>📸 Fotografica</em>, <em>🧭 Progressiva Completa</em> e <em>🧠 Adattiva Totale</em> qualora <em>auto-crop</em> e <em>auto-deskew</em> non bastino a ottenere un <code>CRC32</code> valido. Esegue una piccola griglia di correzioni keystone X/Y (<code>±0.03</code>, <code>±0.04</code>) seguita da <code>runGridLock</code> e <code>runPhotoLock</code>.
+
+  - ℹ️ **Cosa fa:** compensa lievi distorsioni trapezoidali dovute all'angolazione della fotocamera mantenendo intatta la bonifica RAM e la logica forense esistente.
+
+  - ℹ️ **Perché è stato fatto:** recupera i riscontri validi su foto inclinate prospetticamente senza rallentare i casi già dritti o già agganciati al primo passaggio.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v3.8 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 <br>
 
