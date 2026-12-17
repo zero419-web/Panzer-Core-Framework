@@ -1197,6 +1197,52 @@
 <summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> )</strong></summary>
 
 <br>
+
+<details>
+<summary><strong>🔬🧬 NOVITÀ v4.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — scorporo leggero + deskew soft)</strong></summary>
+<br>
+
+- ✂️📱 **Scorporo leggero stile scanner WhatsApp (<code>detectBrightDocumentBox</code>):** <br> Riscritto il rilevamento dell’area documento per lavorare come un crop “pulito” da telefono: preferisce l’area chiara *interna* (schermo/documento), unisce le run luminose spezzate dai riflessi, espande verso logo/testata in zone solo semi-luminose ed esclude con più precisione chrome browser e barre di navigazione. Padding ridotto ai bordi per non mangiare il reticolo 64×64.
+
+  - ℹ️ **Cosa fa:** isola la pagina da foto grezze di schermo (mani, cornice, URL bar, riflessi) senza un riquadro troppo stretto o quasi full-frame.
+
+  - ℹ️ **Perché è stato fatto:** nei test su foto WhatsApp di schermo, un crop automatico troppo aggressivo o troppo largo cambiava il periodo del reticolo (~28–56 px invece di ~105 px) e faceva fallire il CRC32; un ritaglio manuale della sola pagina invece estraeva correttamente ENTE, DATA/ORA, POSTAZIONE, DEV-ID e SID.
+
+<br>
+
+- 📱🪟 **Crop profilo fotografico meno invasivo (<code>detectPhotoScreenCropWindow</code>):** <br> Il profilo *📸 Acquisizione Fotografica* usa in priorità il box luminoso interno di <code>detectBrightDocumentBox</code>; gli inset fissi di fallback sono stati alleggeriti (meno taglio su lati/alto/basso).
+
+  - ℹ️ **Cosa fa:** riduce il rischio di tagliare via parte del watermark o di alterare la scala effettiva del segnale.
+
+  - ℹ️ **Perché è stato fatto:** inset troppo forti sulla foto di schermo degradavano l’aggancio del reticolo anche quando il documento era già visibile.
+
+<br>
+
+- 📐🔄 **Deskew soft a soglia più alta (<code>buildAutoDeskewedDocument</code>):** <br> Flusso invariato nella logica (prima crop AABB, poi rotazione), ma la rotazione bilineare scatta solo se <code>|angolo| ≥ 0.5°</code> (prima 0.4°). Se il crop c’è e l’angolo è sotto soglia, si analizza il ritaglio *senza* ricampionare.
+
+  - ℹ️ **Cosa fa:** evita micro-rotazioni inutili che ricalcolano ogni pixel del residuo High-Pass.
+
+  - ℹ️ **Perché è stato fatto:** il watermark forense vive sulle alte frequenze; ogni warp/rotazione non necessaria abbassa le probabilità di CRC32 valido su foto già quasi allineate.
+
+<br>
+
+- 📝 UI **Istruzioni crop e branding v3.10:** <br> Aggiornati titolo/header (<code>v3.10 · scorporo leggero + deskew soft + prospettiva</code>), la nota automatica nei profili Fotografica / Progressiva / Adattiva e il suggerimento pratico nel pannello istruzioni (priorità al ritaglio della sola pagina senza barre browser).
+
+  - ℹ️ **Cosa fa:** allinea la documentazione in-app al nuovo comportamento.
+
+  - ℹ️ **Perché è stato fatto:** rende esplicito all’operatore cosa fa l’auto-crop e quando conviene ancora un ritaglio manuale.
+
+<br>
+
+- 🧪 **Esito di verifica sul campo (sessione demo):** <br> Sulla foto di schermo pre-ritagliata manualmente (stile scanner), profilo *📸 Fotografica*, watermark verificato con CRC32 OK — esempio di payload letto: Ente <code>PA (SR)</code>, data/ora <code>17/12/2026 11:50:01</code>, postazione <code>Android Touch 8c</code>, DEV-ID <code>67789E14</code>, SID <code>32A34A</code>, tag 64×64 rilevato con ingrandimento ~2.49×. Sulla stessa scena *senza* ritaglio adeguato i profili rapidi/automatici precedenti non chiudevano il CRC32.
+
+  - ℹ️ **Cosa fa:** documenta il comportamento atteso e il caso d’uso “foto di schermo”.
+
+  - ℹ️ **Perché è stato fatto:** ancorare le modifiche a un caso reale di successo/fallimento, non solo a una stima teorica.
+
+</details>
+<br>
+
 <details>
 <summary><strong>🔬🧬 NOVITÀ v3.9 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code>)</strong></summary>
 <br>
