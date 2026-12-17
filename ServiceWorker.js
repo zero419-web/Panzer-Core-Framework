@@ -2,7 +2,7 @@
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
  * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
- * Fix: 010
+ * Fix: 666
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -7230,7 +7230,7 @@ const generateUnlockPage = () => {
   // 🔄 Se sessione valida → VAULT_STATUS_RESULT unlocked e reload immediato (niente form).
   // Finestra estesa (30 x 60ms = 1800ms) per assorbire il cold-start/restore IDB su mobile.
   var polls=0;
-  var POLL_MAX=30;
+  var POLL_MAX=50;
   var POLL_MS=60;
   var pollId=setInterval(function(){
     if(formRevealed){
