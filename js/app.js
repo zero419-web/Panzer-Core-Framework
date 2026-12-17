@@ -188,7 +188,7 @@ const ERROR_PAGE_THEME = deepFreeze({
     reportLabel: '📝 Segnala il problema (opzionale)',
     reportPlaceholder: 'Descrivi brevemente cosa stavi cercando...',
     sendEmailBtn: '📧 Invia segnalazione via email',
-    emailSubject: 'Segnalazione risorsa non disponibile - PWA PA', emailTo: '',
+    emailSubject: 'Segnalazione risorsa non disponibile - PWA PA', emailTo: 'test_PA@panzer.it',
     colors: {
         bodyBg: '#000000', boxBorder: '#ff4444', heading: '#ff4444', textMuted: '#aaaaaa',
         svgStroke: '#ff4444', inputBg: '#111111', inputBorder: '#333333', inputText: '#ffffff',
@@ -731,6 +731,59 @@ document.addEventListener('DOMContentLoaded', async () => {
     let sessionTtlWarned = false;
     let sessionStatusAt = 0;
     let sessionUnlocked = false;
+    let sessionStatusKnown = false; // true dopo la prima risposta valida del SW (evita il falso "Caveau chiuso" all'avvio)
+
+    /**
+     * ✅ Segna subito il caveau come aperto dopo uno sblocco riuscito (PIN, Passkey, setup),
+     * senza attendere il prossimo polling di stato.
+     *
+     * @returns {void}
+     */
+    const markSessionOpenNow = () => {
+        sessionUnlocked = true;
+        sessionStatusKnown = true;
+        sessionStatusAt = Date.now();
+    };
+
+    /**
+     * 🏷️ Aggiorna il chip di stato sessione nell'header (aperto + conto alla rovescia / chiuso).
+     *
+     * @param {Object|null} vm - Istanza del VaultManager.
+     * @returns {void}
+     */
+    const updateSessionChip = (vm) => {
+        const chip = document.getElementById('PA-session-chip');
+        const label = document.getElementById('PA-session-chip-text');
+        if (!chip || !label) return;
+
+        let state = 'checking';
+        let text = 'Verifica sessione…';
+        if (vm && sessionStatusKnown) {
+            if (sessionUnlocked) {
+                const { idleMs, ttlMs } = vm.getRemainingTimes();
+                const leftMs = (ttlMs !== null && ttlMs !== undefined) ? Math.min(idleMs, ttlMs) : idleMs;
+                const total = Math.max(0, Math.ceil(leftMs / 1000));
+                const mm = String(Math.floor(total / 60)).padStart(2, '0');
+                const ss = String(total % 60).padStart(2, '0');
+                state = total <= 60 ? 'warn' : 'open';
+                text = `🔓 Caveau aperto · ${mm}:${ss}`;
+            } else {
+                state = 'locked';
+                text = '🔒 Caveau chiuso · Sblocca';
+            }
+        }
+        if (chip.dataset.state !== state) chip.dataset.state = state;
+        if (label.textContent !== text) label.textContent = text;
+    };
+
+    const sessionChipEl = document.getElementById('PA-session-chip');
+    if (sessionChipEl) {
+        sessionChipEl.addEventListener('click', () => {
+            if (sessionChipEl.dataset.state === 'locked' && typeof showPinModal === 'function') {
+                showPinModal('unlock', '🔒🔑 Inserisci il PIN o usa Passkey per sbloccare il caveau:');
+            }
+        });
+    }
 
     /**
      * 🔌 Restituisce l'istanza attiva di PanzerSDK se inizializzata.
@@ -1016,6 +1069,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         vm.checkStatus((status) => {
             if (!status || status.timedOut) return; // nessuna risposta: stato ignoto, si riprova
             const unlocked = !!status.unlocked;
+            sessionStatusKnown = true;
             // 🛡️🧹 Evita di mostrare "Caveau Chiuso" durante purga/wipe o se la stiva non è più configurata
             const sdkInst = getSdkInstance();
             const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
@@ -1054,6 +1108,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setInterval(() => {
         const sdkInst = getSdkInstance();
         const vm = sdkInst && sdkInst.vaultManager;
+        updateSessionChip(vm);
         if (!vm || document.visibilityState !== 'visible') return;
 
         const { idleMs, ttlMs } = vm.getRemainingTimes();
@@ -1320,6 +1375,80 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     
     /**
+     * 🎨 Foglio di stile unico dei modali PIN/Passkey (alimentato dal tema sigillato PIN_MODAL_THEME).
+     * Iniettato una sola volta: sostituisce gli stili inline sparsi e abilita animazioni, focus ring,
+     * layout mobile-safe (scroll interno, safe-area, tastiera) e rispetto di prefers-reduced-motion.
+     *
+     * @returns {void}
+     */
+    const PIN_MODAL_STYLE_ID = 'PA-pin-modal-style';
+    const ensurePinModalStyles = () => {
+        if (document.getElementById(PIN_MODAL_STYLE_ID)) return;
+        const c = PIN_MODAL_THEME.colors;
+        const css = `
+.pa-pin-overlay{--pa-accent:${c.accent};--pa-primary:${c.primary};--pa-text:${c.textPrimary};--pa-text2:${c.textSecondary};--pa-muted:${c.textMuted};--pa-border:${c.borderSubtle};--pa-border-in:${c.borderInput};--pa-ok:${c.success};--pa-warn:${c.warning};--pa-err:${c.error};--pa-deep:${c.surfaceDeep};--pa-surface:${c.surfaceDark};
+position:fixed;inset:0;z-index:2147483647;display:flex;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;
+padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--pa-text);
+background:radial-gradient(900px 500px at 50% -10%,rgba(56,189,248,.16),transparent 65%),rgba(2,6,23,.95);
+-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);animation:pa-fade .2s ease-out both}
+html:has(.pa-pin-overlay[style*="display: flex"]){overflow:hidden}
+.pa-pin-card{position:relative;margin:auto;width:100%;max-width:400px;box-sizing:border-box;padding:28px 22px 22px;text-align:center;
+background:linear-gradient(180deg,var(--pa-surface),${c.cardBg} 55%);border:1px solid var(--pa-border);border-radius:18px;
+box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.03) inset;overflow:hidden;animation:pa-pop .26s cubic-bezier(.2,.9,.3,1.15) both}
+.pa-pin-card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,var(--pa-accent),transparent)}
+.pa-pin-badge{box-sizing:border-box;min-width:64px;height:64px;padding:0 20px;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;width:max-content;white-space:nowrap;font-size:26px;border-radius:32px;
+background:radial-gradient(circle at 30% 25%,rgba(56,189,248,.28),rgba(15,23,42,.92));border:1px solid rgba(56,189,248,.35);box-shadow:0 0 28px rgba(56,189,248,.18)}
+.pa-pin-entity{font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--pa-muted);margin-bottom:4px}
+.pa-pin-title{margin:0 0 8px;font-size:1.18rem;font-weight:700;color:var(--pa-accent)}
+.pa-pin-msg{margin:0 0 18px;min-height:2.7em;display:flex;align-items:center;justify-content:center;font-size:.9rem;line-height:1.4;color:var(--pa-text2);overflow-wrap:anywhere}
+.pa-pin-close{position:absolute;top:10px;right:10px;width:36px;height:36px;display:flex;align-items:center;justify-content:center;background:transparent;color:var(--pa-muted);
+border:1px solid var(--pa-border);border-radius:10px;cursor:pointer;font-size:1rem;line-height:1;transition:background .15s,color .15s}
+.pa-pin-close:hover{background:rgba(148,163,184,.14);color:var(--pa-text)}
+.pa-field{margin-bottom:12px;text-align:left}
+.pa-field-row{display:flex;gap:6px;align-items:stretch}
+.pa-pin-input{flex:1;min-width:0;box-sizing:border-box;padding:13px 12px;background:var(--pa-deep);border:1px solid var(--pa-border-in);border-radius:10px;color:var(--pa-text);
+font-size:1.05rem;text-align:center;letter-spacing:3px;transition:border-color .15s,box-shadow .15s}
+.pa-pin-input:focus{outline:none;border-color:var(--pa-accent);box-shadow:0 0 0 3px rgba(56,189,248,.22)}
+.pa-pin-input::placeholder{letter-spacing:0;font-size:.88rem;color:var(--pa-muted)}
+.pa-icon-btn{flex:0 0 auto;min-width:44px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;background:#1e293b;color:var(--pa-text);
+border:1px solid var(--pa-border-in);border-radius:10px;cursor:pointer;font-size:1rem;line-height:1;transition:background .15s}
+.pa-icon-btn:hover{background:#334155}
+.pa-field-meta{display:flex;justify-content:space-between;gap:8px;min-height:1.15rem;margin-top:5px;font-size:.74rem;color:var(--pa-muted)}
+.pa-field-hint{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.pa-field-hint.is-ok,.pa-field-count.is-ok{color:var(--pa-ok)}
+.pa-field-hint.is-warn{color:var(--pa-warn)}
+.pa-field-hint.is-err{color:var(--pa-err)}
+.pa-field-count{flex:0 0 auto;font-variant-numeric:tabular-nums}
+.pa-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;padding:13px 14px;border-radius:10px;font-size:1rem;font-weight:700;
+cursor:pointer;border:1px solid transparent;transition:filter .15s,background .15s,transform .05s}
+.pa-btn:active:not(:disabled){transform:translateY(1px)}
+.pa-btn:disabled{opacity:.65;cursor:progress}
+.pa-btn+.pa-btn{margin-top:10px}
+.pa-btn-primary{background:linear-gradient(180deg,#2563eb,var(--pa-primary));color:#fff;box-shadow:0 6px 18px rgba(29,78,216,.35)}
+.pa-btn-primary:hover:not(:disabled){filter:brightness(1.1)}
+.pa-btn-primary:disabled::before{content:"";width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pa-spin .7s linear infinite}
+.pa-btn-outline{background:transparent;color:var(--pa-accent);border-color:var(--pa-accent);font-weight:600;font-size:.95rem}
+.pa-btn-outline:hover:not(:disabled){background:rgba(56,189,248,.1)}
+.pa-btn-quiet{background:var(--pa-deep);color:var(--pa-text2);border-color:var(--pa-border);font-weight:600;font-size:.92rem}
+.pa-btn-quiet:hover:not(:disabled){background:#111a2e}
+.pa-pin-card button:focus-visible,.pa-pin-card input:focus-visible,.pa-pin-card textarea:focus-visible{outline:2px solid var(--pa-accent);outline-offset:2px}
+.pa-shake{animation:pa-shake .38s cubic-bezier(.36,.07,.19,.97) both}
+@keyframes pa-fade{from{opacity:0}to{opacity:1}}
+@keyframes pa-pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes pa-shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(3px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}
+@keyframes pa-spin{to{transform:rotate(360deg)}}
+@media (max-width:420px){.pa-pin-card{padding:24px 16px 18px;border-radius:16px}}
+@media (max-height:560px){.pa-pin-badge{display:none}.pa-pin-msg{min-height:0;margin-bottom:12px}}
+@media (prefers-reduced-motion:reduce){.pa-pin-overlay,.pa-pin-card,.pa-shake{animation:none!important}.pa-btn-primary:disabled::before{animation-duration:1.8s}}
+`;
+        const styleEl = document.createElement('style');
+        styleEl.id = PIN_MODAL_STYLE_ID;
+        styleEl.textContent = css;
+        document.head.appendChild(styleEl);
+    };
+
+    /**
      * 🔏 Modale Grafico Unificato per Gestione PIN e Passkey PRF (Setup, Sblocco, Cambio, Associa PRF).
      * Gestisce all'interno dello stesso involucro la creazione del caveau e la modifica del PIN
      * (inclusa la generazione opzionale di un PIN casuale a 32 caratteri con avviso, conferma e bonifica Zero-Trust),
@@ -1343,22 +1472,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         // =========================================================================
         // 🪟 1. INIZIALIZZAZIONE CONTENITORE MODALE GLOBALE
         // =========================================================================
+        ensurePinModalStyles();
         let pinModal = document.getElementById('PA-pin-manager-modal');
         if (!pinModal) {
             pinModal = document.createElement('div');
             pinModal.id = 'PA-pin-manager-modal';
-            pinModal.style.cssText = `
-                position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
-                background: ${themeColors.modalBg}; z-index: 2147483647;
-                display: flex; flex-direction: column; justify-content: center; align-items: center;
-                font-family: system-ui, sans-serif; color: ${themeColors.textPrimary}; padding: 20px; box-sizing: border-box;
-            `;
+            pinModal.className = 'pa-pin-overlay';
+            pinModal.setAttribute('role', 'dialog');
+            pinModal.setAttribute('aria-modal', 'true');
+            pinModal.setAttribute('aria-labelledby', 'pa-pin-title');
             document.body.appendChild(pinModal);
         }
 
         if (pinModal.style.display === 'flex' && mode === 'unlock' && document.getElementById('pa-pin-1')) {
             return;
         }
+        pinModal.dataset.mode = mode; // letto da initVaultCheck per l'auto-chiusura se la sessione rientra
 
         // =========================================================================
         // 🧠 2. STATO LOCALE, GENERATORE RANDOM PIN (32) E BONIFICA ZERO-TRUST
@@ -1378,6 +1507,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         const p2El = document.getElementById('pa-pin-2');
                         if (p1El) p1El.value = draft;
                         if (p2El) p2El.value = draft;
+                        syncPinFieldMeta();
                         return p1El;
                     },
                     onAppliedMsg: themeMessages.genAppliedChange,
@@ -1394,7 +1524,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                         p1El.value = draft;
                         p2El.value = draft;
                     }
-                    return p1El;
+                    syncPinFieldMeta();
+                        return p1El;
                 },
                 onAppliedMsg: themeMessages.genAppliedSetup,
                 cleanBtnLabel: themeButtons.cleanAndReturnSetup
@@ -1465,11 +1596,29 @@ document.addEventListener('DOMContentLoaded', async () => {
             throw new Error(themeMessages.pinRandomGenError);
         };
 
+        // 🔄 Riallinea contatori/hint dei campi PIN dopo modifiche programmatiche del value (generatore, pulizia, reset).
+        const syncPinFieldMeta = () => {
+            pinModal.querySelectorAll('.pa-pin-input').forEach((el) => {
+                el.dispatchEvent(new Event('input'));
+            });
+        };
+
         const setModalFeedback = (text, color = themeColors.warning) => {
             const msgEl = document.getElementById('pa-pin-modal-msg');
             if (msgEl) {
                 msgEl.textContent = text;
                 msgEl.style.color = color;
+            }
+            syncPinFieldMeta();
+            // 📳 Errore: piccola scossa della card (rimossa a fine animazione per poterla rilanciare)
+            if (color === themeColors.error) {
+                const cardEl = pinModal.querySelector('.pa-pin-card');
+                if (cardEl) {
+                    cardEl.classList.remove('pa-shake');
+                    void cardEl.offsetWidth;
+                    cardEl.classList.add('pa-shake');
+                    cardEl.addEventListener('animationend', () => cardEl.classList.remove('pa-shake'), { once: true });
+                }
             }
         };
 
@@ -1607,37 +1756,142 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
 
         const makePinRow = (id, placeholder, autocompleteValue, marginBottom = '12px') => {
+            // 🧭 Ruolo del campo: nuovo PIN (setup/cambio), conferma, oppure PIN esistente
+            const kind = (id === 'pa-pin-1' && autocompleteValue === 'new-password') ? 'new'
+                : (id === 'pa-pin-2' ? 'confirm' : 'current');
+
+            const field = document.createElement('div');
+            field.className = 'pa-field';
+            field.style.marginBottom = marginBottom;
+
             const row = document.createElement('div');
-            row.style.cssText = `display: flex; gap: 8px; align-items: center; margin-bottom: ${marginBottom};`;
+            row.className = 'pa-field-row';
 
             const inp = document.createElement('input');
             inp.type = 'password';
             inp.id = id;
             inp.name = id;
+            inp.className = 'pa-pin-input';
             inp.placeholder = placeholder;
+            inp.setAttribute('aria-label', placeholder);
             inp.minLength = 16;
             inp.maxLength = 32;
             inp.autocomplete = autocompleteValue;
             inp.spellcheck = false;
             inp.autocapitalize = 'off';
+            inp.enterKeyHint = 'go';
             inp.setAttribute('autocorrect', 'off');
-            inp.style.cssText = `flex: 1; width: auto; padding: 12px; box-sizing: border-box; background: ${themeColors.modalBg}; border: 1px solid ${themeColors.borderInput}; color: ${themeColors.textPrimary}; font-size: 1.05rem; border-radius: 6px; text-align: center; letter-spacing: 3px; margin-bottom: 0;`;
+
+            // 👁️ Mostra/nascondi il PIN digitato (si richiude da solo dopo 15 s)
+            const eyeTitle = 'Mostra o nascondi PIN';
+            const eyeBtn = document.createElement('button');
+            eyeBtn.type = 'button';
+            eyeBtn.className = 'pa-icon-btn';
+            eyeBtn.title = eyeTitle;
+            eyeBtn.setAttribute('aria-label', eyeTitle);
+            eyeBtn.setAttribute('aria-pressed', 'false');
+            eyeBtn.textContent = themeIcons.showPin;
+            let eyeTimer = null;
+            const setVisible = (visible) => {
+                inp.type = visible ? 'text' : 'password';
+                eyeBtn.textContent = visible ? themeIcons.hidePin : themeIcons.showPin;
+                eyeBtn.setAttribute('aria-pressed', String(visible));
+                clearTimeout(eyeTimer);
+                if (visible) eyeTimer = setTimeout(() => setVisible(false), 15000);
+            };
+            eyeBtn.addEventListener('click', () => {
+                setVisible(inp.type === 'password');
+                inp.focus();
+            });
 
             const clearBtn = document.createElement('button');
             clearBtn.type = 'button';
+            clearBtn.className = 'pa-icon-btn';
             clearBtn.title = themeButtons.clearFieldTitle;
             clearBtn.setAttribute('aria-label', themeButtons.clearFieldTitle);
-            clearBtn.style.cssText = `padding: 12px 14px; background: #334155; color: ${themeColors.textPrimary}; border: 1px solid ${themeColors.borderInput}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; line-height: 1;`;
             clearBtn.textContent = themeIcons.clearField;
             clearBtn.addEventListener('click', () => {
                 inp.value = '';
+                setVisible(false);
                 setModalFeedback(messageText, themeColors.textSecondary);
                 inp.focus();
             });
 
             row.appendChild(inp);
+            row.appendChild(eyeBtn);
             row.appendChild(clearBtn);
-            return row;
+
+            // 📏 Riga meta: hint live (Caps Lock / robustezza / coincidenza) + contatore caratteri
+            const meta = document.createElement('div');
+            meta.className = 'pa-field-meta';
+            const hint = document.createElement('span');
+            hint.className = 'pa-field-hint';
+            hint.setAttribute('aria-live', 'polite');
+            const count = document.createElement('span');
+            count.className = 'pa-field-count';
+            meta.appendChild(hint);
+            meta.appendChild(count);
+
+            let capsOn = false;
+            const refresh = () => {
+                const v = inp.value;
+                const n = v.length;
+                count.textContent = `${n}/32`;
+                count.classList.toggle('is-ok', n >= 16 && n <= 32);
+
+                let text = '';
+                let cls = '';
+                if (capsOn) {
+                    text = '⇪ Blocco Maiuscole attivo';
+                    cls = 'is-warn';
+                } else if (kind === 'new' && n > 0) {
+                    if (n < 16) {
+                        text = `Ancora ${16 - n} caratteri`;
+                    } else {
+                        const err = validateNonTrivialPinUI(v);
+                        text = err || '✓ PIN robusto';
+                        cls = err ? 'is-warn' : 'is-ok';
+                    }
+                } else if (kind === 'confirm' && n > 0) {
+                    const first = document.getElementById('pa-pin-1');
+                    if (first && first.value) {
+                        if (first.value === v) {
+                            text = '✓ I PIN coincidono';
+                            cls = 'is-ok';
+                        } else if (n >= first.value.length) {
+                            text = themeMessages.pinMismatch;
+                            cls = 'is-err';
+                        }
+                    }
+                }
+                hint.textContent = text;
+                hint.className = 'pa-field-hint' + (cls ? ' ' + cls : '');
+            };
+
+            inp.addEventListener('input', () => {
+                refresh();
+                if (kind === 'new') {
+                    const confirmEl = document.getElementById('pa-pin-2');
+                    if (confirmEl) confirmEl.dispatchEvent(new Event('input'));
+                }
+            });
+            const trackCaps = (e) => {
+                if (typeof e.getModifierState === 'function') {
+                    const next = e.getModifierState('CapsLock');
+                    if (next !== capsOn) { capsOn = next; refresh(); }
+                }
+            };
+            inp.addEventListener('keydown', trackCaps);
+            inp.addEventListener('keyup', trackCaps);
+            inp.addEventListener('blur', () => {
+                if (capsOn) { capsOn = false; refresh(); }
+            });
+            inp._paSetVisible = setVisible; // usato dal listener globale: PIN sempre nascosto con scheda in background
+            refresh();
+
+            field.appendChild(row);
+            field.appendChild(meta);
+            return field;
         };
 
         // =========================================================================
@@ -1647,7 +1901,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const frag = document.createDocumentFragment();
             const card = document.createElement('div');
             card.dataset.entityName = PIN_MODAL_THEME.entityName;
-            card.style.cssText = `position: relative; background: ${themeColors.cardBg}; border: 1px solid ${themeColors.borderSubtle}; padding: 30px; border-radius: 12px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 25px ${themeColors.shadow};`;
+            card.className = 'pa-pin-card';
 
             if (canDismissModal) {
                 const closeXBtn = document.createElement('button');
@@ -1655,24 +1909,33 @@ document.addEventListener('DOMContentLoaded', async () => {
                 closeXBtn.id = 'pa-pin-close-x';
                 closeXBtn.setAttribute('aria-label', themeButtons.closeModalTitle);
                 closeXBtn.title = themeButtons.closeModalTitle;
-                closeXBtn.style.cssText = `position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; background: transparent; color: ${themeColors.textMuted}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 1rem; line-height: 1; display: flex; align-items: center; justify-content: center;`;
+                closeXBtn.className = 'pa-pin-close';
                 closeXBtn.textContent = themeIcons.closeModal;
                 card.appendChild(closeXBtn);
             }
 
             const iconDiv = document.createElement('div');
-            iconDiv.style.cssText = 'font-size: 36px; margin-bottom: 12px;';
+            iconDiv.className = 'pa-pin-badge';
+            iconDiv.setAttribute('aria-hidden', 'true');
             iconDiv.textContent = themeIcons.security;
             card.appendChild(iconDiv);
 
+            const entityEl = document.createElement('div');
+            entityEl.className = 'pa-pin-entity';
+            entityEl.textContent = PIN_MODAL_THEME.entityName;
+            card.appendChild(entityEl);
+
             const titleEl = document.createElement('h3');
-            titleEl.style.cssText = `margin-top: 0; color: ${themeColors.accent}; font-size: 1.2rem;`;
+            titleEl.id = 'pa-pin-title';
+            titleEl.className = 'pa-pin-title';
             titleEl.textContent = themeTitles.securityBunker;
             card.appendChild(titleEl);
 
             const msgEl = document.createElement('p');
             msgEl.id = 'pa-pin-modal-msg';
-            msgEl.style.cssText = `font-size: 0.9rem; color: ${themeColors.textSecondary}; margin-bottom: 20px;`;
+            msgEl.className = 'pa-pin-msg';
+            msgEl.setAttribute('role', 'status');
+            msgEl.setAttribute('aria-live', 'polite');
             msgEl.textContent = messageText;
             card.appendChild(msgEl);
 
@@ -1697,14 +1960,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = `width: 100%; padding: 12px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;`;
+                actionBtn.className = 'pa-btn pa-btn-primary';
                 actionBtn.textContent = buttonText;
                 setupMainView.appendChild(actionBtn);
 
                 const genPinBtn = document.createElement('button');
                 genPinBtn.type = 'button';
                 genPinBtn.id = 'pa-gen-random-pin-btn';
-                genPinBtn.style.cssText = `width: 100%; padding: 11px; margin-top: 10px; background: ${themeColors.surfaceDeep}; color: ${themeColors.textPrimary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: background 0.2s;`;
+                genPinBtn.className = 'pa-btn pa-btn-quiet';
                 genPinBtn.textContent = themeButtons.generateRandomPin;
                 setupMainView.appendChild(genPinBtn);
 
@@ -1798,14 +2061,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const cancelBtn = document.createElement('button');
                 cancelBtn.type = 'button';
                 cancelBtn.id = 'pa-pin-cancel-btn';
-                cancelBtn.style.cssText = `width: 100%; padding: 10px; margin-bottom: 12px; background: ${themeColors.modalBg}; color: ${themeColors.textSecondary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 0.9rem;`;
+                cancelBtn.className = 'pa-btn pa-btn-quiet';
+                cancelBtn.style.marginBottom = '10px';
                 cancelBtn.textContent = themeButtons.cancel;
                 card.appendChild(cancelBtn);
                 buttonText = themeButtons.registerPrfSubmit;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = `width: 100%; padding: 12px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;`;
+                actionBtn.className = 'pa-btn pa-btn-primary';
                 actionBtn.textContent = buttonText;
                 card.appendChild(actionBtn);
             } else {
@@ -1813,14 +2077,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const prfBtn = document.createElement('button');
                 prfBtn.type = 'button';
                 prfBtn.id = 'pa-prf-unlock-btn';
-                prfBtn.style.cssText = `display: none; width: 100%; padding: 10px; margin-bottom: 14px; background: ${themeColors.modalBg}; color: ${themeColors.accent}; border: 1px solid ${themeColors.accent}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem;`;
+                prfBtn.className = 'pa-btn pa-btn-outline';
+                prfBtn.style.cssText = 'display: none; margin-bottom: 12px;';
                 prfBtn.textContent = themeButtons.prfUnlock;
                 card.appendChild(prfBtn);
                 buttonText = themeButtons.unlockSubmit;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.id = 'pa-pin-action-btn';
-                actionBtn.style.cssText = `width: 100%; padding: 12px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: background 0.2s;`;
+                actionBtn.className = 'pa-btn pa-btn-primary';
                 actionBtn.textContent = buttonText;
                 card.appendChild(actionBtn);
             }
@@ -1837,7 +2102,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const btn = document.getElementById('pa-pin-action-btn');
         const pin1Input = document.getElementById('pa-pin-1');
-        if (pin1Input) pin1Input.focus();
+        if (pin1Input) pin1Input.focus({ preventScroll: true });
 
         const closeXBtn = document.getElementById('pa-pin-close-x');
         if (closeXBtn) {
@@ -2068,6 +2333,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     if (res.ok) {
                         closeModalCleanly();
+                        markSessionOpenNow();
                         logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
             `   └─ Autenticazione biometrica/passkey completata`);
                         resumePendingOpen();
@@ -2163,6 +2429,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         btn.textContent = origSetupText;
 
                         if (res && res.success) {
+                            markSessionOpenNow();
                             // 🧬 Deriva, persiste e stampa subito il DEV-ID forense della postazione per il registro IT
                             const stationDevId = await getOrCreateBrowserProfileSalt(setupPinTemp);
 
@@ -2183,35 +2450,38 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 const prfFrag = document.createDocumentFragment();
                                 const prfCard = document.createElement('div');
                                 prfCard.dataset.entityName = PIN_MODAL_THEME.entityName;
-                                prfCard.style.cssText = `position: relative; background: ${themeColors.surfaceDark}; border: 1px solid ${themeColors.borderSubtle}; padding: 30px; border-radius: 12px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 10px 25px ${themeColors.shadow};`;
+                                prfCard.className = 'pa-pin-card';
 
                                 const prfIcon = document.createElement('div');
-                                prfIcon.style.cssText = 'font-size: 36px; margin-bottom: 12px;';
+                                prfIcon.className = 'pa-pin-badge';
+                                prfIcon.setAttribute('aria-hidden', 'true');
                                 prfIcon.textContent = themeIcons.passkey;
                                 prfCard.appendChild(prfIcon);
 
                                 const prfTitle = document.createElement('h3');
-                                prfTitle.style.cssText = `margin-top: 0; color: ${themeColors.accent}; font-size: 1.2rem;`;
+                                prfTitle.id = 'pa-pin-title';
+                                prfTitle.className = 'pa-pin-title';
                                 prfTitle.textContent = themeTitles.passkeySetup;
                                 prfCard.appendChild(prfTitle);
 
                                 const prfMsg = document.createElement('p');
                                 prfMsg.id = 'pa-prf-setup-msg';
-                                prfMsg.style.cssText = `font-size: 0.9rem; color: ${themeColors.textSecondary}; margin-bottom: 20px;`;
+                                prfMsg.className = 'pa-pin-msg';
+                                prfMsg.setAttribute('role', 'status');
                                 prfMsg.textContent = themeLabels.passkeySetupPrompt;
                                 prfCard.appendChild(prfMsg);
 
                                 const regBtn = document.createElement('button');
                                 regBtn.type = 'button';
                                 regBtn.id = 'pa-prf-register-btn';
-                                regBtn.style.cssText = `width: 100%; padding: 12px; margin-bottom: 10px; background: ${themeColors.primary}; color: ${themeColors.textPrimary}; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 1rem;`;
+                                regBtn.className = 'pa-btn pa-btn-primary';
                                 regBtn.textContent = themeButtons.prfUnlock;
                                 prfCard.appendChild(regBtn);
 
                                 const skipBtn = document.createElement('button');
                                 skipBtn.type = 'button';
                                 skipBtn.id = 'pa-prf-skip-btn';
-                                skipBtn.style.cssText = `width: 100%; padding: 10px; background: ${themeColors.modalBg}; color: ${themeColors.textSecondary}; border: 1px solid ${themeColors.borderSubtle}; border-radius: 6px; cursor: pointer; font-size: 0.9rem;`;
+                                skipBtn.className = 'pa-btn pa-btn-quiet';
                                 skipBtn.textContent = themeButtons.skipPrf;
                                 prfCard.appendChild(skipBtn);
 
@@ -2345,7 +2615,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                             const toPinBtn = document.createElement('button');
                             toPinBtn.type = 'button';
                             toPinBtn.id = 'pa-prf-to-pin-btn';
-                            toPinBtn.style.cssText = `width: 100%; padding: 10px; margin-top: 10px; background: ${themeColors.modalBg}; color: ${themeColors.accent}; border: 1px solid ${themeColors.accent}; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem;`;
+                            toPinBtn.className = 'pa-btn pa-btn-outline';
+                            toPinBtn.style.marginTop = '10px';
                             toPinBtn.textContent = themeButtons.continueWithPin;
                             toPinBtn.addEventListener('click', () => {
                                 if (sdk && sdk.vaultManager && typeof sdk.vaultManager.checkStatus === 'function') {
@@ -2386,6 +2657,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (res && res.success) {
                         wipeClipboardBestEffort();
                         closeModalCleanly();
+                        markSessionOpenNow();
                         logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato correttamente\n` +
             `   └─ Sessione operativa attiva`)
                         // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
@@ -2411,9 +2683,45 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (btn) {
             btn.addEventListener('click', handleAction);
         }
-        if (pin1Input) {
-            pin1Input.addEventListener('keypress', (e) => {
-                if (e.key === 'Enter') handleAction();
+        // ⏎ Invio valido da qualunque campo PIN (prima solo il primo), senza doppio invio sui bottoni
+        pinModal.querySelectorAll('.pa-pin-input').forEach((inputEl) => {
+            inputEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.isComposing) {
+                    e.preventDefault();
+                    if (!btn || !btn.disabled) handleAction();
+                }
+            });
+        });
+
+        // ♿ Focus intrappolato nel dialog (Tab/Shift+Tab) ed Esc solo dove il modale è chiudibile.
+        // Il listener sta sul contenitore persistente: si registra una volta sola.
+        if (!pinModal.dataset.keysBound) {
+            pinModal.dataset.keysBound = '1';
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState !== 'hidden') return;
+                pinModal.querySelectorAll('.pa-pin-input').forEach((el) => {
+                    if (typeof el._paSetVisible === 'function') el._paSetVisible(false);
+                });
+            });
+            pinModal.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    const xBtn = document.getElementById('pa-pin-close-x');
+                    if (xBtn) { e.preventDefault(); xBtn.click(); }
+                    return;
+                }
+                if (e.key !== 'Tab') return;
+                const focusables = Array.from(pinModal.querySelectorAll('button, input, textarea, [tabindex]:not([tabindex="-1"])'))
+                    .filter((el) => !el.disabled && !el.readOnly && el.offsetParent !== null && el.tabIndex >= 0);
+                if (focusables.length === 0) return;
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (e.shiftKey && (document.activeElement === first || !pinModal.contains(document.activeElement))) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && (document.activeElement === last || !pinModal.contains(document.activeElement))) {
+                    e.preventDefault();
+                    first.focus();
+                }
             });
         }
     };
@@ -3280,8 +3588,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
 
         sdk.vaultManager.checkStatus((status) => {
-            if (status && status.configured && !status.unlocked) {
-                // 🔒 Caveau ancora bloccato: rimanda il caricamento a dopo PIN/Passkey
+            if (!status || status.timedOut || (status.configured && !status.unlocked)) {
+                // 🔒 Caveau bloccato (o stato ancora ignoto dopo un refresh): rimanda il caricamento.
+                // Viene eseguito da flushPendingManifestLoad() appena initVaultCheck/PIN confermano lo sblocco.
                 pendingManifestLoad = true;
                 return;
             }
@@ -3306,11 +3615,95 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
     
     /**
+     * 🙈 Chiude il modale PIN di sblocco se è aperto perché è risultato inutile
+     * (sessione ripristinata dal Service Worker dopo l'apertura). Non tocca setup/cambio PIN/Passkey.
+     *
+     * @returns {boolean} True se un modale di sblocco era aperto ed è stato chiuso.
+     */
+    const dismissUnlockModalIfOpen = () => {
+        const modal = document.getElementById('PA-pin-manager-modal');
+        if (!modal || modal.style.display === 'none' || modal.dataset.mode !== 'unlock') return false;
+        modal.querySelectorAll('input').forEach((el) => { el.value = ''; });
+        modal.style.display = 'none';
+        modal.replaceChildren();
+        delete modal.dataset.mode;
+        return true;
+    };
+
+    /**
+     * ✅ Il caveau è confermato sbloccato (refresh con sessione ancora valida): allinea UI e SDK
+     * senza mai chiedere il PIN.
+     *
+     * @param {boolean} everSynced - True se la stiva è già stata sincronizzata almeno una volta.
+     * @returns {void}
+     */
+    const onVaultConfirmedUnlocked = (everSynced) => {
+        try { sdk.vaultManager.acknowledgeUnlocked?.(); } catch (_) {}
+        markSessionOpenNow();
+        if (dismissUnlockModalIfOpen()) {
+            logToTerminal('success', `🔓♻️ [ CAVEAU ] Sessione ripristinata dopo l'avvio\n` +
+            `   └─ Modale PIN chiuso automaticamente: nessun nuovo sblocco necessario`);
+        }
+        if (!everSynced) {
+            logToTerminal('warn', `⚠️🗄️ [ STIVA ] Stiva non sincronizzata\n` +
+            `   └─ Caveau sbloccato ma sincronizzazione iniziale mancante`);
+        } else {
+            logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
+            `   └─ Stiva pronta per la consultazione`);
+        }
+        flushPendingManifestLoad();
+    };
+
+    /**
+     * 🛟 Rete di sicurezza: se il modale di sblocco viene aperto all'avvio mentre il Service Worker
+     * sta ancora ripristinando la sessione (Android/PWA a freddo), per pochi secondi ricontrolla lo
+     * stato e lo chiude da solo appena il caveau risulta sbloccato.
+     * Si ferma subito se l'utente ha iniziato a digitare o se il modale è stato chiuso.
+     *
+     * @returns {void}
+     */
+    let startupRestoreWatch = null;
+    const watchStartupRestore = () => {
+        if (startupRestoreWatch) clearInterval(startupRestoreWatch);
+        const startedAt = Date.now();
+        const WATCH_MS = 8000;
+        const stop = () => { clearInterval(startupRestoreWatch); startupRestoreWatch = null; };
+        startupRestoreWatch = setInterval(() => {
+            const modal = document.getElementById('PA-pin-manager-modal');
+            const field = document.getElementById('pa-pin-1');
+            const typing = !!(field && field.value.length > 0);
+            if (!modal || modal.style.display === 'none' || modal.dataset.mode !== 'unlock' || typing || Date.now() - startedAt > WATCH_MS) {
+                stop();
+                return;
+            }
+            try {
+                sdk.vaultManager.checkStatus((status) => {
+                    if (status && status.unlocked && !status.timedOut) {
+                        stop();
+                        let everSynced = false;
+                        try { everSynced = localStorage.getItem('panzer_vault_synced') === 'true'; } catch (_) {}
+                        onVaultConfirmedUnlocked(everSynced);
+                        resumePendingOpen();
+                    }
+                }, 1500);
+            } catch (_) {}
+        }, 900);
+    };
+
+    /**
      * 🔎🛡️ Controllo iniziale dello stato del Caveau all'avvio.
      * Non chiude la sessione né forza il PIN durante un refresh: verifica lo stato
      * reale del Caveau e apre il modale solo se configurato e bloccato (o in setup iniziale).
+     *
+     * Regole:
+     *  - sbloccato                      → mai modale;
+     *  - risposta ignota (timeout / SW non ancora controller) → NON è "caveau assente":
+     *    si ritenta con backoff, e non si apre mai il modale di setup;
+     *  - configurato ma bloccato        → poche riprove rapide (il SW risponde solo a restore concluso),
+     *    poi modale di sblocco con auto-chiusura se la sessione rientra.
      */
     let vaultCheckRunning = false;
+    let startupRecheckCycles = 0;
     const initVaultCheck = () => {
         if (vaultCheckRunning || !sdk || !sdk.vaultManager || typeof sdk.vaultManager.checkStatus !== 'function') {
             return;
@@ -3328,71 +3721,90 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             return;
         }
 
-        /**
-         * 🔑 Offline / refresh (desktop + mobile): la sessione SW può ripristinarsi dopo il load
-         * (Chrome Android termina spesso il SW; IDB non è pronto al primo tick).
-         * Un solo checkStatus immediato apriva showPinModal per unlocked:false temporaneo.
-         * Ritenta a intervallo fisso breve PRIMA di mostrare il modale (nessun ritardo sul modale stesso).
-         */
-        const maxStatusAttempts = 3;
-        let statusAttempt = 0;
+        const UNKNOWN_BACKOFF_MS = [0, 150, 300, 600, 1000, 1500]; // pausa prima del tentativo successivo a uno ignoto
+        const MAX_UNKNOWN_ATTEMPTS = UNKNOWN_BACKOFF_MS.length + 1;
+        const MAX_LOCKED_ATTEMPTS = 3;                              // il SW risponde solo a restore concluso
+        const STATUS_TIMEOUT_MS = 4000;                             // cold start SW su mobile > 2 s
+        let unknownAttempts = 0;
+        let lockedAttempts = 0;
+
+        let everSynced = false;
+        try {
+            everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
+        } catch (_) {
+            everSynced = false;
+        }
+
+        const openUnlockModal = (msg) => {
+            const existingModal = document.getElementById('PA-pin-manager-modal');
+            if (existingModal && existingModal.style.display !== 'none') return;
+            showPinModal('unlock', msg);
+            watchStartupRestore();
+        };
 
         const runStatusAttempt = () => {
-            statusAttempt += 1;
             try {
                 sdk.vaultManager.checkStatus((status) => {
+                    const unknown = !status || status.timedOut === true;
                     const configured = Boolean(status && status.configured);
-                    const unlocked = Boolean(status && status.unlocked);
+                    const unlocked = Boolean(status && status.unlocked) && !unknown;
 
-                    logToTerminal('vault', `🛡️🔒 [ CAVEAU ] Stato del caveau all'avvio (tentativo ${statusAttempt}/${maxStatusAttempts})\n` +
-            `   ├─ Configurato: ${configured}\n` +
-            `   └─ Sbloccato: ${unlocked}`);
-
-                    let everSynced = false;
-                    try {
-                        everSynced = localStorage.getItem('panzer_vault_synced') === 'true';
-                    } catch (_) {
-                        everSynced = false;
-                    }
+                    logToTerminal('vault', `🛡️🔒 [ CAVEAU ] Stato del caveau all'avvio (tentativo ${unknownAttempts + lockedAttempts + 1})\n` +
+            `   ├─ Risposta SW: ${unknown ? 'nessuna / in ritardo' : 'ricevuta'}\n` +
+            `   ├─ Configurato: ${unknown ? 'n/d' : configured}\n` +
+            `   └─ Sbloccato: ${unknown ? 'n/d' : unlocked}`);
 
                     // 🟢 Già sbloccato → non aprire mai il modale
                     if (unlocked) {
                         vaultCheckRunning = false;
-                        if (!everSynced) {
-                            logToTerminal('warn', `⚠️🗄️ [ STIVA ] Stiva non sincronizzata\n` +
-            `   └─ Caveau sbloccato ma sincronizzazione iniziale mancante`);
-                        } else {
-                            logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
-            `   └─ Stiva pronta per la consultazione`);
+                        onVaultConfirmedUnlocked(everSynced);
+                        return;
+                    }
+
+                    // ❔ Stato ignoto: SW ancora a freddo o non ancora controller. Ritenta con backoff.
+                    if (unknown) {
+                        unknownAttempts += 1;
+                        if (unknownAttempts < MAX_UNKNOWN_ATTEMPTS) {
+                            setTimeout(runStatusAttempt, UNKNOWN_BACKOFF_MS[unknownAttempts - 1]);
+                            return;
+                        }
+                        vaultCheckRunning = false;
+                        if (everSynced) {
+                            // La stiva esiste di sicuro: meglio chiedere il PIN che restare senza accesso.
+                            logToTerminal('warn', `⏳🔒 [ CAVEAU ] Service Worker non risponde all'avvio\n` +
+            `   └─ Stiva già sincronizzata: richiesto sblocco, si chiuderà da solo se la sessione rientra`);
+                            openUnlockModal('🔒🔑 Inserisci il PIN per sbloccare il caveau:');
+                        } else if (startupRecheckCycles < 3) {
+                            // Primo avvio senza risposta: mai mostrare il setup "alla cieca". Riprova più tardi.
+                            startupRecheckCycles += 1;
+                            logToTerminal('info', `⏳ [ CAVEAU ] Stato non ancora disponibile: nuovo controllo tra 3 s (${startupRecheckCycles}/3)`);
+                            setTimeout(initVaultCheck, 3000);
                         }
                         return;
                     }
 
-                    // 🔄 Restore in corso (desktop/mobile): ritenta a intervallo fisso, senza crescere
-                    if (configured && !unlocked && statusAttempt < maxStatusAttempts) {
-                        setTimeout(runStatusAttempt, 40);
-                        return;
+                    // 🔄 Configurato ma bloccato: poche riprove rapide (restore IDB in corso)
+                    if (configured) {
+                        lockedAttempts += 1;
+                        if (lockedAttempts < MAX_LOCKED_ATTEMPTS) {
+                            setTimeout(runStatusAttempt, 60 * lockedAttempts);
+                            return;
+                        }
                     }
 
                     vaultCheckRunning = false;
 
-                    // 🔒 Configurato ma ancora bloccato dopo i retry
-                    if (configured && !unlocked) {
-                        const existingModal = document.getElementById('PA-pin-manager-modal');
-                        if (existingModal && existingModal.style.display !== 'none') {
-                            return;
-                        }
+                    // 🔒 Configurato ma realmente bloccato
+                    if (configured) {
                         logToTerminal('warn', `🔒🔑 [ CAVEAU ] Caveau bloccato all'avvio\n` +
             `   └─ Richiesto sblocco tramite PIN o Passkey`);
-                        showPinModal('unlock', '🔒🔑 Inserisci il PIN per sbloccare il caveau:');
-                    } else if (!configured) {
-                        if (everSynced) {
-                            showPinModal('unlock', '🔒 Caveau protetto. Inserisci il PIN per sbloccare:');
-                        } else {
-                            showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
-                        }
+                        openUnlockModal('🔒🔑 Inserisci il PIN per sbloccare il caveau:');
+                    } else if (everSynced) {
+                        openUnlockModal('🔒 Caveau protetto. Inserisci il PIN per sbloccare:');
+                    } else {
+                        showPinModal('setup', '🆕🔐 Prima installazione: Crea un PIN di sicurezza:');
                     }
-                });
+                }, STATUS_TIMEOUT_MS);
             } catch (_) {
                 vaultCheckRunning = false;
             }
