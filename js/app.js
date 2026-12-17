@@ -266,6 +266,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // PWA
         './',
         './index.html',
+        './Framework_Logo_PA.svg',
         './js/app.js',
         './js/SDK.js',
         './js/sandbox_viewer.js',

@@ -191,8 +191,6 @@ export class PanzerVaultManager {
         this._lastUnlockCompletedAt = 0;
         // 🤫 True dopo un blocco avvenuto in background: al rientro si mostra solo la richiesta PIN
         this._silentLock = false;
-        /** @private True se questo avvio ha già imposto un blocco (background > soglia) */
-        this._startupLockIssued = false;
         /** @private Generazione dei blocchi: invalida le risposte di stato arrivate in ritardo */
         this._lockEpoch = 0;
         this._lastFullLockAt = 0;
@@ -409,7 +407,6 @@ export class PanzerVaultManager {
             this._setPersistedLockFlag(true);
             this._writeHiddenAt(null);
             this._silentLock = true;
-            this._startupLockIssued = true; // 🔒 questo avvio ha già imposto un blocco: acknowledgeUnlocked() non deve annullarlo
             queueMicrotask(() => this.lockSession());
         }
 
@@ -677,7 +674,7 @@ export class PanzerVaultManager {
      * Attende attivamente che il controller sia attivo (fondamentale al 1° avvio).
      * @param {Function} callback - 📞 Callback di risposta che riceve lo stato ({ configured: boolean, unlocked: boolean }).
      */
-    async checkStatus(callback, timeoutMs = 2000) {
+    async checkStatus(callback) {
         if (!('serviceWorker' in navigator)) return;
 
         await navigator.serviceWorker.ready;
@@ -694,24 +691,19 @@ export class PanzerVaultManager {
         }
 
         if (!navigator.serviceWorker.controller) {
-            // ❔ Nessun controller (primo load / hard refresh): lo stato è IGNOTO, non "caveau assente".
-            // `timedOut: true` impedisce ai chiamanti di interpretarlo come configured:false reale.
-            callback({ configured: false, unlocked: false, timedOut: true, noController: true });
+            callback({ configured: false, unlocked: false });
             return;
         }
 
         const epoch = this._lockEpoch;
         let resolved = false;
-        const safeTimeoutMs = (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs >= 500)
-            ? Math.min(timeoutMs, 10000)
-            : 2000;
         const timeoutId = setTimeout(() => {
             if (!resolved) {
                 resolved = true;
                 navigator.serviceWorker.removeEventListener('message', listener);
                 callback({ configured: false, unlocked: false, timedOut: true });
             }
-        }, safeTimeoutMs);
+        }, 2000);
 
         const listener = (e) => {
             if (e.data && e.data.type === 'VAULT_STATUS_RESULT') {
@@ -737,22 +729,6 @@ export class PanzerVaultManager {
 
         navigator.serviceWorker.addEventListener('message', listener);
         navigator.serviceWorker.controller.postMessage({ type: 'CHECK_VAULT_STATUS' });
-    }
-
-    /**
-     * ✅ Conferma che il caveau è realmente sbloccato (sessione valida ripristinata dal Service Worker,
-     * ad esempio dopo un refresh) e bonifica i flag di blocco persistenti rimasti da una sessione precedente.
-     * Evita che un flag "bloccato" obsoleto forzi un nuovo modale PIN al primo rientro in primo piano.
-     * Non fa nulla se in questo avvio è stato appena imposto un blocco per permanenza in background.
-     */
-    acknowledgeUnlocked() {
-        if (this._startupLockIssued) return;
-        this._lockedWhileHidden = false;
-        this._pendingReopenLog = null;
-        this._silentLock = false;
-        this._setPersistedLockFlag(false);
-        this._lastUnlockCompletedAt = Date.now();
-        this.resetInactivityTimer();
     }
 
     /**
@@ -1583,6 +1559,7 @@ export class PanzerSDK {
             // PWA
             './',
             './index.html',
+            './Framework_Logo_PA.svg',
             './js/app.js',
             './js/SDK.js',
             './js/sandbox_viewer.js',
