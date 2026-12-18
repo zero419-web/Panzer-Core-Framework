@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="it">
+<!--
+================================================================================
+  🪖 PANZER BREAK-GLASS VAULT EXTRACTOR — DISCIPLINARE TECNICO OPERATIVO
+  Core Compatibile : PANZER v7.9.66+ (ServiceWorker.js / PWA_Vault)
+  Autore          : Valentino Aglianò (Giano Valentino) — Perito Industriale Informatico (2013)
+                    [Istruttore Informatico - Idoneo Nazionale MaxConcorso ASMEL 2025]
+  Licenza         : EUPL v1.2 (Conforme alle direttive CAD della PA)
+  Modalità        : Offline / Zero-Server / Vanilla JS + WebCrypto (AES-GCM 256-bit)
+  Note            : Tool di estrazione forense e recupero d'emergenza su snapshot
+                    (Bunker + UserCache) + modulo di dump preventivo sul dispositivo
+                    all'atto della creazione/aggiornamento della cassaforte. Non opera
+                    mai sul profilo vivo per evitare il lockout a 3 tentativi.
+================================================================================
+-->
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PANZER Break-Glass Vault Extractor — v1.1.0</title>
+<style>
+  :root {
+    --bg: #0b0f19;
+    --panel: #111827;
+    --panel-2: #0f172a;
+    --border: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --cyan: #22d3ee;
+    --emerald: #34d399;
+    --gold: #fbbf24;
+    --red: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  header {
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(90deg, #0b0f19, #111827 55%, #0b0f19);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    color: var(--cyan);
+    letter-spacing: 0.4px;
+  }
+  header .sub {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 20px;
+    display: grid;
+    gap: 16px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 16px;
+  }
+  label {
+    display: block;
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin: 8px 0 4px;
+  }
+  input[type="file"],
+  input[type="password"],
+  input[type="number"],
+  input[type="text"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+    align-items: center;
+  }
+  button {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 0.88rem;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--cyan); }
+  button.primary {
+    background: #0e7490;
+    border-color: var(--cyan);
+    color: #ecfeff;
+  }
+  button.emerald {
+    background: #065f46;
+    border-color: var(--emerald);
+    color: #ecfdf5;
+  }
+  button.danger {
+    background: #7f1d1d;
+    border-color: var(--red);
+    color: #fef2f2;
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .stat {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  .stat .k { font-size: 0.75rem; color: var(--muted); }
+  .stat .v { font-size: 1.15rem; font-weight: 700; color: var(--emerald); margin-top: 2px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+    margin-top: 10px;
+  }
+  th, td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+  th { color: var(--cyan); background: var(--panel-2); }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+  .b-ok { background: rgba(52,211,153,.15); color: var(--emerald); }
+  .b-warn { background: rgba(251,191,36,.15); color: var(--gold); }
+  .b-err { background: rgba(248,113,113,.15); color: var(--red); }
+  .log {
+    background: #050811;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.78rem;
+    max-height: 240px;
+    overflow: auto;
+    white-space: pre-wrap;
+  }
+  .note {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+
+  details.sec {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  details.sec > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 14px 18px;
+    background: linear-gradient(90deg, rgba(34,211,238,.08), rgba(17,24,39,.95));
+    color: var(--cyan);
+    font-weight: 700;
+    font-size: 0.98rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    user-select: none;
+  }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary::after {
+    content: "▾";
+    color: var(--emerald);
+    font-size: 1rem;
+    transition: transform .2s ease;
+  }
+  details.sec:not([open]) > summary::after {
+    transform: rotate(-90deg);
+    color: var(--muted);
+  }
+  details.sec .sec-body {
+    padding: 16px 18px;
+    border-top: 1px solid var(--border);
+  }
+  .guide-list {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    color: var(--text);
+    font-size: 0.86rem;
+  }
+  .guide-list li { margin-bottom: 6px; }
+  .callout {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border-left: 3px solid var(--gold);
+    background: rgba(251,191,36,.08);
+    color: #fde68a;
+    font-size: 0.82rem;
+  }
+  .code-box {
+    background: #050811;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.74rem;
+    color: #cbd5e1;
+    max-height: 170px;
+    overflow: auto;
+    white-space: pre;
+    margin-top: 8px;
+  }
+
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🪖 PANZER Break-Glass Vault Extractor</h1>
+    <div class="sub">Estrazione offline (Zero-Server, Vanilla JS + WebCrypto) — Compatibile PANZER v7.9.66+ (Bunker + UserCache)</div>
+  </div>
+  <div class="sub" id="ramStatus">RAM: sterile</div>
+</header>
+
+<main>
+  <details class="sec" open>
+    <summary>🛡️ 0. Preparazione Preventiva &amp; Protocollo Break-Glass (Prima del Guasto)</summary>
+    <div class="sec-body">
+      <ul class="guide-list">
+        <li>📋 <strong>Snapshot alla creazione:</strong> esegui il dump locale subito dopo aver creato o aggiornato la cassaforte, così salvi <code>PWA_Vault.keys</code> (<code>vault_salt</code> + <code>wrapped_master_key</code>), il Bunker (<code>PA_PANZER_ENGINE_v7.9.66</code>) e il Magazzino (<code>user_PA_PANZER_ENGINE_v7.9.66</code>).</li>
+        <li>🔐 <strong>Custodia PIN &amp; iterazioni:</strong> annota il PIN (16–32 caratteri) e il valore di <code>PBKDF2_PIN_Interations</code> (default <code>900000</code>) su supporto offline separato dal dispositivo.</li>
+        <li>🧊 <strong>Isolamento dal profilo vivo:</strong> mai testare PIN dubbi sull'app attiva; il Service Worker applica la Tabula Rasa al 3° errore (<code>Destroy_ALL_Caches</code> + <code>deleteDatabase("PWA_Vault")</code>).</li>
+        <li>📱 <strong>Tablet / dispositivo danneggiato:</strong> se l'app non si avvia ma lo storage è leggibile (profilo/backup/immagine), estrai prima il dump su supporto esterno e poi lavora solo con questo tool.</li>
+      </ul>
+      <div class="callout">
+        ⚠️ <strong>Limite crittografico:</strong> le chiavi in RAM (<code>CryptoKey</code> non esportabili) e <code>session_wrap_key</code> non sono estraibili dopo lo spegnimento; il recupero dipende dal materiale wrappato + PIN.
+      </div>
+    </div>
+  </details>
+
+  <details class="sec" open>
+    <summary>📦 1. Acquisizione Dump / Snapshot &amp; Dump Preventivo sul Dispositivo</summary>
+    <div class="sec-body">
+      <label for="dumpFile">Carica file JSON di export (<code>panzer_vault_dump.json</code>)</label>
+      <input type="file" id="dumpFile" accept=".json,application/json">
+
+      <div class="grid-2" style="gap:8px; margin-top:8px;">
+        <div>
+          <label for="dbNameInput">Nome IndexedDB Vault</label>
+          <input type="text" id="dbNameInput" value="PWA_Vault">
+        </div>
+        <div>
+          <label for="storeNameInput">ObjectStore chiavi</label>
+          <input type="text" id="storeNameInput" value="keys">
+        </div>
+        <div>
+          <label for="bunkerCacheInput">Cache Bunker</label>
+          <input type="text" id="bunkerCacheInput" value="PA_PANZER_ENGINE_v7.9.66">
+        </div>
+        <div>
+          <label for="userCacheInput">Cache UserCache</label>
+          <input type="text" id="userCacheInput" value="user_PA_PANZER_ENGINE_v7.9.66">
+        </div>
+      </div>
+
+      <div class="row">
+        <button id="btnDeviceDump" class="emerald" type="button">📥 Esegui Dump Preventivo su Questo Dispositivo</button>
+        <button id="btnTemplate" type="button">📄 Scarica schema dump vuoto</button>
+        <button id="btnExportSnippet" type="button">📋 Copia snippet export DevTools/PWA</button>
+      </div>
+      <div class="note">
+        ✅ <strong>Dump sul dispositivo:</strong> se apri questo tool nella stessa origin/contesto della PWA, legge direttamente <code>IndexedDB</code> + <code>Cache Storage</code> (Bunker e UserCache) e scarica <code>panzer_vault_dump_device.json</code> senza alterare il contatore errori.
+      </div>
+      <div class="code-box" id="snippetPreview">// Snippet integrabile all'atto della creazione cassaforte (stessa origin)
+window.PANZER_exportVaultSnapshot = async function(opts = {}) {
+  const dbName = opts.dbName || 'PWA_Vault';
+  const storeName = opts.storeName || 'keys';
+  const bunkerName = opts.bunkerName || 'PA_PANZER_ENGINE_v7.9.66';
+  const userCacheName = opts.userCacheName || 'user_PA_PANZER_ENGINE_v7.9.66';
+  const toB64 = (v) => {
+    if (!v) return null;
+    const b = v instanceof ArrayBuffer ? new Uint8Array(v) : (ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(0));
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return btoa(s);
+  };
+  const db = await new Promise((res, rej) => {
+    const r = indexedDB.open(dbName);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  const getKey = (k) => new Promise((res) => {
+    if (!db.objectStoreNames.contains(storeName)) return res(null);
+    const tx = db.transaction(storeName, 'readonly');
+    const q = tx.objectStore(storeName).get(k);
+    q.onsuccess = () => res(q.result);
+    q.onerror = () => res(null);
+  });
+  const dumpCache = async (name) => {
+    if (!('caches' in window) || !(await caches.has(name))) return [];
+    const c = await caches.open(name);
+    const keys = await c.keys();
+    const out = [];
+    for (const req of keys) {
+      const resp = await c.match(req);
+      if (!resp) continue;
+      const buf = await resp.arrayBuffer();
+      const headers = {};
+      resp.headers.forEach((v, k) => headers[k] = v);
+      out.push({ path: new URL(req.url).pathname, headers, bodyBase64: toB64(buf) });
+    }
+    return out;
+  };
+  return {
+    schema: 'panzer-vault-dump-v1',
+    createdAt: new Date().toISOString(),
+    kdf: { algorithm: 'PBKDF2-SHA256', iterations: opts.iterations || 900000 },
+    vault: {
+      vault_salt: toB64(await getKey('vault_salt')),
+      wrapped_master_key: toB64(await getKey('wrapped_master_key'))
+    },
+    bunker: await dumpCache(bunkerName),
+    userCache: await dumpCache(userCacheName)
+  };
+};</div>
+    </div>
+  </details>
+
+  <details class="sec" open>
+    <summary>🔑 2. Unwrap Master Key &amp; Parametri KDF</summary>
+    <div class="sec-body">
+      <label for="pinInput">PIN di emergenza (16–32 caratteri)</label>
+      <input type="password" id="pinInput" placeholder="Inserisci il PIN del caveau">
+      <div class="grid-2" style="gap:8px;">
+        <div>
+          <label for="iterInput">Iterazioni PBKDF2-SHA256</label>
+          <input type="number" id="iterInput" value="900000" min="10000" step="1000">
+        </div>
+        <div>
+          <label for="canaryInput">Canarino atteso</label>
+          <input type="text" id="canaryInput" value="KANARY_OK_PANZER_KEY">
+        </div>
+      </div>
+      <div class="row">
+        <button id="btnUnlock" class="primary" type="button" disabled>🔓 Unwrap &amp; Estrai</button>
+        <button id="btnWipe" type="button">🧹 Bonifica RAM</button>
+      </div>
+      <div class="note">
+        🧬 L'unwrap avviene interamente in memoria locale tramite WebCrypto (<code>PBKDF2-SHA256</code> → <code>AES-GCM 256-bit</code>); usa <strong>Bonifica RAM</strong> al termine dell'estrazione.
+      </div>
+    </div>
+  </details>
+
+  <details class="sec" open>
+    <summary>📊 3. Riepilogo Estrazione &amp; Verifica Integrità (Bunker + UserCache)</summary>
+    <div class="sec-body">
+      <div class="stats">
+        <div class="stat"><div class="k">🛡️ Voci Bunker</div><div class="v" id="stBunker">0</div></div>
+        <div class="stat"><div class="k">🔓 Decifrati OK</div><div class="v" id="stDecrypted">0</div></div>
+        <div class="stat"><div class="k">📦 Voci UserCache</div><div class="v" id="stUserCache">0</div></div>
+        <div class="stat"><div class="k">🧬 Hash UserCache OK</div><div class="v" id="stHashOk">0</div></div>
+        <div class="stat"><div class="k">🚨 Errori / Tag KO</div><div class="v" id="stErr">0</div></div>
+      </div>
+      <div class="row">
+        <button id="btnDownloadAll" class="emerald" type="button" disabled>💾 Scarica pacchetto JSON recuperato</button>
+        <button id="btnDownloadReport" type="button" disabled>📑 Scarica report forense (.json)</button>
+      </div>
+      <div class="note">
+        🔍 Per <strong>UserCache</strong>, <code>HASH_OK</code> conferma la corrispondenza con <code>X-PWA-Hash</code>; <code>HASH_MISMATCH</code> segnala manomissione, metadati alterati o cambio chiave/contesto.
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Store</th>
+            <th>Path</th>
+            <th>MIME</th>
+            <th>Stato</th>
+            <th>Byte</th>
+            <th>Azione</th>
+          </tr>
+        </thead>
+        <tbody id="rowsBody">
+          <tr><td colspan="6" style="color:var(--muted);">Nessun dump caricato.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details class="sec" open>
+    <summary>🖥️ 4. Telemetria &amp; Log Operativo (Pulizia Rapida)</summary>
+    <div class="sec-body">
+      <div class="row" style="margin-top:0; margin-bottom:10px;">
+        <button id="btnClearLog" class="danger" type="button">🗑️ Pulisci log telemetria</button>
+        <button id="btnExportLog" type="button">📤 Esporta log (.txt)</button>
+      </div>
+      <div class="log" id="logBox">[READY] In attesa di un dump JSON o di dump preventivo sul dispositivo...</div>
+    </div>
+  </details>
+</main>
+
+<script>
+(() => {
+  const DOMAIN_TAG = 'PANZER_USERCACHE_SALT_V1';
+  const FIXED_IV = new Uint8Array([
+    0x50, 0x41, 0x4E, 0x5A, 0x45, 0x52,
+    0x55, 0x53, 0x52, 0x53, 0x4C, 0x54
+  ]);
+
+  let currentDump = null;
+  let rawMasterBuf = null;
+  let masterCryptoKey = null;
+  let recoveredItems = [];
+  let reportLog = [];
+
+  const $ = (id) => document.getElementById(id);
+
+  function log(msg) {
+    const ts = new Date().toISOString().slice(11, 19);
+    $('logBox').textContent += `\n[${ts}] ${msg}`;
+    $('logBox').scrollTop = $('logBox').scrollHeight;
+  }
+
+  function clearLog() {
+    const ts = new Date().toISOString().slice(11, 19);
+    $('logBox').textContent = `[${ts}] Log telemetria ripulito.`;
+  }
+
+  function setRamStatus(label, color = '#94a3b8') {
+    const el = $('ramStatus');
+    el.textContent = `RAM: ${label}`;
+    el.style.color = color;
+  }
+
+  function toBytes(val) {
+    if (!val) return new Uint8Array(0);
+    if (Array.isArray(val)) return new Uint8Array(val);
+    if (val instanceof Uint8Array) return val;
+    const bin = atob(val);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function toBase64(bytes) {
+    if (!bytes) return null;
+    let arr;
+    if (bytes instanceof ArrayBuffer) arr = new Uint8Array(bytes);
+    else if (ArrayBuffer.isView(bytes)) arr = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    else arr = new Uint8Array(bytes);
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < arr.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, arr.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function toHex(buf) {
+    const arr = new Uint8Array(buf);
+    return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function wipeRam() {
+    if (rawMasterBuf) {
+      try { new Uint8Array(rawMasterBuf).fill(0); } catch (_) {}
+      rawMasterBuf = null;
+    }
+    masterCryptoKey = null;
+    for (const item of recoveredItems) {
+      if (item.bytes) {
+        try { item.bytes.fill(0); } catch (_) {}
+      }
+    }
+    recoveredItems = [];
+    $('pinInput').value = '';
+    setRamStatus('sterile', '#94a3b8');
+    $('btnDownloadAll').disabled = true;
+    $('btnDownloadReport').disabled = true;
+    log('Bonifica RAM completata (chiavi e buffer azzerati).');
+  }
+
+  async function deriveKekFromPin(pinBytes, saltBytes, iterations) {
+    const baseKey = await crypto.subtle.importKey('raw', pinBytes, 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+  }
+
+  async function computeUserCacheHash(bytes, headers = {}, path = '') {
+    const payloadDigest = await crypto.subtle.digest('SHA-256', bytes);
+    const payloadHex = toHex(payloadDigest);
+    new Uint8Array(payloadDigest).fill(0);
+
+    let vaultSaltHex = '';
+    if (masterCryptoKey) {
+      const domainBytes = new TextEncoder().encode(DOMAIN_TAG);
+      const enc = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: FIXED_IV },
+        masterCryptoKey,
+        domainBytes
+      );
+      domainBytes.fill(0);
+      vaultSaltHex = toHex(enc);
+      new Uint8Array(enc).fill(0);
+    }
+
+    const mime = (headers['Content-Type'] || headers['content-type'] || '').toLowerCase();
+    const date = headers['X-PWA-Date'] || headers['x-pwa-date'] || '';
+    const lastMod = headers['X-PWA-LastMod'] || headers['x-pwa-lastmod'] || '';
+    const canonical = [payloadHex, path, mime, date, lastMod, vaultSaltHex].join('|');
+    const canonBytes = new TextEncoder().encode(canonical);
+    const finalDigest = await crypto.subtle.digest('SHA-256', canonBytes);
+    canonBytes.fill(0);
+    const hex = toHex(finalDigest);
+    new Uint8Array(finalDigest).fill(0);
+    return hex;
+  }
+
+  function constantTimeEqualHex(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    const la = a.toLowerCase();
+    const lb = b.toLowerCase();
+    let diff = 0;
+    for (let i = 0; i < la.length; i++) diff |= la.charCodeAt(i) ^ lb.charCodeAt(i);
+    return diff === 0;
+  }
+
+  function downloadJson(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadItem(idx) {
+    const item = recoveredItems[idx];
+    if (!item || !item.bytes) return;
+    const blob = new Blob([item.bytes], { type: item.mime || 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = (item.path || 'asset.bin').split('/').pop() || 'asset.bin';
+    a.download = safeName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  window.__panzerDownloadItem = downloadItem;
+
+  async function buildDeviceSnapshot() {
+    const dbName = ($('dbNameInput').value || 'PWA_Vault').trim();
+    const storeName = ($('storeNameInput').value || 'keys').trim();
+    const bunkerName = ($('bunkerCacheInput').value || 'PA_PANZER_ENGINE_v7.9.66').trim();
+    const userCacheName = ($('userCacheInput').value || 'user_PA_PANZER_ENGINE_v7.9.66').trim();
+    const iterations = Number($('iterInput').value) || 900000;
+
+    if (!('indexedDB' in window)) throw new Error('IndexedDB non disponibile in questo contesto.');
+
+    const db = await new Promise((res, rej) => {
+      const req = indexedDB.open(dbName);
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error || new Error('Apertura IndexedDB fallita'));
+    });
+
+    const getKey = (k) => new Promise((res) => {
+      if (!db.objectStoreNames.contains(storeName)) return res(null);
+      const tx = db.transaction(storeName, 'readonly');
+      const q = tx.objectStore(storeName).get(k);
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => res(null);
+    });
+
+    const dumpCache = async (name) => {
+      if (!('caches' in window) || !(await caches.has(name))) return [];
+      const cache = await caches.open(name);
+      const reqs = await cache.keys();
+      const out = [];
+      for (const req of reqs) {
+        const resp = await cache.match(req);
+        if (!resp) continue;
+        const buf = await resp.arrayBuffer();
+        const headers = {};
+        resp.headers.forEach((v, k) => headers[k] = v);
+        out.push({ path: new URL(req.url).pathname, headers, bodyBase64: toBase64(buf) });
+      }
+      return out;
+    };
+
+    const vaultSalt = await getKey('vault_salt');
+    const wrappedMaster = await getKey('wrapped_master_key');
+    const bunker = await dumpCache(bunkerName);
+    const userCache = await dumpCache(userCacheName);
+    db.close();
+
+    return {
+      schema: 'panzer-vault-dump-v1',
+      coreVersion: 'v7.9.66+',
+      origin: window.location.origin,
+      createdAt: new Date().toISOString(),
+      kdf: { algorithm: 'PBKDF2-SHA256', iterations },
+      vault: {
+        vault_salt: toBase64(vaultSalt),
+        wrapped_master_key: toBase64(wrappedMaster)
+      },
+      bunker,
+      userCache
+    };
+  }
+
+  $('btnDeviceDump').addEventListener('click', async () => {
+    try {
+      log('Avvio dump preventivo su dispositivo...');
+      const snap = await buildDeviceSnapshot();
+      currentDump = snap;
+      $('btnUnlock').disabled = false;
+      downloadJson(snap, 'panzer_vault_dump_device.json');
+      log(`Dump preventivo completato: Bunker=${snap.bunker.length}, UserCache=${snap.userCache.length}, salt=${snap.vault.vault_salt ? 'OK' : 'MANCANTE'}.`);
+    } catch (err) {
+      log(`ERRORE dump dispositivo: ${err.message} (verifica di essere nella stessa origin della PWA).`);
+    }
+  });
+
+  $('dumpFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      currentDump = JSON.parse(text);
+      if (currentDump?.kdf?.iterations) {
+        $('iterInput').value = Number(currentDump.kdf.iterations) || 900000;
+      }
+      $('btnUnlock').disabled = false;
+      const bCount = (currentDump.bunker || []).length;
+      const uCount = (currentDump.userCache || []).length;
+      log(`Dump caricato: ${file.name} (Bunker: ${bCount}, UserCache: ${uCount}).`);
+    } catch (err) {
+      log(`ERRORE parsing dump: ${err.message}`);
+    }
+  });
+
+  $('btnTemplate').addEventListener('click', () => {
+    downloadJson({
+      schema: 'panzer-vault-dump-v1',
+      coreVersion: 'v7.9.66+',
+      kdf: { algorithm: 'PBKDF2-SHA256', iterations: 900000 },
+      vault: {
+        vault_salt: '<BASE64_16B>',
+        wrapped_master_key: '<BASE64_IV_PLUS_CT>'
+      },
+      bunker: [
+        { path: '/index.html', headers: { 'Content-Type': 'text/html', 'X-PWA-Encrypted': 'true' }, bodyBase64: '<BASE64>' }
+      ],
+      userCache: [
+        { path: '/assets/logo.png', headers: { 'Content-Type': 'image/png', 'X-PWA-Hash': '<HEX>' }, bodyBase64: '<BASE64>' }
+      ]
+    }, 'panzer_vault_dump_schema.json');
+  });
+
+  $('btnExportSnippet').addEventListener('click', async () => {
+    const snippet = $('snippetPreview').textContent;
+    try {
+      await navigator.clipboard.writeText(snippet);
+      log('Snippet di dump preventivo copiato negli appunti.');
+    } catch (_) {
+      log('Impossibile copiare negli appunti automaticamente; copia dal box anteprima.');
+    }
+  });
+
+  $('btnUnlock').addEventListener('click', async () => {
+    if (!currentDump) return;
+    const pin = $('pinInput').value;
+    const iterations = Number($('iterInput').value) || 900000;
+    const pinBytes = new TextEncoder().encode(pin);
+
+    recoveredItems = [];
+    reportLog = [];
+    $('rowsBody').innerHTML = '';
+
+    let decryptedOk = 0;
+    let hashOk = 0;
+    let errCount = 0;
+
+    try {
+      const saltBytes = toBytes(currentDump.vault?.vault_salt);
+      const wrappedBytes = toBytes(currentDump.vault?.wrapped_master_key);
+      if (saltBytes.length < 8 || wrappedBytes.length <= 12) {
+        throw new Error('Materiale vault_salt o wrapped_master_key mancante/invalido.');
+      }
+
+      const kek = await deriveKekFromPin(pinBytes, saltBytes, iterations);
+      rawMasterBuf = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: wrappedBytes.subarray(0, 12) },
+        kek,
+        wrappedBytes.subarray(12)
+      );
+      masterCryptoKey = await crypto.subtle.importKey(
+        'raw',
+        rawMasterBuf,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+      setRamStatus('Master Key sbloccata', '#34d399');
+      log('Master Key sbloccata in RAM tramite PBKDF2 + AES-GCM.');
+
+      const bunker = Array.isArray(currentDump.bunker) ? currentDump.bunker : [];
+      for (const entry of bunker) {
+        const path = entry.path || '(senza path)';
+        const headers = entry.headers || {};
+        const mime = headers['Content-Type'] || headers['content-type'] || 'application/octet-stream';
+        const isEnc = String(headers['X-PWA-Encrypted'] || headers['x-pwa-encrypted'] || '').toLowerCase() === 'true';
+        const raw = toBytes(entry.bodyBase64);
+
+        try {
+          let plainBytes;
+          if (isEnc) {
+            if (raw.length <= 12) throw new Error('Payload cifrato troppo corto');
+            const dec = await crypto.subtle.decrypt(
+              { name: 'AES-GCM', iv: raw.subarray(0, 12) },
+              masterCryptoKey,
+              raw.subarray(12)
+            );
+            plainBytes = new Uint8Array(dec);
+          } else {
+            plainBytes = raw;
+          }
+          decryptedOk++;
+          const idx = recoveredItems.length;
+          recoveredItems.push({ store: 'Bunker', path, mime, encrypted: isEnc, bytes: plainBytes });
+          reportLog.push({ store: 'Bunker', path, status: 'OK', encrypted: isEnc, bytes: plainBytes.length });
+          appendRow('Bunker', path, mime, 'OK', 'b-ok', plainBytes.length, idx);
+        } catch (err) {
+          errCount++;
+          reportLog.push({ store: 'Bunker', path, status: 'ERR', error: err.message });
+          appendRow('Bunker', path, mime, `ERR: ${err.message}`, 'b-err', raw.length, -1);
+        }
+      }
+
+      const userCache = Array.isArray(currentDump.userCache) ? currentDump.userCache : [];
+      for (const entry of userCache) {
+        const path = entry.path || '(senza path)';
+        const headers = entry.headers || {};
+        const mime = headers['Content-Type'] || headers['content-type'] || 'application/octet-stream';
+        const expectedHash = headers['X-PWA-Hash'] || headers['x-pwa-hash'] || '';
+        const raw = toBytes(entry.bodyBase64);
+
+        let badge = 'b-ok';
+        let statusText = 'PLAIN_OK';
+        if (expectedHash) {
+          const computed = await computeUserCacheHash(raw, headers, path);
+          if (constantTimeEqualHex(computed, expectedHash)) {
+            hashOk++;
+            statusText = 'HASH_OK';
+          } else {
+            errCount++;
+            badge = 'b-warn';
+            statusText = 'HASH_MISMATCH';
+          }
+        }
+        const idx = recoveredItems.length;
+        recoveredItems.push({ store: 'UserCache', path, mime, encrypted: false, bytes: raw, status: statusText });
+        reportLog.push({ store: 'UserCache', path, status: statusText, bytes: raw.length });
+        appendRow('UserCache', path, mime, statusText, badge, raw.length, idx);
+      }
+
+      $('stBunker').textContent = String(bunker.length);
+      $('stDecrypted').textContent = String(decryptedOk);
+      $('stUserCache').textContent = String(userCache.length);
+      $('stHashOk').textContent = String(hashOk);
+      $('stErr').textContent = String(errCount);
+
+      $('btnDownloadAll').disabled = recoveredItems.length === 0;
+      $('btnDownloadReport').disabled = reportLog.length === 0;
+      log(`Estrazione completata: Bunker OK ${decryptedOk}/${bunker.length}, UserCache ${userCache.length} (Hash OK ${hashOk}), Errori ${errCount}.`);
+    } catch (err) {
+      errCount++;
+      $('stErr').textContent = String(errCount);
+      setRamStatus('errore unwrap', '#f87171');
+      log(`FALLIMENTO UNWRAP: ${err.message}`);
+    } finally {
+      pinBytes.fill(0);
+    }
+  });
+
+  function appendRow(store, path, mime, status, badgeClass, size, idx) {
+    const tr = document.createElement('tr');
+    const actionHtml = idx >= 0
+      ? `<button type="button" onclick="window.__panzerDownloadItem(${idx})">Scarica</button>`
+      : '-';
+    tr.innerHTML = `
+      <td>${store}</td>
+      <td><code>${path}</code></td>
+      <td>${mime}</td>
+      <td><span class="badge ${badgeClass}">${status}</span></td>
+      <td>${size}</td>
+      <td>${actionHtml}</td>
+    `;
+    $('rowsBody').appendChild(tr);
+  }
+
+  $('btnDownloadAll').addEventListener('click', () => {
+    const payload = {
+      schema: 'panzer-recovered-bundle-v1',
+      extractedAt: new Date().toISOString(),
+      items: recoveredItems.map(it => ({
+        store: it.store,
+        path: it.path,
+        mime: it.mime,
+        encrypted: it.encrypted,
+        status: it.status || 'OK',
+        bytes: it.bytes.length,
+        dataBase64: toBase64(it.bytes)
+      }))
+    };
+    downloadJson(payload, 'panzer_recovered_bundle.json');
+    log('Pacchetto JSON recuperato esportato.');
+  });
+
+  $('btnDownloadReport').addEventListener('click', () => {
+    downloadJson({
+      schema: 'panzer-forensic-report-v1',
+      generatedAt: new Date().toISOString(),
+      entries: reportLog
+    }, 'panzer_forensic_report.json');
+    log('Report forense esportato.');
+  });
+
+  $('btnClearLog').addEventListener('click', clearLog);
+  $('btnExportLog').addEventListener('click', () => {
+    const blob = new Blob([$('logBox').textContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'panzer_telemetry_log.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    log('Log telemetria esportato in .txt.');
+  });
+  $('btnWipe').addEventListener('click', wipeRam);
+})();
+</script>
+</body>
+</html>
