@@ -4542,7 +4542,9 @@
       let foundTagHit = null;
 
       /**
-       * 🟩🔎 Apre il popup con il dettaglio del tag 64×64 (celle 4×4 ingrandite). Chiusura: ✕, Esc o clic fuori.
+       * 🟩🔎 Apre il popup con il dettaglio del tag 64×64 (celle 4×4 ingrandite).
+       * Sovrappone bordi colorati per zona payload + legenda colori.
+       * Chiusura: ✕, Esc o clic fuori.
        * @param {{tag:HTMLCanvasElement, title:string, note:string}} info Dati del tag trovato.
        * @returns {void}
        */
@@ -4559,20 +4561,121 @@
         head.className = 'tag-modal__head';
         const title = document.createElement('span');
         title.textContent = info.title;
+        const headBtns = document.createElement('div');
+        headBtns.style.cssText = 'display:inline-flex;align-items:center;gap:8px;flex:none;';
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'tag-modal__close';
+        toggleBtn.title = 'Passa tra vista bianco/nero (solo residuo) e vista a colori con zone payload';
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'tag-modal__close';
         close.textContent = '✕ Chiudi';
         close.title = 'Chiude il dettaglio del tag (Esc)';
-        head.append(title, close);
+        headBtns.append(toggleBtn, close);
+        head.append(title, headBtns);
         const cv = document.createElement('canvas');
         cv.width = 512; cv.height = 512;
         const cx = cv.getContext('2d');
-        if (cx) { cx.imageSmoothingEnabled = false; cx.drawImage(info.tag, 0, 0, info.tag.width, info.tag.height, 0, 0, 512, 512); }
+
+        // 🗺️ Mappa inversa: bit → cella 16×16 (INDICES_256: cella → bit)
+        const bitToCell = new Uint16Array(PAYLOAD_BITS);
+        for (let c = 0; c < PANZER_TOTAL_SUB; c++) bitToCell[INDICES_256[c]] = c;
+
+        // Zone del payload (byte → bit) — colori ad alto contrasto su grigio
+        const zones = [
+          { bits0: 0,   bits1: 16,  color: '#FFFFFF', fill: 'rgba(255,255,255,0.22)' }, // HDR
+          { bits0: 16,  bits1: 48,  color: '#FF00FF', fill: 'rgba(255,0,255,0.28)' },   // DEV-ID
+          { bits0: 48,  bits1: 72,  color: '#FF2020', fill: 'rgba(255,32,32,0.28)' },   // SID
+          { bits0: 72,  bits1: 104, color: '#FFD400', fill: 'rgba(255,212,0,0.30)' },   // DATA/ORA
+          { bits0: 104, bits1: 176, color: '#00E5FF', fill: 'rgba(0,229,255,0.28)' },   // ENTE/PA
+          { bits0: 176, bits1: 224, color: '#39FF14', fill: 'rgba(57,255,20,0.22)' },   // ECC
+          { bits0: 224, bits1: 256, color: '#FF8C00', fill: 'rgba(255,140,0,0.24)' }    // CRC32
+        ];
+        const cellPx = 512 / PANZER_N_SUB;
+
+        let colorMode = true; // true = zone colorate, false = solo B/N
+
+        const drawTagView = () => {
+          if (!cx) return;
+          cx.imageSmoothingEnabled = false;
+          cx.clearRect(0, 0, 512, 512);
+          cx.drawImage(info.tag, 0, 0, info.tag.width, info.tag.height, 0, 0, 512, 512);
+          if (!colorMode) return;
+          for (const z of zones) {
+            for (let b = z.bits0; b < z.bits1; b++) {
+              const c = bitToCell[b];
+              const sc = c % PANZER_N_SUB;
+              const sr = (c / PANZER_N_SUB) | 0;
+              const x = sc * cellPx;
+              const y = sr * cellPx;
+              cx.fillStyle = z.fill;
+              cx.fillRect(x + 0.5, y + 0.5, cellPx - 1, cellPx - 1);
+              cx.strokeStyle = z.color;
+              cx.lineWidth = 2.25;
+              cx.strokeRect(x + 1, y + 1, cellPx - 2, cellPx - 2);
+            }
+          }
+          cx.strokeStyle = 'rgba(0,0,0,0.35)';
+          cx.lineWidth = 0.6;
+          for (let i = 0; i <= PANZER_N_SUB; i++) {
+            const p = i * cellPx;
+            cx.beginPath(); cx.moveTo(p, 0); cx.lineTo(p, 512); cx.stroke();
+            cx.beginPath(); cx.moveTo(0, p); cx.lineTo(512, p); cx.stroke();
+          }
+        };
+
+        const syncToggleUi = () => {
+          toggleBtn.textContent = colorMode ? '⬛ Solo B/N' : '🎨 Zone colori';
+          legendWrap.style.display = colorMode ? '' : 'none';
+          note.textContent = colorMode
+            ? (info.note + ' · Vista zone colorate: i bordi delimitano ENTE, DATA/ORA, DEV-ID, SID, ECC, CRC (INDICES_256).')
+            : (info.note + ' · Vista bianco/nero: solo residuo High-Pass, senza overlay.');
+        };
+
+        // 🎨 Legenda colori ad alto contrasto
+        const legendWrap = document.createElement('div');
+        legendWrap.style.cssText = 'margin-top:10px;padding:8px 10px;border-radius:8px;background:#0b111c;border:1px solid var(--border);';
+        const legendTitle = document.createElement('div');
+        legendTitle.style.cssText = 'font:600 11px/1.3 var(--sans);color:var(--text);margin-bottom:6px;';
+        legendTitle.textContent = '🎨 Legenda colori (alto contrasto) · 1 cella 4×4 = 1 bit';
+        const legend = document.createElement('div');
+        legend.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px 12px;font:11px/1.35 var(--sans);color:var(--muted);';
+        const legendItems = [
+          ['#FFFFFF', 'HDR', 'OS / core (byte 0–1)'],
+          ['#FF00FF', 'DEV-ID', 'dispositivo (byte 2–5)'],
+          ['#FF2020', 'SID', 'sessione (byte 6–8)'],
+          ['#FFD400', 'DATA/ORA', 'timestamp (byte 9–12)'],
+          ['#00E5FF', 'ENTE (PA)', 'codice ente (byte 13–21)'],
+          ['#39FF14', 'ECC', 'parità Reed-Solomon (byte 22–27)'],
+          ['#FF8C00', 'CRC32', 'checksum (byte 28–31)']
+        ];
+        for (const [col, lab, tip] of legendItems) {
+          const item = document.createElement('span');
+          item.title = tip;
+          item.style.cssText = 'display:inline-flex;align-items:center;gap:5px;white-space:nowrap;';
+          const sw = document.createElement('span');
+          sw.style.cssText = `display:inline-block;width:12px;height:12px;border-radius:2px;background:${col};border:1px solid #000;box-shadow:0 0 0 1px rgba(255,255,255,0.35);flex:none;`;
+          const tx = document.createElement('span');
+          tx.textContent = lab;
+          item.append(sw, tx);
+          legend.appendChild(item);
+        }
+        legendWrap.append(legendTitle, legend);
+
         const note = document.createElement('div');
         note.className = 'tag-modal__note';
-        note.textContent = info.note;
-        box.append(head, cv, note);
+
+        toggleBtn.addEventListener('click', () => {
+          colorMode = !colorMode;
+          drawTagView();
+          syncToggleUi();
+        });
+
+        drawTagView();
+        syncToggleUi();
+
+        box.append(head, cv, legendWrap, note);
         overlay.appendChild(box);
         const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeModal(); } };
         const closeModal = () => {
