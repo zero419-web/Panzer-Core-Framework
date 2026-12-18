@@ -1199,7 +1199,39 @@
 <br>
 
 <details>
-<summary><strong>🔬🧬 NOVITÀ v4.2 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — auto-calibrazione prospettica & allineamento branding)</strong></summary>
+<summary><strong>🔬🧬 NOVITÀ v4.2 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — auto-calibrazione prospettica & allineamento branding — vista «Zone + bit», evidenziazione ECC &amp; azzeramento bit)</strong></summary>
+<br>
+
+- 🔢🟩 **Vista «Zone + bit» nel Popup del Tag 64×64 (<code>openTagModal</code>, <code>showFoundResidual</code>):** <br> Esteso il toggle del popup di ispezione del tag a **3 stati** (con passaggio tramite il pulsante in alto che mostra sempre la vista successiva, fino a <code>🔢 Zone + bit</code>) e legenda nascosta solo nella modalità <em>«Solo B/N»</em>. In <em>«Zone + bit»</em> ogni cella mostra centrato il bit decodificato (<code>0</code> o <code>1</code>) in glifo bianco con alone nero (monospace bold <code>13px</code>). I bit vengono letti direttamente dalla memoria già popolata in <code>foundTagHit</code>, quindi il cambio vista non ricalcola la decodifica.
+
+  - ℹ️ **Cosa fa:** sovrappone alle celle del tag 64×64 i 256 bit effettivamente decodificati, permettendo di verificare a occhio nudo DEV-ID, SID ed ENTE (riordinando le celle azzurre con <code>INDICES_256</code>).
+
+  - ℹ️ **Perché è stato fatto:** rende trasparente e controllabile visivamente la corrispondenza tra le celle del watermark e i valori mostrati nella tabella forense, senza basarsi sul solo livello di grigio del residuo.
+
+<br>
+
+- 🧮🔴 **Bit Post-ECC &amp; Evidenziazione Correzioni (<code>parsePayload32</code>, <code>searchFolded</code>):** <br> Aggiornata <code>parsePayload32</code> per restituire anche <code>fixedPayload</code> (il payload finale a 32 byte dopo la correzione ECC, lo stesso da cui viene popolata la tabella) e aggiornata <code>searchFolded</code> (dentro <code>decodePhase</code>) per salvare i 256 <code>bits</code> con la stessa regola dei voti (<code>votes[k] &gt;= 0</code> vale <code>1</code>, altrimenti <code>0</code>). I bit mostrati nel popup sono quelli <strong>post-ECC</strong>: se l'ECC ha corretto un bit rispetto al voto grezzo, il glifo viene colorato in <strong>rosso</strong> e la nota sotto il tag segnala il numero di bit corretti.
+
+  - ℹ️ **Cosa fa:** allinea i bit visualizzati nel tag al risultato finale della tabella e mette immediatamente in evidenza i singoli bit riparati dall'algoritmo ECC.
+
+  - ℹ️ **Perché è stato fatto:** evita discrepanze visive tra la griglia del tag e i campi decodificati e mostra chiaramente all'operatore dove è intervenuta la correzione degli errori.
+
+<br>
+
+- 🧹🔒 **Azzeramento Esplicito dei Bit in Memoria (<code>clearFoundTagHit</code>):** <br> Introdotta la funzione <code>clearFoundTagHit()</code> che azzera l'array <code>bits</code> prima di rimuovere il riferimento a <code>foundTagHit</code>, sostituendo i tre precedenti assegnamenti diretti <code>foundTagHit = null</code>.
+
+  - ℹ️ **Cosa fa:** pulisce in modo ordinato i bit estratti del tag ogni volta che il riscontro viene scartato o bonificato.
+
+  - ℹ️ **Perché è stato fatto:** mantiene coerente la politica di bonifica della RAM (zero-out esplicito) su tutte le strutture dati che conservano informazioni del watermark.
+
+<br>
+
+- 🧪 **Esito di verifica sul campo (test automatico su foto WhatsApp):** <br> Verificata su browser automatico con la foto 1 di WhatsApp: leggendo i glifi direttamente dal canvas si ottengono DEV-ID <code>67789E14</code>, SID <code>32A34A</code>, ente <code>PA (SR)</code> e data <code>17/12/2026 11:50:01</code>, tutti coincidenti con la tabella (con <strong>1 bit corretto dall'ECC</strong> evidenziato in rosso).
+
+  - ℹ️ **Cosa fa:** documenta un caso reale di riscontro visivo bit-per-bit allineato al payload estratto.
+
+  - ℹ️ **Perché è stato fatto:** fissa il comportamento atteso della nuova vista e conferma l'allineamento tra canvas, decoder ed ECC.
+
 <br>
 
 - 🎯📐 **Auto-Calibrazione Prospettica (`detectScreenQuad`, `calibratePerspective`, `buildCalibratedCandidates`, `gridStrengthSquare`, `warpQuadGray`, `unitToQuad`):** <br> Introdotto lo stadio di rettifica prospettica guidata dalla "forza della griglia" a celle quadrate (`gridStrengthSquare` su FFT 2D/autocorrelazione), con rilevamento automatico del quadrilatero schermo/documento (`detectScreenQuad`), discesa a coordinate sugli angoli e sulle proporzioni di uscita (`calibratePerspective`) e riprova immediata di `runGridLock` / `runPhotoLock` tramite `runCalStage` in `runExtraction`.
