@@ -18,7 +18,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PANZER Break-Glass Vault Extractor — v1.1.0</title>
+<title>PANZER Break-Glass Vault Extractor — v1.1.0-semifinale</title>
 <style>
   :root {
     --bg: #0b0f19;
@@ -138,11 +138,21 @@
   }
   .stat .k { font-size: 0.75rem; color: var(--muted); }
   .stat .v { font-size: 1.15rem; font-weight: 700; color: var(--emerald); margin-top: 2px; }
+  .table-scroll {
+    width: 100%;
+    max-height: 62vh;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    margin-top: 10px;
+  }
   table {
     width: 100%;
+    min-width: 920px;
     border-collapse: collapse;
     font-size: 0.82rem;
-    margin-top: 10px;
+    margin-top: 0;
   }
   th, td {
     padding: 8px 10px;
@@ -150,7 +160,27 @@
     text-align: left;
     vertical-align: top;
   }
-  th { color: var(--cyan); background: var(--panel-2); }
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    color: var(--cyan);
+    background: var(--panel-2);
+    white-space: nowrap;
+  }
+  td.col-path {
+    max-width: 420px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  td.col-meta,
+  td.col-action {
+    white-space: nowrap;
+  }
+  .dl-btn {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+  }
   .badge {
     display: inline-block;
     padding: 2px 7px;
@@ -398,24 +428,26 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
         <button id="btnDownloadReport" type="button" disabled>📑 Scarica report forense (.json)</button>
       </div>
       <div class="note">
-        🔍 Per <strong>UserCache</strong>, <code>HASH_OK</code> conferma la corrispondenza con <code>X-PWA-Hash</code>; <code>HASH_MISMATCH</code> segnala manomissione, metadati alterati o cambio chiave/contesto.
+        🔍 Per <strong>UserCache</strong>, <code>HASH_OK</code> conferma la corrispondenza con <code>X-PWA-Hash</code>; <code>HASH_MISMATCH</code> segnala manomissione, metadati alterati o cambio chiave/contesto. Il MIME viene recuperato con catena Header → Magic Bytes → Path → Euristica testo.
       </div>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Store</th>
-            <th>Path</th>
-            <th>MIME</th>
-            <th>Stato</th>
-            <th>Byte</th>
-            <th>Azione</th>
-          </tr>
-        </thead>
-        <tbody id="rowsBody">
-          <tr><td colspan="6" style="color:var(--muted);">Nessun dump caricato.</td></tr>
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Store</th>
+              <th>Path</th>
+              <th>MIME</th>
+              <th>Stato</th>
+              <th>Byte</th>
+              <th>Azione</th>
+            </tr>
+          </thead>
+          <tbody id="rowsBody">
+            <tr><td colspan="6" style="color:var(--muted);">Nessun dump caricato.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </details>
 
@@ -493,6 +525,137 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
     return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
+  function detectMimeFromBytes(bytes) {
+    if (!bytes || bytes.length < 4) return null;
+
+    // %PDF-
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+      return 'application/pdf';
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+      bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+    ) {
+      return 'image/png';
+    }
+    // JPEG: FF D8 FF
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    // GIF87a / GIF89a
+    if (
+      bytes.length >= 6 &&
+      bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
+      (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61
+    ) {
+      return 'image/gif';
+    }
+    // WEBP: RIFF....WEBP
+    if (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    // ZIP / DOCX / XLSX / PPTX
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+      return 'application/zip';
+    }
+    // MP4 / ISO BMFF (ftyp at offset 4)
+    if (
+      bytes.length >= 12 &&
+      bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+    ) {
+      return 'video/mp4';
+    }
+    // OGG
+    if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+      return 'audio/ogg';
+    }
+
+    // Euristica SVG / HTML / JSON / testo UTF-8
+    const sampleLen = Math.min(bytes.length, 512);
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, sampleLen)).trimStart();
+    if (text.startsWith('<svg') || (text.startsWith('<?xml') && text.includes('<svg'))) {
+      return 'image/svg+xml';
+    }
+    if (/^<!doctype html|^<html/i.test(text)) {
+      return 'text/html';
+    }
+    if (text.startsWith('{') || text.startsWith('[')) {
+      try {
+        JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
+        return 'application/json';
+      } catch (_) {}
+    }
+    if (/^[\x09\x0A\x0D\x20-\x7E\u00A0-\uFFFF]+$/.test(text.slice(0, 200))) {
+      return 'text/plain';
+    }
+
+    return null;
+  }
+
+  function inferMimeFromPath(path) {
+    if (!path) return null;
+    const clean = String(path).split('?')[0].toLowerCase();
+    if (clean.endsWith('.pdf')) return 'application/pdf';
+    if (clean.endsWith('.png')) return 'image/png';
+    if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+    if (clean.endsWith('.gif')) return 'image/gif';
+    if (clean.endsWith('.webp')) return 'image/webp';
+    if (clean.endsWith('.svg')) return 'image/svg+xml';
+    if (clean.endsWith('.html') || clean.endsWith('.htm')) return 'text/html';
+    if (clean.endsWith('.js') || clean.endsWith('.mjs')) return 'application/javascript';
+    if (clean.endsWith('.css')) return 'text/css';
+    if (clean.endsWith('.json')) return 'application/json';
+    if (clean.endsWith('.txt') || clean.endsWith('.log')) return 'text/plain';
+    return null;
+  }
+
+  function mimeToExtension(mime) {
+    const map = {
+      'application/pdf': '.pdf',
+      'image/png': '.png',
+      'image/jpeg': '.jpg',
+      'image/gif': '.gif',
+      'image/webp': '.webp',
+      'image/svg+xml': '.svg',
+      'text/html': '.html',
+      'application/javascript': '.js',
+      'text/css': '.css',
+      'application/json': '.json',
+      'application/zip': '.zip',
+      'video/mp4': '.mp4',
+      'audio/ogg': '.ogg',
+      'text/plain': '.txt'
+    };
+    return map[mime] || '.bin';
+  }
+
+  function resolveItemMime(headerMime, bytes, path) {
+    const cleanHeader = headerMime ? String(headerMime).split(';')[0].trim().toLowerCase() : '';
+    const magicMime = detectMimeFromBytes(bytes);
+    const pathMime = inferMimeFromPath(path);
+
+    if (magicMime) return magicMime;
+    if (cleanHeader && cleanHeader !== 'application/octet-stream') return cleanHeader;
+    if (pathMime) return pathMime;
+    return cleanHeader || 'application/octet-stream';
+  }
+
+  function buildDownloadFilename(path, mime) {
+    const raw = (path || 'asset').split('/').pop().split('?')[0] || 'asset';
+    const ext = mimeToExtension(mime);
+    const lower = raw.toLowerCase();
+    if (ext !== '.bin' && !lower.endsWith(ext) && !(ext === '.jpg' && lower.endsWith('.jpeg'))) {
+      return `${raw}${ext}`;
+    }
+    return raw;
+  }
+
   function wipeRam() {
     if (rawMasterBuf) {
       try { new Uint8Array(rawMasterBuf).fill(0); } catch (_) {}
@@ -509,6 +672,7 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
     setRamStatus('sterile', '#94a3b8');
     $('btnDownloadAll').disabled = true;
     $('btnDownloadReport').disabled = true;
+    $('rowsBody').innerHTML = '<tr><td colspan="6" style="color:var(--muted);">RAM bonificata — nessun buffer in memoria.</td></tr>';
     log('Bonifica RAM completata (chiavi e buffer azzerati).');
   }
 
@@ -575,16 +739,25 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
   function downloadItem(idx) {
     const item = recoveredItems[idx];
     if (!item || !item.bytes) return;
-    const blob = new Blob([item.bytes], { type: item.mime || 'application/octet-stream' });
+    const mime = item.mime || 'application/octet-stream';
+    const blob = new Blob([item.bytes], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const safeName = (item.path || 'asset.bin').split('/').pop() || 'asset.bin';
-    a.download = safeName;
+    a.download = buildDownloadFilename(item.path, mime);
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   window.__panzerDownloadItem = downloadItem;
+
+  $('rowsBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action="download"]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.idx);
+    if (Number.isInteger(idx) && idx >= 0) downloadItem(idx);
+  });
 
   async function buildDeviceSnapshot() {
     const dbName = ($('dbNameInput').value || 'PWA_Vault').trim();
@@ -746,7 +919,7 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
       for (const entry of bunker) {
         const path = entry.path || '(senza path)';
         const headers = entry.headers || {};
-        const mime = headers['Content-Type'] || headers['content-type'] || 'application/octet-stream';
+        const headerMime = headers['Content-Type'] || headers['content-type'] || '';
         const isEnc = String(headers['X-PWA-Encrypted'] || headers['x-pwa-encrypted'] || '').toLowerCase() === 'true';
         const raw = toBytes(entry.bodyBase64);
 
@@ -763,15 +936,17 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
           } else {
             plainBytes = raw;
           }
+          const mime = resolveItemMime(headerMime, plainBytes, path);
           decryptedOk++;
           const idx = recoveredItems.length;
           recoveredItems.push({ store: 'Bunker', path, mime, encrypted: isEnc, bytes: plainBytes });
-          reportLog.push({ store: 'Bunker', path, status: 'OK', encrypted: isEnc, bytes: plainBytes.length });
+          reportLog.push({ store: 'Bunker', path, mime, status: 'OK', encrypted: isEnc, bytes: plainBytes.length });
           appendRow('Bunker', path, mime, 'OK', 'b-ok', plainBytes.length, idx);
         } catch (err) {
           errCount++;
-          reportLog.push({ store: 'Bunker', path, status: 'ERR', error: err.message });
-          appendRow('Bunker', path, mime, `ERR: ${err.message}`, 'b-err', raw.length, -1);
+          const fallbackMime = resolveItemMime(headerMime, null, path);
+          reportLog.push({ store: 'Bunker', path, mime: fallbackMime, status: 'ERR', error: err.message });
+          appendRow('Bunker', path, fallbackMime, `ERR: ${err.message}`, 'b-err', raw.length, -1);
         }
       }
 
@@ -779,7 +954,7 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
       for (const entry of userCache) {
         const path = entry.path || '(senza path)';
         const headers = entry.headers || {};
-        const mime = headers['Content-Type'] || headers['content-type'] || 'application/octet-stream';
+        const headerMime = headers['Content-Type'] || headers['content-type'] || '';
         const expectedHash = headers['X-PWA-Hash'] || headers['x-pwa-hash'] || '';
         const raw = toBytes(entry.bodyBase64);
 
@@ -796,9 +971,10 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
             statusText = 'HASH_MISMATCH';
           }
         }
+        const mime = resolveItemMime(headerMime, raw, path);
         const idx = recoveredItems.length;
         recoveredItems.push({ store: 'UserCache', path, mime, encrypted: false, bytes: raw, status: statusText });
-        reportLog.push({ store: 'UserCache', path, status: statusText, bytes: raw.length });
+        reportLog.push({ store: 'UserCache', path, mime, status: statusText, bytes: raw.length });
         appendRow('UserCache', path, mime, statusText, badge, raw.length, idx);
       }
 
@@ -823,17 +999,47 @@ window.PANZER_exportVaultSnapshot = async function(opts = {}) {
 
   function appendRow(store, path, mime, status, badgeClass, size, idx) {
     const tr = document.createElement('tr');
-    const actionHtml = idx >= 0
-      ? `<button type="button" onclick="window.__panzerDownloadItem(${idx})">Scarica</button>`
-      : '-';
-    tr.innerHTML = `
-      <td>${store}</td>
-      <td><code>${path}</code></td>
-      <td>${mime}</td>
-      <td><span class="badge ${badgeClass}">${status}</span></td>
-      <td>${size}</td>
-      <td>${actionHtml}</td>
-    `;
+
+    const tdStore = document.createElement('td');
+    tdStore.className = 'col-meta';
+    tdStore.textContent = store;
+
+    const tdPath = document.createElement('td');
+    tdPath.className = 'col-path';
+    const code = document.createElement('code');
+    code.textContent = path;
+    tdPath.appendChild(code);
+
+    const tdMime = document.createElement('td');
+    tdMime.className = 'col-meta';
+    tdMime.textContent = mime;
+
+    const tdStatus = document.createElement('td');
+    tdStatus.className = 'col-meta';
+    const badge = document.createElement('span');
+    badge.className = `badge ${badgeClass}`;
+    badge.textContent = status;
+    tdStatus.appendChild(badge);
+
+    const tdSize = document.createElement('td');
+    tdSize.className = 'col-meta';
+    tdSize.textContent = String(size);
+
+    const tdAction = document.createElement('td');
+    tdAction.className = 'col-action';
+    if (idx >= 0) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dl-btn';
+      btn.dataset.action = 'download';
+      btn.dataset.idx = String(idx);
+      btn.textContent = 'Scarica decifrato';
+      tdAction.appendChild(btn);
+    } else {
+      tdAction.textContent = '-';
+    }
+
+    tr.append(tdStore, tdPath, tdMime, tdStatus, tdSize, tdAction);
     $('rowsBody').appendChild(tr);
   }
 
