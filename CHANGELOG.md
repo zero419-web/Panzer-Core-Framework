@@ -1199,6 +1199,23 @@
 <br>
 
 <details>
+<summary><strong>🔬🧬 NOVITÀ v4.2 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — auto-calibrazione prospettica & allineamento branding)</strong></summary>
+<br>
+
+- 🎯📐 **Auto-Calibrazione Prospettica (`detectScreenQuad`, `calibratePerspective`, `buildCalibratedCandidates`, `gridStrengthSquare`, `warpQuadGray`, `unitToQuad`):** <br> Introdotto lo stadio di rettifica prospettica guidata dalla "forza della griglia" a celle quadrate (`gridStrengthSquare` su FFT 2D/autocorrelazione), con rilevamento automatico del quadrilatero schermo/documento (`detectScreenQuad`), discesa a coordinate sugli angoli e sulle proporzioni di uscita (`calibratePerspective`) e riprova immediata di `runGridLock` / `runPhotoLock` tramite `runCalStage` in `runExtraction`.
+
+  - ℹ️ **Perché è stato fatto:** recupera il reticolo 64×64 anche su riprese fotografiche con distorsione trapezoidale o inclinazione marcata dove il solo crop/deskew lineare non chiude il `CRC32`.
+
+<br>
+
+- 🏷️📝 **Allineamento Branding & Metadati `v4.2`:** <br> Aggiornati intestazione commentata, `<title>` e meta-descrizione del tool standalone a `v4.2` mantenendo CSP restrittiva (`default-src 'none'`), assenza di dipendenze esterne e bonifica RAM (`fill(0)`).
+
+  - ℹ️ **Perché è stato fatto:** mantiene coerenti identificativi di versione, documentazione interna e perimetro di sicurezza dell'ecosistema `Panzer-Core-Framework`.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v4.0 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — scorporo leggero + deskew soft)</strong></summary>
 <br>
 

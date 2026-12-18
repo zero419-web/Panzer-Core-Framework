@@ -1,6 +1,6 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO - v4.0
+  🔬🧬 PANZER ANALISI FORENSE DEMO - v4.2
   
   ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
@@ -38,7 +38,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none';">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v4.0 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v4.2 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -1318,6 +1318,10 @@
           const cores = block28[1];
           const devId = hex2(block28[2]) + hex2(block28[3]) + hex2(block28[4]) + hex2(block28[5]);
           const sid = hex2(block28[6]) + hex2(block28[7]) + hex2(block28[8]);
+          // 🔢 Payload finale a 32 byte (28 byte dopo ECC + CRC32 memorizzato): serve al popup del tag per mostrare i bit
+          const fixedPayload = new Uint8Array(PAYLOAD_BYTES);
+          fixedPayload.set(block28, 0);
+          fixedPayload.set(p.subarray(crcOffset), crcOffset);
           const secs = readUint32BE(block28, TS_OFFSET);
           const d = new Date(Date.UTC(2020, 0, 1, 0, 0, 0) + secs * 1000);
           const dt = pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() +
@@ -1329,7 +1333,8 @@
             summary,
             devId,
             sid,
-            rawLine: formatTabRow(ente, dt, summary, devId, sid)
+            rawLine: formatTabRow(ente, dt, summary, devId, sid),
+            fixedPayload
           };
         } finally {
           block28.fill(0);
@@ -2004,7 +2009,12 @@
           const parsed = parsePayload32(payload, weak);
           if (!parsed) return;
           const conf = margin / PAYLOAD_BITS;
-          if (!best || conf > best.confidence) best = { ...parsed, confidence: conf, phase: [phase % N, (phase / N) | 0] };
+          if (!best || conf > best.confidence) {
+            // 🔢 Bit reali del decoder (decisione dura sui voti) per il popup del tag; nessun ricalcolo successivo
+            const bits = new Uint8Array(PAYLOAD_BITS);
+            for (let k = 0; k < PAYLOAD_BITS; k++) bits[k] = votes[k] >= 0 ? 1 : 0;
+            best = { ...parsed, confidence: conf, phase: [phase % N, (phase / N) | 0], bits };
+          }
         };
         for (let p = 0; p < N * N; p++) margins[p] = castVotes(p);
         const ranked = Array.from(margins.keys()).sort((a, b) => margins[b] - margins[a]);
@@ -3692,6 +3702,184 @@
       };
 
       /**
+       * 🌫️ Kernel gaussiano 5-tap separabile (σ ≈ 1.0), normalizzato.
+       * Usato per anti-aliasing prima del sottocampionamento nella piramide.
+       */
+      const GAUSS5 = [0.0625, 0.25, 0.375, 0.25, 0.0625]; // [1,4,6,4,1]/16
+
+      /**
+       * 🌫️↔️ Convoluzione 1D separabile con kernel GAUSS5 (clamping ai bordi).
+       * @param {Float32Array} src
+       * @param {Float32Array} dst
+       * @param {number} w
+       * @param {number} h
+       * @param {boolean} horizontal true = passa orizzontale, false = verticale
+       * @returns {void}
+       */
+      const gaussConvolve1D = (src, dst, w, h, horizontal) => {
+        const k = GAUSS5;
+        if (horizontal) {
+          for (let y = 0; y < h; y++) {
+            const row = y * w;
+            for (let x = 0; x < w; x++) {
+              let s = 0;
+              for (let t = -2; t <= 2; t++) {
+                const xx = x + t;
+                const cx = xx < 0 ? 0 : (xx >= w ? w - 1 : xx);
+                s += k[t + 2] * src[row + cx];
+              }
+              dst[row + x] = s;
+            }
+          }
+        } else {
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              let s = 0;
+              for (let t = -2; t <= 2; t++) {
+                const yy = y + t;
+                const cy = yy < 0 ? 0 : (yy >= h ? h - 1 : yy);
+                s += k[t + 2] * src[cy * w + x];
+              }
+              dst[y * w + x] = s;
+            }
+          }
+        }
+      };
+
+      /**
+       * 🌫️🧮 Blur gaussiano 2D separabile (due passate 1D).
+       * @param {Float32Array} gray
+       * @param {number} w
+       * @param {number} h
+       * @returns {Float32Array} Nuovo buffer sfocato.
+       */
+      const gaussianBlur2D = (gray, w, h) => {
+        const tmp = new Float32Array(w * h);
+        const out = new Float32Array(w * h);
+        gaussConvolve1D(gray, tmp, w, h, true);
+        gaussConvolve1D(tmp, out, w, h, false);
+        tmp.fill(0);
+        return out;
+      };
+
+      /**
+       * 🔽🌫️ Un ottava di piramide: blur gaussiano + sottocampionamento 2× (ogni 2 pixel).
+       * @param {Float32Array} g
+       * @param {number} w
+       * @param {number} h
+       * @returns {{g: Float32Array, w: number, h: number, owned: boolean}}
+       */
+      const gaussianDownsample2 = (g, w, h) => {
+        if (w < 2 || h < 2) return { g, w, h, owned: false };
+        const blurred = gaussianBlur2D(g, w, h);
+        const nw = Math.floor(w / 2);
+        const nh = Math.floor(h / 2);
+        if (nw < 1 || nh < 1) {
+          blurred.fill(0);
+          return { g, w, h, owned: false };
+        }
+        const out = new Float32Array(nw * nh);
+        for (let y = 0; y < nh; y++) {
+          const sy = y * 2;
+          for (let x = 0; x < nw; x++) {
+            out[y * nw + x] = blurred[sy * w + x * 2];
+          }
+        }
+        blurred.fill(0);
+        return { g: out, w: nw, h: nh, owned: true };
+      };
+
+      /**
+       * 🏔️📐 Costruisce una piramide gaussiana: livello 0 = immagine originale,
+       * ogni livello successivo è un'ottava (½ risoluzione) dopo blur anti-alias.
+       * @param {Float32Array} g Buffer grigio di base.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number} [maxLevels=6] Numero massimo di livelli (incluso lo 0).
+       * @param {number} [minSide=64] Lato minimo sotto il quale si interrompe.
+       * @returns {{levels: Array<{g:Float32Array,w:number,h:number,scale:number,owned:boolean}>, release: Function}}
+       */
+      const buildGaussianPyramid = (g, w, h, maxLevels = 6, minSide = 64) => {
+        const levels = [{ g, w, h, scale: 1, owned: false }];
+        let cw = w, ch = h, cg = g;
+        for (let i = 1; i < maxLevels; i++) {
+          if (Math.min(cw, ch) < minSide * 2) break;
+          const next = gaussianDownsample2(cg, cw, ch);
+          if (!next.owned || next.w < minSide || next.h < minSide) {
+            if (next.owned) next.g.fill(0);
+            break;
+          }
+          // scale = fattore rispetto all'originale: livello i ha pixel che coprono `scale` px originali
+          const scale = levels[0].w / next.w;
+          levels.push({ g: next.g, w: next.w, h: next.h, scale, owned: true });
+          cg = next.g;
+          cw = next.w;
+          ch = next.h;
+        }
+        const release = () => {
+          for (let i = 0; i < levels.length; i++) {
+            if (levels[i].owned && levels[i].g) {
+              levels[i].g.fill(0);
+              levels[i].owned = false;
+            }
+          }
+          levels.length = 0;
+        };
+        return { levels, release };
+      };
+
+      /**
+       * 🏔️🎯 Ottiene (o costruisce in cache) un livello ridotto con anti-alias gaussiano.
+       * Per fattori potenza di 2 usa ottave pure; altrimenti blur + boxDownsample.
+       * Più stabile del solo boxDownsample per la ricerca multi-scala del reticolo 64×64.
+       * @param {Float32Array} g
+       * @param {number} w
+       * @param {number} h
+       * @param {number} f Fattore intero di riduzione (>=1).
+       * @param {Map<number, {g:Float32Array,w:number,h:number,owned:boolean}>} [cache]
+       * @returns {{g:Float32Array,w:number,h:number,owned:boolean}}
+       */
+      const gaussianDownsample = (g, w, h, f, cache = null) => {
+        const factor = Math.max(1, Math.floor(f));
+        if (factor <= 1) return { g, w, h, owned: false };
+        if (cache && cache.has(factor)) return cache.get(factor);
+
+        let result;
+        // Ottave pure 2,4,8,16…: catena gaussiana (anti-alias corretto)
+        if ((factor & (factor - 1)) === 0) {
+          let cur = { g, w, h, owned: false };
+          let step = 1;
+          while (step < factor) {
+            const nextF = step * 2;
+            if (cache && cache.has(nextF)) {
+              cur = cache.get(nextF);
+              step = nextF;
+              continue;
+            }
+            const down = gaussianDownsample2(cur.g, cur.w, cur.h);
+            if (!down.owned) break;
+            if (cache) cache.set(nextF, down);
+            cur = down;
+            step = nextF;
+          }
+          result = cur;
+        } else {
+          // Fattore generico: blur gaussiano + media a blocchi (meno alias del box puro)
+          const blurred = gaussianBlur2D(g, w, h);
+          result = boxDownsample(blurred, w, h, factor);
+          blurred.fill(0);
+          // boxDownsample su buffer non-owned della sorgente originale non vale; il risultato è owned
+          if (!result.owned) {
+            const copy = new Float32Array(result.g);
+            result = { g: copy, w: result.w, h: result.h, owned: true };
+          }
+        }
+
+        if (cache) cache.set(factor, result);
+        return result;
+      };
+
+      /**
        * 🌀🧭 Estrae una finestra ruotata e riscalata: ogni pixel di uscita è campionato in modo bilineare
        * dal piano sorgente, quindi rotazione, ingrandimento e ritaglio avvengono in un solo passaggio.
        * @param {Float32Array} src Piano sorgente.
@@ -3747,7 +3935,7 @@
         const y0 = Math.max(0, Math.min(h - side, Math.round(cyFrac * h - side / 2)));
         const cg = new Float32Array(side * side);
         for (let y = 0; y < side; y++) cg.set(gray.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + side), y * side);
-        const ds = boxDownsample(cg, side, side, f);
+        const ds = gaussianDownsample(cg, side, side, f);
         const g = ds.g;
         const mean = boxBlur2D(g, n, n, 2);
         const energy = new Float32Array(n * n);
@@ -4002,7 +4190,8 @@
         const DEG = Math.PI / 180;
         const levels = new Map();
         const getLevel = (f) => {
-          if (!levels.has(f)) levels.set(f, boxDownsample(baseGray, w, h, f));
+          // Piramide gaussiana / downsample anti-alias (non box puro)
+          if (!levels.has(f)) levels.set(f, gaussianDownsample(baseGray, w, h, f, levels));
           return levels.get(f);
         };
         const centers = [[0.5, 0.5], [0.32, 0.36], [0.68, 0.36], [0.32, 0.7], [0.68, 0.7]];
@@ -4236,7 +4425,8 @@
         const DEG = Math.PI / 180;
         const levels = new Map();
         const getLevel = (f) => {
-          if (!levels.has(f)) levels.set(f, boxDownsample(baseGray, w, h, f));
+          // Piramide gaussiana / downsample anti-alias (non box puro)
+          if (!levels.has(f)) levels.set(f, gaussianDownsample(baseGray, w, h, f, levels));
           return levels.get(f);
         };
         let result = null;
@@ -4424,6 +4614,387 @@
         }
         return result;
       };
+      /* ======================================================================================
+       * 🎯 AUTO-CALIBRAZIONE PROSPETTICA (v5.1)
+       * Il reticolo si legge solo se la prospettiva e' corretta al pixel. Questo stadio:
+       *   1) trova i 4 angoli dello schermo (maschera colore lilla/bianco) o parte dai bordi;
+       *   2) li sposta a piccoli passi massimizzando la "forza della griglia" (stessa misura del tool,
+       *      con la regola delle celle quadrate: passo uguale in orizzontale e verticale);
+       *   3) restituisce l'immagine rettificata, su cui si prova subito l'aggancio del reticolo.
+       * ====================================================================================== */
+
+      /**
+       * 📏 Forza della griglia a celle quadrate: il picco di autocorrelazione deve esistere con lo
+       * STESSO passo sia in orizzontale sia in verticale (minimo dei due), cosi' un'altezza di
+       * uscita sbagliata non puo' simulare una griglia.
+       * @param {Float32Array} g Grigio.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number} pmin Passo minimo accettato (px).
+       * @param {number} pmax Passo massimo accettato (px).
+       * @returns {{s:number,p:number}} Forza e passo del miglior picco.
+       */
+      const gridStrengthSquare = (g, w, h, pmin = 20, pmax = 520) => {
+        if (w < 80 || h < 80) return { s: 0, p: 0 };
+        const mean = boxBlur2D(g, w, h, 2);
+        const res = new Float32Array(w * h);
+        for (let i = 0; i < res.length; i++) res[i] = Math.min(400, (g[i] - mean[i]) ** 2);
+        const local = boxBlur2D(res, w, h, 2);
+        for (let i = 0; i < res.length; i++) res[i] = Math.max(-4, Math.min(4, g[i] - mean[i])) / (1 + local[i] * local[i]);
+        const maxLag = Math.min(GRID_MAX_PERIOD, Math.floor(Math.min(w, h) * 0.6));
+        const tot = [new Float64Array(maxLag + 2), new Float64Array(maxLag + 2)];
+        [true, false].forEach((horizontal, hv) => {
+          const len = horizontal ? w : h, lines = horizontal ? h : w;
+          let size = 1;
+          while (size < len + maxLag + 2) size <<= 1;
+          const re = new Float64Array(size), im = new Float64Array(size), power = new Float64Array(size);
+          for (let l = 0; l < lines; l += 2) {
+            re.fill(0); im.fill(0);
+            for (let k = 0; k < len; k++) re[k] = res[horizontal ? l * w + k : k * w + l];
+            fftInPlace(re, im);
+            for (let k = 0; k < size; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+          }
+          im.fill(0);
+          fftInPlace(power, im);
+          const norm = power[0] || 1;
+          for (let lag = 0; lag < tot[hv].length; lag++) tot[hv][lag] += power[lag] / norm / (1 - lag / len);
+        });
+        const sc2 = tot.map((total) => {
+          const sc = new Float64Array(maxLag + 1);
+          for (let lag = GRID_MIN_PERIOD; lag <= maxLag; lag++) {
+            let sum = 0, n = 0;
+            for (let k = Math.max(8, lag - 20); k <= Math.min(maxLag + 1, lag + 20); k++) { sum += total[k]; n++; }
+            sc[lag] = total[lag] - sum / n;
+          }
+          return sc;
+        });
+        const score = new Float64Array(maxLag + 1);
+        for (let lag = 0; lag <= maxLag; lag++) score[lag] = Math.min(sc2[0][lag], sc2[1][lag]);
+        const peakNear = (lag, tol) => {
+          let best = 0;
+          for (let k = Math.max(GRID_MIN_PERIOD + 1, Math.round(lag - tol)); k <= Math.min(maxLag - 1, Math.round(lag + tol)); k++) {
+            if (score[k] > 0 && score[k] >= score[k - 1] && score[k] > score[k + 1] && (!best || score[k] > score[best])) best = k;
+          }
+          if (!best) return null;
+          const bend = score[best - 1] - 2 * score[best] + score[best + 1];
+          return { p: best + (bend ? 0.5 * (score[best - 1] - score[best + 1]) / bend : 0), s: score[best] };
+        };
+        const seeds = [];
+        for (let lag = GRID_MIN_PERIOD + 1; lag < maxLag; lag++) {
+          if (score[lag] > 0 && score[lag] >= score[lag - 1] && score[lag] > score[lag + 1]) seeds.push(lag);
+        }
+        seeds.sort((a, z) => score[z] - score[a]);
+        let best = { s: 0, p: 0 };
+        for (const seed of seeds.slice(0, 8)) {
+          for (let div = 1; div <= 6 && seed / div >= GRID_MIN_PERIOD; div++) {
+            let period = seed / div, lead = 0, count = 0, num = 0, den = 0;
+            for (let k = 1; k * period <= maxLag; k++) {
+              if (k <= 3) count++;
+              const hit = peakNear(k * period, Math.max(2, 0.02 * period));
+              if (!hit) continue;
+              if (k <= 3) lead += hit.s;
+              num += hit.s * hit.p * k;
+              den += hit.s * k * k;
+              period = num / den;
+            }
+            if (den) {
+              const s = lead / Math.max(2, count);
+              if (period >= pmin && period <= pmax && s > best.s) best = { s, p: period };
+            }
+          }
+        }
+        res.fill(0); mean.fill(0); local.fill(0);
+        return best;
+      };
+
+      /**
+       * 🧮 Mappa unitaria [0,1]² → quadrilatero (TL,TR,BR,BL) come coefficienti proiettivi.
+       * @param {number[][]} q Quattro punti [x,y].
+       * @returns {number[]} [a,b,c,d,e,f,g,h]: X=(au+bv+c)/(gu+hv+1), Y=(du+ev+f)/(gu+hv+1).
+       */
+      const unitToQuad = (q) => {
+        const [x0, y0] = q[0], [x1, y1] = q[1], [x2, y2] = q[2], [x3, y3] = q[3];
+        const sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+        if (Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9) return [x1 - x0, x3 - x0, x0, y1 - y0, y3 - y0, y0, 0, 0];
+        const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2;
+        const den = dx1 * dy2 - dx2 * dy1 || 1e-12;
+        const gg = (sx * dy2 - dx2 * sy) / den;
+        const hh = (dx1 * sy - sx * dy1) / den;
+        return [x1 - x0 + gg * x1, x3 - x0 + hh * x3, x0, y1 - y0 + gg * y1, y3 - y0 + hh * y3, y0, gg, hh];
+      };
+
+      /**
+       * 🪟 Rettifica prospettica bilineare di un quadrilatero sorgente in un rettangolo ow×oh.
+       * @param {Float32Array} src Grigio sorgente.
+       * @param {number} sw Larghezza sorgente.
+       * @param {number} sh Altezza sorgente.
+       * @param {number[][]} quad Angoli TL,TR,BR,BL in pixel sorgente.
+       * @param {number} ow Larghezza uscita.
+       * @param {number} oh Altezza uscita.
+       * @returns {Float32Array} Immagine rettificata.
+       */
+      const warpQuadGray = (src, sw, sh, quad, ow, oh) => {
+        const [a, b, c, d, e, f, gg, hh] = unitToQuad(quad);
+        const out = new Float32Array(ow * oh);
+        const du = 1 / Math.max(1, ow - 1), dv = 1 / Math.max(1, oh - 1);
+        for (let y = 0; y < oh; y++) {
+          const v = y * dv;
+          for (let x = 0; x < ow; x++) {
+            const u = x * du;
+            const z = gg * u + hh * v + 1;
+            const X = (a * u + b * v + c) / z, Y = (d * u + e * v + f) / z;
+            const x0 = Math.floor(X), y0 = Math.floor(Y);
+            const fx = X - x0, fy = Y - y0;
+            const xa = x0 < 0 ? 0 : (x0 >= sw ? sw - 1 : x0), xb = x0 + 1 < 0 ? 0 : (x0 + 1 >= sw ? sw - 1 : x0 + 1);
+            const ya = y0 < 0 ? 0 : (y0 >= sh ? sh - 1 : y0), yb = y0 + 1 < 0 ? 0 : (y0 + 1 >= sh ? sh - 1 : y0 + 1);
+            const top = src[ya * sw + xa] * (1 - fx) + src[ya * sw + xb] * fx;
+            const bot = src[yb * sw + xa] * (1 - fx) + src[yb * sw + xb] * fx;
+            out[y * ow + x] = top * (1 - fy) + bot * fy;
+          }
+        }
+        return out;
+      };
+
+      /**
+       * 🖥️ Trova i 4 angoli dello schermo/documento da RGBA (lilla/bianco, esclude cornice scura,
+       * mano e pavimento caldi). Ritorna null se l'immagine e' gia' un ritaglio dello schermo.
+       * @param {Uint8ClampedArray} rgba Pixel RGBA.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {{quad:number[][], touching:number, coverage:number}|null}
+       */
+      const detectScreenQuad = (rgba, w, h) => {
+        const k = Math.max(1, Math.round(Math.max(w, h) / 480));
+        const sw = Math.floor(w / k), sh = Math.floor(h / k);
+        const m = new Float32Array(sw * sh);
+        for (let y = 0; y < sh; y++) {
+          for (let x = 0; x < sw; x++) {
+            const i = ((y * k + (k >> 1)) * w + (x * k + (k >> 1))) * 4;
+            const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+            const v = Math.max(r, g, b), mn = Math.min(r, g, b);
+            m[y * sw + x] = (v > 105 && (b - r) > -18 && (v - mn) < 75) ? 1 : 0;
+          }
+        }
+        const sm = boxBlur2D(m, sw, sh, 3);
+        const mask = new Uint8Array(sw * sh);
+        for (let i = 0; i < mask.length; i++) mask[i] = sm[i] > 0.5 ? 1 : 0;
+        // componente connessa piu' grande
+        const lab = new Int32Array(sw * sh);
+        let bestLab = 0, bestArea = 0, nl = 0;
+        const stack = new Int32Array(sw * sh);
+        for (let s = 0; s < mask.length; s++) {
+          if (!mask[s] || lab[s]) continue;
+          nl++;
+          let sp = 0, area = 0;
+          stack[sp++] = s; lab[s] = nl;
+          while (sp) {
+            const p = stack[--sp]; area++;
+            const x = p % sw, y = (p / sw) | 0;
+            if (x > 0 && mask[p - 1] && !lab[p - 1]) { lab[p - 1] = nl; stack[sp++] = p - 1; }
+            if (x < sw - 1 && mask[p + 1] && !lab[p + 1]) { lab[p + 1] = nl; stack[sp++] = p + 1; }
+            if (y > 0 && mask[p - sw] && !lab[p - sw]) { lab[p - sw] = nl; stack[sp++] = p - sw; }
+            if (y < sh - 1 && mask[p + sw] && !lab[p + sw]) { lab[p + sw] = nl; stack[sp++] = p + sw; }
+          }
+          if (area > bestArea) { bestArea = area; bestLab = nl; }
+        }
+        if (!bestLab) return null;
+        // riempimento buchi: sfondo raggiungibile dal bordo = fuori; il resto e' dentro
+        const outside = new Uint8Array(sw * sh);
+        let sp = 0;
+        const push = (p) => { if (!outside[p] && lab[p] !== bestLab) { outside[p] = 1; stack[sp++] = p; } };
+        for (let x = 0; x < sw; x++) { push(x); push((sh - 1) * sw + x); }
+        for (let y = 0; y < sh; y++) { push(y * sw); push(y * sw + sw - 1); }
+        while (sp) {
+          const p = stack[--sp];
+          const x = p % sw, y = (p / sw) | 0;
+          if (x > 0) push(p - 1);
+          if (x < sw - 1) push(p + 1);
+          if (y > 0) push(p - sw);
+          if (y < sh - 1) push(p + sw);
+        }
+        let area = 0, minX = sw, maxX = 0, minY = sh, maxY = 0;
+        const pts = [];
+        const rowL = new Int32Array(sh).fill(sw), rowR = new Int32Array(sh).fill(-1);
+        const colT = new Int32Array(sw).fill(sh), colB = new Int32Array(sw).fill(-1);
+        for (let y = 0; y < sh; y++) {
+          for (let x = 0; x < sw; x++) {
+            if (outside[y * sw + x]) continue;
+            area++;
+            if (x < rowL[y]) rowL[y] = x;
+            if (x > rowR[y]) rowR[y] = x;
+            if (y < colT[x]) colT[x] = y;
+            if (y > colB[x]) colB[x] = y;
+            if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
+        }
+        for (let y = 0; y < sh; y++) if (rowR[y] >= 0) { pts.push([rowL[y], y], [rowR[y], y]); }
+        for (let x = 0; x < sw; x++) if (colB[x] >= 0) { pts.push([x, colT[x]], [x, colB[x]]); }
+        const coverage = area / (sw * sh);
+        const touching = (minX <= 1 ? 1 : 0) + (maxX >= sw - 2 ? 1 : 0) + (minY <= 1 ? 1 : 0) + (maxY >= sh - 2 ? 1 : 0);
+        if (!pts.length) return null;
+        // angoli: estremi lungo le diagonali (robusto per trapezi con lieve rotazione)
+        let tl = pts[0], br = pts[0], tr = pts[0], bl = pts[0];
+        for (const p of pts) {
+          if (p[0] + p[1] < tl[0] + tl[1]) tl = p;
+          if (p[0] + p[1] > br[0] + br[1]) br = p;
+          if (p[0] - p[1] > tr[0] - tr[1]) tr = p;
+          if (p[0] - p[1] < bl[0] - bl[1]) bl = p;
+        }
+        const cx = (tl[0] + tr[0] + br[0] + bl[0]) / 4, cy = (tl[1] + tr[1] + br[1] + bl[1]) / 4;
+        const inset = 0.012;
+        const quad = [tl, tr, br, bl].map(([x, y]) => [((x + 0.5) + (cx - x) * inset) * k, ((y + 0.5) + (cy - y) * inset) * k]);
+        stack.fill(0); lab.fill(0);
+        return { quad, touching, coverage };
+      };
+
+      /**
+       * 🎯 Calibra la prospettiva massimizzando la forza della griglia (discesa a coordinate su
+       * 8 coordinate degli angoli + proporzioni di uscita). Lavora a risoluzione ridotta.
+       * @param {Float32Array} gray Grigio pieno.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {number[][]} q0 Quad iniziale (TL,TR,BR,BL) a risoluzione piena.
+       * @param {Function} onProgress Callback messaggi.
+       * @param {number} token Token scansione.
+       * @param {number} deadline Timestamp (ms) oltre cui fermarsi.
+       * @returns {Promise<{quad:number[][], ow:number, oh:number, s:number, p:number}|null>}
+       */
+      const calibratePerspective = async (gray, w, h, q0, onProgress, token, deadline) => {
+        const lenp = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const Wn = Math.max(lenp(q0[0], q0[1]), lenp(q0[3], q0[2]));
+        const Hn = Math.max(lenp(q0[0], q0[3]), lenp(q0[1], q0[2]));
+        if (Wn < 160 || Hn < 160) return null;
+        const k = Math.max(1, Math.round(Wn / 370));
+        // sorgente ridotta con media k×k (anti-alias)
+        let sg = gray, sw = w, sh = h;
+        if (k > 1) {
+          sw = Math.floor(w / k); sh = Math.floor(h / k);
+          sg = new Float32Array(sw * sh);
+          for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+            let s = 0;
+            for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) s += gray[(y * k + dy) * w + (x * k + dx)];
+            sg[y * sw + x] = s / (k * k);
+          }
+        }
+        const W = Wn / k, H = Hn / k, span = Math.max(W, H);
+        let q = q0.map(([x, y]) => [x / k, y / k]);
+        let ws = 1, hs = 1;
+        let evals = 0, lastTick = Date.now();
+        const evalAt = (qq, wws, hhs) => {
+          const ow = Math.round(W * wws), oh = Math.round(H * hhs);
+          if (ow < 120 || oh < 120) return { s: 0, p: 0 };
+          const im = warpQuadGray(sg, sw, sh, qq, ow, oh);
+          const r = gridStrengthSquare(im, ow, oh, 20, 400);
+          im.fill(0);
+          evals++;
+          return r;
+        };
+        const timeUp = () => Date.now() > deadline;
+        const yieldUi = async (msg) => {
+          if (Date.now() - lastTick > 250) {
+            onProgress(msg);
+            await tick();
+            lastTick = Date.now();
+          }
+        };
+        // multi-partenza sulle proporzioni di uscita
+        const starts = [];
+        for (const a of [1, 1.02, 1.04]) for (const b of [1, 1.03, 1.06, 1.09, 1.12]) {
+          const r = evalAt(q, a, b);
+          starts.push({ s: r.s, p: r.p, ws: a, hs: b });
+        }
+        starts.sort((x, z) => z.s - x.s);
+        const descend = async (qq, wws, hhs, cur, steps) => {
+          let best = cur;
+          for (const step of steps) {
+            for (let round = 0; round < 8; round++) {
+              let improved = false;
+              for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) for (const sg2 of [1, -1]) {
+                if (isScanCancelled(token) || timeUp()) return { q: qq, ws: wws, hs: hhs, best };
+                const c = qq.map((pt) => pt.slice());
+                c[i][j] += sg2 * step;
+                const r = evalAt(c, wws, hhs);
+                if (r.s > best.s + 1e-5) { best = r; qq = c; improved = true; }
+                await yieldUi('🎯 Calibrazione prospettiva · forza griglia ' + best.s.toFixed(4) + ' · passo ' + (best.p || 0).toFixed(1) + ' px');
+              }
+              for (const which of [0, 1]) for (const sg2 of [1, -1]) {
+                const nw = which === 0 ? wws + sg2 * step / span * 2 : wws;
+                const nh = which === 1 ? hhs + sg2 * step / span * 2 : hhs;
+                const r = evalAt(qq, nw, nh);
+                if (r.s > best.s + 1e-5) { best = r; wws = nw; hhs = nh; improved = true; }
+              }
+              if (!improved) break;
+            }
+          }
+          return { q: qq, ws: wws, hs: hhs, best };
+        };
+        const coarse = [span * 0.012, span * 0.006, span * 0.003];
+        let res = null;
+        for (const st of starts.slice(0, 3)) {
+          if (isScanCancelled(token) || timeUp()) break;
+          const r = await descend(q.map((pt) => pt.slice()), st.ws, st.hs, { s: st.s, p: st.p }, coarse);
+          if (!res || r.best.s > res.best.s) res = r;
+        }
+        if (!res) return null;
+        if (!isScanCancelled(token) && !timeUp()) {
+          res = await descend(res.q, res.ws, res.hs, res.best, [span * 0.0015, 0.6, 0.3]);
+        }
+        return {
+          quad: res.q.map(([x, y]) => [x * k, y * k]),
+          ow: Math.round(Wn * res.ws), oh: Math.round(Hn * res.hs),
+          s: res.best.s, p: res.best.p * k
+        };
+      };
+
+      /**
+       * 🧭 Stadio completo: quad automatico (schermo intero) oppure bordi + rotazioni (foto gia'
+       * ritagliata) → calibrazione → immagine rettificata a piena risoluzione.
+       * @param {Float32Array} gray Grigio pieno.
+       * @param {Uint8ClampedArray} rgba RGBA pieno.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Function} onProgress Callback messaggi.
+       * @param {number} token Token scansione.
+       * @param {number} [budgetMs=110000] Tempo massimo totale.
+       * @returns {Promise<Array<{g:Float32Array,w:number,h:number,s:number,p:number,label:string}>>} Candidati, migliori prima.
+       */
+      const buildCalibratedCandidates = async (gray, rgba, w, h, onProgress, token, budgetMs = 110000) => {
+        const t0 = Date.now();
+        const out = [];
+        const det = detectScreenQuad(rgba, w, h);
+        const starts = [];
+        const full = [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]];
+        if (det && det.touching <= 1 && det.coverage <= 0.8) {
+          starts.push({ label: 'schermo rilevato', quad: det.quad });
+        } else {
+          const ang = estimateDocumentSkewAngle(gray, w, h);
+          const rot = (deg, shrink) => {
+            const cx = (w - 1) / 2, cy = (h - 1) / 2, t = deg * Math.PI / 180;
+            return full.map(([x, y]) => {
+              const dx = (x - cx) * shrink, dy = (y - cy) * shrink;
+              return [cx + dx * Math.cos(t) - dy * Math.sin(t), cy + dx * Math.sin(t) + dy * Math.cos(t)];
+            });
+          };
+          starts.push({ label: 'bordi', quad: rot(0, 1) });
+          if (Math.abs(ang) > 0.3) {
+            starts.push({ label: 'ruotata ' + ang.toFixed(1) + '°', quad: rot(ang, 0.97) });
+            starts.push({ label: 'ruotata ' + (-ang).toFixed(1) + '°', quad: rot(-ang, 0.97) });
+          }
+        }
+        const per = Math.max(15000, Math.floor(budgetMs / starts.length));
+        for (const st of starts) {
+          if (isScanCancelled(token) || Date.now() - t0 > budgetMs) break;
+          const r = await calibratePerspective(gray, w, h, st.quad, onProgress, token, Math.min(t0 + budgetMs, Date.now() + per));
+          if (!r) continue;
+          onProgress('🎯 Calibrazione (' + st.label + ') · forza ' + r.s.toFixed(4) + ' · rettifica a piena risoluzione');
+          await tick();
+          const g = warpQuadGray(gray, w, h, r.quad, r.ow, r.oh);
+          out.push({ g, w: r.ow, h: r.oh, s: r.s, p: r.p, label: st.label });
+        }
+        out.sort((a, z) => z.s - a.s);
+        return out;
+      };
+
       /**
        * 🧲⚡ Aggancio griglia: per ogni pagina rilevata misura il passo e verifica solo le scale vicine.
        * @async
@@ -4505,7 +5076,7 @@
         try {
           if (top.photo) {
             const ph = top.photo;
-            const lv = boxDownsample(baseGray, w, h, ph.f);
+            const lv = gaussianDownsample(baseGray, w, h, ph.f);
             const size = 440;
             const pl = samplePlane(lv.g, lv.w, lv.h, ph.cx / ph.f, ph.cy / ph.f, top.scale * ph.f, ph.theta, size, size);
             const bl = boxBlur2D(pl, size, size, 8);
@@ -4540,6 +5111,14 @@
 
       /** Ultimo riquadro verde disegnato: poligono in pixel canvas + miniatura del tag + testo (per il popup). */
       let foundTagHit = null;
+      /** 🧹 Azzera i bit salvati nel riquadro verde e lo dimentica (bonifica RAM). */
+      const clearFoundTagHit = () => {
+        if (foundTagHit) {
+          if (foundTagHit.bits) foundTagHit.bits.fill(0);
+          if (foundTagHit.payload) foundTagHit.payload.fill(0);
+        }
+        foundTagHit = null;
+      };
 
       /**
        * 🟩🔎 Apre il popup con il dettaglio del tag 64×64 (celle 4×4 ingrandite).
@@ -4566,7 +5145,7 @@
         const toggleBtn = document.createElement('button');
         toggleBtn.type = 'button';
         toggleBtn.className = 'tag-modal__close';
-        toggleBtn.title = 'Passa tra vista bianco/nero (solo residuo) e vista a colori con zone payload';
+        toggleBtn.title = 'Cambia vista: solo bianco/nero → zone colori → zone + bit 0/1 (se disponibili)';
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'tag-modal__close';
@@ -4594,14 +5173,31 @@
         ];
         const cellPx = 512 / PANZER_N_SUB;
 
-        let colorMode = true; // true = zone colorate, false = solo B/N
+        // 🔢 Bit reali del decoder: payload finale dopo ECC (coerente con la tabella); i voti grezzi servono a evidenziare i bit corretti dall'ECC
+        const hasBits = (info.payload instanceof Uint8Array && info.payload.length === PAYLOAD_BYTES) ||
+          (info.bits instanceof Uint8Array && info.bits.length === PAYLOAD_BITS);
+        const shownBits = new Uint8Array(PAYLOAD_BITS);
+        const eccFixed = new Uint8Array(PAYLOAD_BITS);
+        let nFixed = 0;
+        if (hasBits) {
+          for (let k = 0; k < PAYLOAD_BITS; k++) {
+            const raw = info.bits ? info.bits[k] : null;
+            const fin = info.payload ? ((info.payload[k >> 3] >> (7 - (k & 7))) & 1) : raw;
+            shownBits[k] = fin;
+            if (raw !== null && raw !== fin) { eccFixed[k] = 1; nFixed++; }
+          }
+        }
+        // Vista: 0 = solo B/N, 1 = zone colori, 2 = zone + bit 0/1 (solo se i bit sono disponibili)
+        const VIEW_BN = 0, VIEW_ZONE = 1, VIEW_BITS = 2;
+        let viewMode = VIEW_ZONE;
+        const nextView = () => (viewMode === VIEW_BN ? VIEW_ZONE : (viewMode === VIEW_ZONE ? (hasBits ? VIEW_BITS : VIEW_BN) : VIEW_BN));
 
         const drawTagView = () => {
           if (!cx) return;
           cx.imageSmoothingEnabled = false;
           cx.clearRect(0, 0, 512, 512);
           cx.drawImage(info.tag, 0, 0, info.tag.width, info.tag.height, 0, 0, 512, 512);
-          if (!colorMode) return;
+          if (viewMode === VIEW_BN) return;
           for (const z of zones) {
             for (let b = z.bits0; b < z.bits1; b++) {
               const c = bitToCell[b];
@@ -4623,14 +5219,40 @@
             cx.beginPath(); cx.moveTo(p, 0); cx.lineTo(p, 512); cx.stroke();
             cx.beginPath(); cx.moveTo(0, p); cx.lineTo(512, p); cx.stroke();
           }
+          if (viewMode === VIEW_BITS && hasBits) {
+            // 🔢 Un solo glifo "0"/"1" al centro di ogni cella (nero con alone bianco → bianco con alone nero per leggibilita')
+            cx.font = 'bold 13px ui-monospace, Menlo, Consolas, monospace';
+            cx.textAlign = 'center';
+            cx.textBaseline = 'middle';
+            cx.lineJoin = 'round';
+            cx.lineWidth = 3.5;
+            for (let c = 0; c < PANZER_TOTAL_SUB; c++) {
+              const b = INDICES_256[c];
+              const ch = shownBits[b] ? '1' : '0';
+              const gx = (c % PANZER_N_SUB) * cellPx + cellPx / 2;
+              const gy = ((c / PANZER_N_SUB) | 0) * cellPx + cellPx / 2 + 0.5;
+              cx.strokeStyle = 'rgba(0,0,0,0.95)';
+              cx.strokeText(ch, gx, gy);
+              cx.fillStyle = eccFixed[b] ? '#ff5252' : '#ffffff';
+              cx.fillText(ch, gx, gy);
+            }
+          }
         };
 
         const syncToggleUi = () => {
-          toggleBtn.textContent = colorMode ? '⬛ Solo B/N' : '🎨 Zone colori';
-          legendWrap.style.display = colorMode ? '' : 'none';
-          note.textContent = colorMode
-            ? (info.note + ' · Vista zone colorate: i bordi delimitano ENTE, DATA/ORA, DEV-ID, SID, ECC, CRC (INDICES_256).')
-            : (info.note + ' · Vista bianco/nero: solo residuo High-Pass, senza overlay.');
+          const nv = nextView();
+          toggleBtn.textContent = nv === VIEW_BN ? '⬛ Solo B/N' : (nv === VIEW_ZONE ? '🎨 Zone colori' : '🔢 Zone + bit');
+          toggleBtn.title = 'Vista attuale: ' + (viewMode === VIEW_BN ? 'solo B/N' : (viewMode === VIEW_ZONE ? 'zone colori' : 'zone + bit')) + ' · clic per passare a: ' + toggleBtn.textContent.slice(2);
+          legendWrap.style.display = viewMode === VIEW_BN ? 'none' : '';
+          if (viewMode === VIEW_BN) {
+            note.textContent = info.note + ' · Vista bianco/nero: solo residuo High-Pass, senza overlay.';
+          } else if (viewMode === VIEW_ZONE) {
+            note.textContent = info.note + ' · Vista zone colorate: i bordi delimitano ENTE, DATA/ORA, DEV-ID, SID, ECC, CRC (INDICES_256).' +
+              (hasBits ? '' : ' · Bit non disponibili per questo risultato: la vista "Zone + bit" è disattivata.');
+          } else {
+            note.textContent = info.note + ' · Zone + bit: ogni cella mostra il bit decodificato (0/1) del payload verificato dal CRC32.' +
+              (nFixed ? ' In rosso: ' + nFixed + ' bit corretti dall\'ECC (il voto grezzo era diverso).' : '');
+          }
         };
 
         // 🎨 Legenda colori ad alto contrasto
@@ -4667,7 +5289,7 @@
         note.className = 'tag-modal__note';
 
         toggleBtn.addEventListener('click', () => {
-          colorMode = !colorMode;
+          viewMode = nextView();
           drawTagView();
           syncToggleUi();
         });
@@ -4750,7 +5372,7 @@
         const where = block ? ` · 🟩 tag 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})` : '';
         const cap = caption + where;
         // Prima il dettaglio alla scala vincente: se la panoramica fallisce resta almeno quello
-        foundTagHit = null;
+        clearFoundTagHit();
         resCanvas.classList.remove('has-tag');
         resCanvas.removeAttribute('title');
         renderFoundDetail(baseGray, w, h, top, cap);
@@ -4758,7 +5380,7 @@
         try {
           // Panoramica: l'immagine intera ridotta a ~440 px, residuo normalizzato per contrasto
           const f = Math.max(1, Math.ceil(Math.max(w, h) / 440));
-          lv = boxDownsample(baseGray, w, h, f);
+          lv = gaussianDownsample(baseGray, w, h, f);
           const blur = boxBlur2D(lv.g, lv.w, lv.h, 3);
           const hp = new Float32Array(lv.w * lv.h);
           let acc = 0;
@@ -4781,7 +5403,7 @@
           const rx0 = Math.max(0, block.ix - 5) * N, ry0 = Math.max(0, block.iy - 5) * N;
           const rw = Math.min(reg * N, Math.floor((pw - rx0) / N) * N + (pw - rx0) % N) , rh = Math.min(reg * N, Math.floor((ph2 - ry0) / N) * N + (ph2 - ry0) % N);
           const fz = Math.max(1, Math.floor(0.7 / scale));
-          lv2 = boxDownsample(baseGray, w, h, fz);
+          lv2 = gaussianDownsample(baseGray, w, h, fz);
           const mid = toSrc(rx0 + rw / 2, ry0 + rh / 2);
           const plane = samplePlane(lv2.g, lv2.w, lv2.h, mid[0] / fz, mid[1] / fz, scale * fz, ph ? ph.theta : 0, rw, rh);
           const F = foldEdgeWeighted(plane, rw, rh);
@@ -4819,6 +5441,9 @@
             mx: pts.reduce((acc, q) => acc + q[0], 0) / 4,
             my: pts.reduce((acc, q) => acc + q[1], 0) / 4,
             tag,
+            bits: top.bits instanceof Uint8Array && top.bits.length === PAYLOAD_BITS ? new Uint8Array(top.bits) : null,
+            payload: top.fixedPayload instanceof Uint8Array && top.fixedPayload.length === PAYLOAD_BYTES ? new Uint8Array(top.fixedPayload) : null,
+            phase: phase ? phase.slice() : null,
             title: `🟩 Tag forense 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})`,
             note: `Blocco valido (fase ${block.ox}, ${block.oy}) · 16×16 celle da 4×4 px, ogni cella è un bit del payload. Immagine: residuo High-Pass ripiegato su 64×64 e allineato alla fase del decoder.`
           };
@@ -4847,7 +5472,7 @@
         }
 
         const currentToken = ++scanToken;
-        foundTagHit = null;
+        clearFoundTagHit();
         resCanvas.classList.remove('has-tag');
         isRunning = true;
         setImageInputLock(true);
@@ -4887,6 +5512,35 @@
           const previewState = { rendered: false };
           let top = null;
 
+          // 🎯 Auto-calibrazione prospettica: rettifica l'immagine massimizzando la griglia e riprova i lock rapidi
+          let calCands = null;
+          let calDone = false;
+          const runCalStage = async () => {
+            if (calDone || top || isScanCancelled(currentToken)) return;
+            calDone = true;
+            try {
+              if (typeof window.__paAppendAuditLog === 'function') window.__paAppendAuditLog('🎯 Auto-calibrazione prospettica avviata', false);
+              calCands = await buildCalibratedCandidates(baseGray, rgbaBuffer, w, h, (m) => {
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+              }, currentToken);
+              for (const cand of (calCands || [])) {
+                if (top || isScanCancelled(currentToken)) break;
+                const tag = `calibrazione prospettica (${cand.label}, griglia ${cand.s.toFixed(3)})`;
+                top = await runGridLock(cand.g, cand.w, cand.h, (m) => {
+                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 🎯 ' + m);
+                }, currentToken);
+                if (top) { top.stage = 'aggancio-griglia'; top.region = `${top.region || 'auto'} + ${tag}`; break; }
+                if (isScanCancelled(currentToken)) break;
+                top = await runPhotoLock(cand.g, cand.w, cand.h, (m) => {
+                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 🎯 ' + m);
+                }, currentToken);
+                if (top) { top.stage = 'aggancio-foto'; top.region = `${top.region || 'auto'} + ${tag}`; break; }
+              }
+            } catch (calErr) {
+              console.warn('Auto-calibrazione prospettica non riuscita:', calErr);
+            }
+          };
+
           // 🧲 Prima l'aggancio diretto della griglia; il profilo scelto parte solo se non basta
           top = await runGridLock(baseGray, w, h, (m) => {
             if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
@@ -4905,7 +5559,8 @@
             }, currentToken);
             if (isScanCancelled(currentToken)) return;
             if (top) top.stage = 'aggancio-foto';
-            else if (useTiles) {
+            if (!top) { await runCalStage(); if (isScanCancelled(currentToken)) return; }
+            if (!top && useTiles) {
               // 🧱 Ultimo stadio della catena a reticolo (prima delle ricerche a scala a forza bruta del profilo)
               top = await runPhotoTiles(baseGray, w, h, (m) => {
                 if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
@@ -4914,26 +5569,26 @@
               if (top) top.stage = 'aggancio-tessere';
             }
           }
-          if (top) {
-            // trovato: nessun profilo da eseguire
-          } else if (profile === 'gradual_all') {
-            top = await runGradualAllProfiles(baseGray, rgbaBuffer, w, h, previewState, (m) => {
+          if (!top) { await runCalStage(); if (isScanCancelled(currentToken)) return; }
+          const runProfileOn = async (G, RGBA, W, H) => {
+          if (profile === 'gradual_all') {
+            return await runGradualAllProfiles(G, RGBA, W, H, previewState, (m) => {
               if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
             }, currentToken);
           } else if (profile === 'robot_profile') {
-            top = await runRobotProfileScan(baseGray, rgbaBuffer, w, h, previewState, (m) => {
+            return await runRobotProfileScan(G, RGBA, W, H, previewState, (m) => {
               if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
             }, [0.02, 0.99], currentToken);
           } else if (profile === 'phone_camera') {
-            top = await runPhonePhotoStage(baseGray, w, h, previewState, (m) => {
+            return await runPhonePhotoStage(G, W, H, previewState, (m) => {
               if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
             }, [0.02, 0.99], currentToken);
           } else {
-            top = await extractFromGray(
-              baseGray,
-              w,
-              h,
-              getStageConfig(profile, baseGray, w, h),
+            return await extractFromGray(
+              G,
+              W,
+              H,
+              getStageConfig(profile, G, W, H),
               previewState,
               (m) => {
                 if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
@@ -4942,6 +5597,18 @@
               currentToken
             );
           }
+            return null;
+          };
+
+          if (!top && !isScanCancelled(currentToken) && calCands && calCands.length) {
+            // 🎯 stadio completo del profilo sull'immagine calibrata (prima della scansione sulla foto grezza)
+            const cand = calCands[0];
+            if (typeof window.__paAppendAuditLog === 'function') window.__paAppendAuditLog(`🎯 Scansione completa su immagine calibrata (${cand.label}, griglia ${cand.s.toFixed(3)})`, false);
+            top = await runProfileOn(cand.g, null, cand.w, cand.h);
+            if (top) top.region = `${top.region || 'auto'} + calibrazione prospettica (${cand.label})`;
+            if (isScanCancelled(currentToken)) return;
+          }
+          if (!top) top = await runProfileOn(baseGray, rgbaBuffer, w, h);
 
           // ✂️📐 Fallback automatico per foto telefono/schermo (solo profili Fotografica, Progressiva, Adattiva):
           // prova auto-deskew + crop dell'area chiara del documento (elimina barre browser, cornice e mano)
@@ -5000,6 +5667,8 @@
               }
             }
           }
+
+          if (calCands) for (const c of calCands) c.g.fill(0);
 
           if (isScanCancelled(currentToken)) return;
 
@@ -5258,7 +5927,7 @@
         syncScanButtonState();
         fileLabel.textContent = '📄 Nessun file acquisito';
         origPreview.removeAttribute('src');
-        foundTagHit = null;
+        clearFoundTagHit();
         resCanvas.classList.remove('has-tag');
         resCanvas.removeAttribute('title');
         const ctx = resCanvas.getContext('2d');
