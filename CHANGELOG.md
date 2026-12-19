@@ -805,7 +805,7 @@
 <br>
 
 <details>
-<summary><strong>📣 NOVITÀ APP v2.4.4.2 (<code>🎲🔑 Generatore PIN 32 Caratteri, Conferma Post-Copia & Bonifica Zero-Trust</code>)</strong></summary>
+<summary><strong>📣 NOVITÀ v2.4.4.2 (<code>🎲🔑 Generatore PIN 32 Caratteri, Conferma Post-Copia & Bonifica Zero-Trust</code>)</strong></summary>
 
 <br>
 
@@ -827,7 +827,7 @@
 <br>
 
 <details>
-<summary><strong>📣 NOVITÀ APP v2.4.4.0, SANDBOX VIEWER v1.0.3.0 & SDK v2.3.9.0 (<code>⏱️🔒 Blocco Background 60s, Refresh Integro, Hardening Visore & Sincronizzazione Sessione</code>)</strong></summary>
+<summary><strong>📣 NOVITÀ v2.4.4.0, SANDBOX VIEWER v1.0.3.0 & SDK v2.3.9.0 (<code>⏱️🔒 Blocco Background 60s, Refresh Integro, Hardening Visore & Sincronizzazione Sessione</code>)</strong></summary>
 
 <br>
 
@@ -1194,18 +1194,27 @@
 <br>
 
 <details>
+<summary><strong>🧪🛠️ Espandi Changelog <br> TOOL SPERIMENTALE BREEAB ( <code>Break Tool — Sperimentale</code> )</strong></summary>
+
+<br>
+
+- 🧪 **Break Tool (Sperimentale):** <br> Introdotto uno strumento sperimentale di interruzione/breakpoint per test controllati, ispezione dello stato e verifica dei flussi di diagnostica.
+
+   - ℹ️ **Perché è stato fatto:** consente di isolare e verificare in sicurezza stati intermedi senza alterare la catena forense principale.
+
+- ⚠️ **Stato di rilascio & cautela:** <br> Comportamento, opzioni e formati di output sono soggetti a variazioni o rimozione nei rilasci futuri; da utilizzare esclusivamente in ambienti di test/collaudo.
+
+</details>
+
+<br>
+
+<details>
 <summary><strong>🔍🧪 Espandi Changelog <br> TOOL 🔬🧬 FORENSE OFFLINE & AUDIT BREAK-GLASS PIN ( <code>PANZER_ANALISI_FORENSE_DEMO.html</code> )</strong></summary>
 
 <br>
 
 <details>
 <summary><strong>🔬🧬 NOVITÀ v4.2 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — auto-calibrazione prospettica & allineamento branding — vista «Zone + bit», evidenziazione ECC &amp; azzeramento bit)</strong></summary>
-<br>
-
-- 🧪 **Break Tool (Sperimentale):** <br> Introdotto uno strumento sperimentale di interruzione/breakpoint per test controllati, ispezione dello stato e verifica dei flussi di diagnostica. Comportamento, opzioni e formati di output sono soggetti a variazioni o rimozione nei rilasci futuri.
-
-  - ℹ️ **Perché è stato fatto:** consente di isolare e verificare in sicurezza stati intermedi senza alterare la catena forense principale.
-
 <br>
 
 - 🔢🟩 **Vista «Zone + bit» nel Popup del Tag 64×64 (<code>openTagModal</code>, <code>showFoundResidual</code>):** <br> Esteso il toggle del popup di ispezione del tag a **3 stati** (con passaggio tramite il pulsante in alto che mostra sempre la vista successiva, fino a <code>🔢 Zone + bit</code>) e legenda nascosta solo nella modalità <em>«Solo B/N»</em>. In <em>«Zone + bit»</em> ogni cella mostra centrato il bit decodificato (<code>0</code> o <code>1</code>) in glifo bianco con alone nero (monospace bold <code>13px</code>). I bit vengono letti direttamente dalla memoria già popolata in <code>foundTagHit</code>, quindi il cambio vista non ricalcola la decodifica.
@@ -1491,7 +1500,7 @@
 
 - 🧯🔓 **Interruzione Sicura & Sblocco Pulsanti (`wipeRam`, `setScanProfileLock`, `syncScanButtonState`):** <br> Aggiornata l'interruzione/bonifica con `🧯 Interrompi e bonifica`, riabilitando subito caricamento immagine e selezione profilo a fine scansione e mantenendo l'avviso su cambio PIN quando un `DEV-ID` Break-Glass è già calcolato.
 
-  - ℹ️ **Perché è stato fatto:** ferma e pulisce la memoria in sicurezza e sblocca i controlli senza lasciare lo stato bloccato.
+  - ℹ️ **Cosa fa:** ferma e pulisce la memoria in sicurezza e sblocca i controlli senza lasciare lo stato bloccato.
 
   - ℹ️ **Perché è stato fatto:** evita che i pulsanti restino disabilitati dopo un'interruzione o il completamento del ciclo.
 
@@ -1558,6 +1567,8 @@
 - 🪳 **BUG FIX: Generali...**
 
   - ℹ️ **Perché è stato fatto:** sistema piccole anomalie iniziali del tool.
+
+<br>
 
 - 🪳🚀 **BUG FIX: Velocità Scansione Forense.**
 

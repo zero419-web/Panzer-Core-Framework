@@ -26,6 +26,7 @@
   <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.4.0.0-1f4e79" alt="SDK Badge">
   <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.7.0-2563eb" alt="App Badge">
   <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.6.3.0-6d28d9" alt="Sandbox Viewer Badge">
+  <img src="https://img.shields.io/badge/🔬🧬_TOOL_FORENSE_PANZER-v4.2-0f766e" alt="Panzer Forensic Tool Badge">
   <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.66+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/RefArch-📱_PWA_x_PA-af0000" alt="RefArch Badge">
   <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
@@ -592,6 +593,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 | Il progetto è compatibile con i browser basati su motore **Chromium (`JS V8` ⚡)**, inclusi **Microsoft Edge, Brave, Opera, Vivaldi e Arc** (incluso il supporto al *🐺 Watchdog Anti-Incognito ❌🕵️*). |
 
 </details>
+
 <br>
 
 ---
