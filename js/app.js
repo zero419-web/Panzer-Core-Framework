@@ -848,15 +848,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // 🤫 Solo a scheda/PWA visibile e solo se il blocco NON è avvenuto in background.
         // Dopo 60s in background si chiede solo PIN/Passkey: nessun "Caveau Chiuso".
         if (document.visibilityState !== 'visible') return;
-        if (vm && (vm._silentLock || vm._lockedWhileHidden || (typeof vm._hasPersistedLockFlag === 'function' && vm._hasPersistedLockFlag()))) {
-            return;
-        }
-
-        // 🏁 Anti-corsa: se il blocco per inattività sta per scattare (≤ 30 s), si salta "Caveau Chiuso"
-        // e l'utente vede solo la richiesta PIN/Passkey, senza due messaggi ravvicinati e contraddittori.
-        if (vm && vm.inactivityTimer && vm.getRemainingTimes().idleMs <= 30 * 1000) {
-            logToTerminal('vault', `🏁🔒 [ CAVEAU ] Avviso Caveau Chiuso omesso\n` +
-            `   └─ Blocco per inattività imminente`)
+        if (vm && (vm._silentLock || vm._lockedWhileHidden)) {
             return;
         }
 
@@ -1074,12 +1066,21 @@ document.addEventListener('DOMContentLoaded', async () => {
             const unlocked = !!status.unlocked;
             sessionStatusKnown = true;
             // 🛡️🧹 Evita di mostrare "Caveau Chiuso" durante purga/wipe, blocco in background
-            // o se la stiva non è più configurata. "Caveau Chiuso" solo con scheda in uso (visibile).
+            // o se la stiva non è più configurata. "Caveau Chiuso" solo con scheda in uso (visibile)
+            // dopo scadenza sessione in primo piano (mai dopo background 60s).
             const sdkInst = getSdkInstance();
             const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
             const silentOrBg = !!(vm._silentLock || vm._lockedWhileHidden);
-            // L'inattività / background ha la precedenza: in quel caso scatta il blocco totale + PIN/Passkey, non l'avviso.
-            if (!wipeOrPurgeActive && !silentOrBg && status.configured && sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
+            const tabVisible = !document.visibilityState || document.visibilityState === 'visible';
+            // Solo transizione unlocked→locked a scheda visibile e senza silent-lock (background).
+            if (
+                tabVisible &&
+                !wipeOrPurgeActive &&
+                !silentOrBg &&
+                status.configured &&
+                sessionUnlocked &&
+                !unlocked
+            ) {
                 dismissSessionActivityPrompt();
                 showVaultClosedNotice();
             }
@@ -1365,10 +1366,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         // 🔒 Forza chiusura sessione, stampa del log accodato e richiesta PIN/Passkey
         const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
         if (wasLockedHidden) {
+            // 🔕 Background → solo PIN: chiudi eventuali avvisi "Caveau Chiuso" residui.
+            dismissVaultClosedCard();
+            clearAllUserNotices();
             if (typeof closeSandbox === 'function') {
                 closeSandbox();
             }
             vaultLockingInProgress = false;
+            sessionUnlocked = false;
         }
         return wasLockedHidden;
     };
@@ -3125,6 +3130,19 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
      * @returns {Promise<void>}
      */
     const openInSandbox = async (url, fileName) => {
+        // 🔐 Caveau chiuso (stato già noto): apri subito il modale PIN e riprova dopo lo sblocco.
+        // sessionStatusKnown evita falsi PIN all'avvio prima del primo CHECK_VAULT_STATUS.
+        // Non mostrare "Caveau Chiuso" in questo percorso: l'utente ha già chiesto una risorsa.
+        if (sessionStatusKnown && !sessionUnlocked) {
+            pendingOpen = { url, fileName };
+            logToTerminal('warn', `🔒🔑 [ SESSIONE ] Caveau chiuso: richiesto sblocco per aprire la risorsa\n` +
+            `   └─ ${fileName || url}`);
+            if (typeof showPinModal === 'function') {
+                showPinModal('unlock', '🔒 Sessione chiusa. Inserisci il PIN o usa Passkey per aprire il documento:');
+            }
+            return;
+        }
+
         const openGeneration = fullLockGeneration;
         // 🛡️ Se nel frattempo è scattato un blocco totale, nulla di quanto caricato deve restare in memoria o a video.
         const abortedByLock = () => {
@@ -3507,17 +3525,30 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 reason === 'inactivity_hidden' ||
                 !!(vm && (vm._silentLock || vm._lockedWhileHidden));
 
-            // 🔔 Chiave scaduta (TTL) o blocco SW mentre la scheda è in uso e visibile:
-            // solo avviso "Caveau Chiuso", visore e PWA restano aperti.
-            // Una nuova richiesta protetta riceve 403 e apre di nuovo PIN/Passkey.
-            // Mai dopo un blocco in background: lì resta solo la richiesta PIN/Passkey.
-            if ((reason === 'ttl' || reason === 'sw_locked') && !isSilentOrBackground) {
+            // 🙈 Background / scheda nascosta: MAI "Caveau Chiuso".
+            // Chiude visore e bonifica; al rientro solo PIN/Passkey (handleVisibilityResume).
+            if (isSilentOrBackground) {
+                fullLockGeneration++;
+                pendingOpen = null;
+                dismissVaultClosedCard();
+                dismissViewerExpiryWarning();
+                clearViewerMaxSession();
+                viewerSessionDeadline = 0;
+                closeSandbox();
+                return;
+            }
+
+            // 🔔 Scadenza sessione in primo piano (TTL / session_expired da SDK):
+            // solo avviso informativo "Caveau Chiuso" (continua a leggere / sblocca).
+            // Visore e PWA restano aperti. PIN solo se l'utente sceglie "Sblocca" o richiede una risorsa.
+            // NON includere 'inactivity' qui: arriva dal timer visore e deve chiudere il visore + PIN.
+            if (reason === 'ttl' || reason === 'sw_locked' || reason === 'session_expired') {
                 showLockedVaultAlert();
                 return;
             }
 
-            // 🧹 Blocco totale (inattività a scheda visibile, background, manuale): chiusura e bonifica.
-            // In background non si mostra "Caveau Chiuso": al rientro solo PIN/Passkey.
+            // 🧹 Blocco totale (manuale, inattività visore, tetto max visore): chiusura e bonifica.
+            // Il PIN è già richiesto da lockAll a scheda visibile.
             fullLockGeneration++;
             pendingOpen = null;
             dismissVaultClosedCard();

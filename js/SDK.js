@@ -462,6 +462,17 @@ export class PanzerVaultManager {
                     if (this._silentLock || this._lockedWhileHidden) {
                         return;
                     }
+                    // 🙈 Se la scheda è nascosta quando arriva VAULT_LOCKED (TTL/SW), tratta come blocco
+                    // in background: niente "Caveau Chiuso", al rientro solo PIN/Passkey.
+                    const isHidden = !!document.visibilityState && document.visibilityState !== 'visible';
+                    if (isHidden) {
+                        this._silentLock = true;
+                        this._lockedWhileHidden = true;
+                        this._wentHiddenInSession = true;
+                        this._setPersistedLockFlag(true);
+                        if (this.onLockCallback) this.onLockCallback('background_timeout');
+                        return;
+                    }
                     if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
                 }
             });
@@ -607,7 +618,9 @@ export class PanzerVaultManager {
     }
 
     /**
-     * 🔒 Blocca il caveau per inattività e richiede PIN/Passkey.
+     * 🔒 Blocca il caveau per inattività.
+     * - Scheda visibile: solo chiusura chiave + avviso informativo "Caveau Chiuso" (continua a leggere / sblocca).
+     * - Scheda nascosta: blocco silenzioso; al rientro solo PIN/Passkey.
      * @private
      */
     _lockForInactivity() {
@@ -621,10 +634,45 @@ export class PanzerVaultManager {
         }
         const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
         const hidden = !!document.visibilityState && document.visibilityState !== 'visible';
-        this.lockAll(
-            hidden ? 'inactivity_hidden' : 'inactivity',
-            `🔒 Caveau chiuso per inattività (${mins} min). Sessione e visore terminati: inserisci il PIN o usa Passkey:`
+        if (hidden) {
+            this.lockAll(
+                'inactivity_hidden',
+                `🔒 Caveau chiuso per inattività (${mins} min). Sessione e visore terminati: inserisci il PIN o usa Passkey:`
+            );
+            return;
+        }
+        // 🔔 In primo piano: scadenza sessione informativa (niente PIN forzato, niente silent-lock).
+        this._lockForSessionExpiry(
+            'session_expired',
+            `🔒 Caveau chiuso per inattività (${mins} min). Puoi continuare a leggere o sbloccare la sessione.`
         );
+    }
+
+    /**
+     * 🔔 Scadenza sessione a scheda visibile (inattività/TTL): rimuove la chiave dal SW e notifica l'UI
+     * per l'avviso informativo "Caveau Chiuso". Non forza il modale PIN e non marca silent-lock.
+     * @param {string} [reason='session_expired']
+     * @param {string} [message]
+     * @private
+     */
+    _lockForSessionExpiry(reason = 'session_expired', message = '🔒 Sessione scaduta. Puoi continuare a leggere o sbloccare il caveau.') {
+        const now = Date.now();
+        if (now - this._lastFullLockAt < 1500) return;
+        this._lastFullLockAt = now;
+        this._lockEpoch++;
+        this._sessionDeadline = 0;
+        // 🔕 Non silent: l'app può mostrare "Caveau Chiuso" (informativo).
+        this._silentLock = false;
+        this._lockedWhileHidden = false;
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = null;
+        this._setPersistedLockFlag(true);
+        this.lockSession();
+        if (this.sdk && typeof this.sdk.onLogMessage === 'function') {
+            this.sdk.onLogMessage('warn', `🔒 SDK: Sessione scaduta in primo piano (${reason}).`);
+        }
+        if (this.onLockCallback) this.onLockCallback(reason, message);
+        // 🔏 Nessun prompt PIN automatico: l'utente sceglie da "Caveau Chiuso" o alla prossima risorsa protetta.
     }
 
     /**
@@ -654,6 +702,9 @@ export class PanzerVaultManager {
             this.sdk.onLogMessage('warn', `🔒🧹 SDK: Caveau chiuso (${reason}) — visore e RAM bonificati.`);
         }
         if (this.onLockCallback) this.onLockCallback(reason);
+        // 🔏 PIN automatico a scheda visibile (manuale, inattività visore, tetto max, ecc.).
+        // Background / scheda nascosta: PIN solo al rientro (handleVisibilityResume).
+        // Nota: la scadenza sessione in primo piano usa _lockForSessionExpiry (niente PIN forzato).
         if (!hidden && typeof this.onPromptPinCallback === 'function') {
             this.onPromptPinCallback('unlock', message);
         }
