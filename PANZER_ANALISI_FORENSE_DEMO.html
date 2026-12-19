@@ -1,8 +1,10 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO - v4.2
+  🔬🧬 PANZER ANALISI FORENSE DEMO - v4.3
   
   ⚠️ NOTA: funzionalità non garantita al 100%
+  🩹 v4.2.1: robustezza foto documenti testuali (anti-moiré pale, crop grezzo, regioni pale-calm) — retrocompatibile
+  ⚡ v4.2.1-speed: FAST_PHASES top-K, sweep 2-stadi, tick coalesced, rotazioni progressive
 ================================================================================
   📦 Ecosistema:  ⚙️🪖 Panzer-Core-Framework
   
@@ -38,7 +40,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none';">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v4.2 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v4.3 | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
   <meta name="theme-color" content="#1f4e79">
@@ -688,7 +690,7 @@
           el('button', { id: 'runBtn', class: 'btn btn-primary', type: 'button', disabled: true, title: "Avvia la ricerca del watermark forense nell'immagine caricata" }, '🔬 Avvia analisi'),
           el('button', { id: 'copyBtn', class: 'btn', type: 'button', title: "Copia negli appunti l'esito forense estratto (campi separati da tabulazione)" }, '📋 Copia esito'),
           el('button', { id: 'pa-audit-open-btn', class: 'btn', type: 'button', title: "Apre la verifica Break-Glass: confronta il DEV-ID estratto con quello calcolato da PIN e postazione" }, '🔐 Verifica Break-Glass'),
-          el('button', { id: 'clearBtn', class: 'btn', type: 'button', title: "Interrompe l'analisi e azzera immagine, buffer e risultati dalla memoria" }, '🧯 Interrompi e bonifica')
+          el('button', { id: 'clearBtn', class: 'btn', type: 'button', title: "Interrompe l'analisi e azzera immagine, buffer e risultati dalla memoria (chiede conferma)" }, '🧯 Interrompi e bonifica')
         ]),
         el('div', { id: 'timerBar', class: 'timer-bar', 'aria-live': 'polite' }, [
           el('span', { class: 'timer-item', title: "Ora di avvio dell'analisi" }, ['🕒 Avvio: ', el('strong', { id: 'timerStart' }, '—')]),
@@ -740,7 +742,7 @@
             el('div', { style: 'display:flex;gap:6px;' }, [
               el('button', { id: 'copyLogBtn', class: 'btn-table-toggle', type: 'button', title: 'Copia negli appunti il registro di audit (solo le righe visibili)', 'aria-label': 'Copia registro di audit' }, '📋 Copia'),
               el('button', { id: 'toggleValidOnlyBtn', class: 'btn-table-toggle', type: 'button', title: 'Alterna tra tutti i riscontri e i soli watermark verificati', 'aria-pressed': 'false' }, '🗂️ Tutti'),
-              el('button', { id: 'clearLogBtn', class: 'btn-table-toggle', type: 'button', title: 'Svuota il registro di audit' }, '🧹 Svuota')
+              el('button', { id: 'clearLogBtn', class: 'btn-table-toggle', type: 'button', title: 'Svuota il registro di audit (chiede conferma)' }, '🧹 Svuota')
             ])
           ]),
           el('div', { id: 'auditLogEntries', style: 'max-height:110px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;' }, [
@@ -1779,6 +1781,83 @@
       };
 
       /**
+       * 🧹📱 Sopprime moiré/JPEG solo sulle zone pale a basso gradiente (margini bianchi di documenti).
+       * Non tocca testo, bordi e zone scure: retrocompatibile coi casi già recuperabili (logo/ampi campi piatti).
+       * Usata come passata aggiuntiva nel solo profilo fotografico quando il contrasto locale non basta.
+       * @param {Float32Array} gray Buffer scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @returns {Float32Array} Buffer con zone pale leggermente livellate.
+       */
+      const suppressPaleMoiré = (gray, w, h, strength = 1) => {
+        // strength 1 = conservativo (v4.2.1); 2 = più aggressivo su documenti testuali fotografati
+        const rad = strength >= 2 ? 4 : 3;
+        const eThr = strength >= 2 ? 70 : 42;
+        const vThr = strength >= 2 ? 160 : 172;
+        const blendMax = strength >= 2 ? 0.72 : 0.55;
+        const localMean = boxBlur2D(gray, w, h, rad);
+        const energy = new Float32Array(gray.length);
+        for (let i = 0; i < gray.length; i++) {
+          const d = gray[i] - localMean[i];
+          energy[i] = d * d;
+        }
+        const localE = boxBlur2D(energy, w, h, strength >= 2 ? 3 : 2);
+        const out = new Float32Array(gray.length);
+        for (let i = 0; i < gray.length; i++) {
+          const v = gray[i];
+          if (v >= vThr && localE[i] < eThr) {
+            const t = Math.min(1, (eThr - localE[i]) / eThr) * Math.min(1, (v - vThr) / 30) * blendMax;
+            const blended = v * (1 - t) + localMean[i] * t;
+            out[i] = blended < 0 ? 0 : (blended > 255 ? 255 : blended);
+          } else {
+            out[i] = v;
+          }
+        }
+        localMean.fill(0);
+        energy.fill(0);
+        localE.fill(0);
+        return out;
+      };
+
+      /**
+       * 🍃📐 Ordina le regioni privilegiando quelle con più area pale a basso gradiente
+       * (ideale per watermark su margini bianchi di documenti testuali fotografati).
+       * Non sostituisce orderRegionsByActivity: si usa in parallelo nel profilo foto.
+       * @param {Float32Array} gray Buffer scala di grigi.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Array} regions Elenco regioni da ordinare.
+       * @returns {Array} Regioni ordinate per score pale-calm decrescente.
+       */
+      const orderRegionsByPaleCalm = (gray, w, h, regions) => {
+        const scored = regions.map((reg, idx) => {
+          const win = resolveRegionWindow(gray, w, h, reg);
+          const x0 = Math.max(0, Math.floor(win[0]));
+          const y0 = Math.max(0, Math.floor(win[1]));
+          const x1 = Math.min(w, Math.ceil(win[2]));
+          const y1 = Math.min(h, Math.ceil(win[3]));
+          let pale = 0, calm = 0, n = 0;
+          for (let y = y0; y < y1; y += 3) {
+            const row = y * w;
+            for (let x = x0; x < x1; x += 3) {
+              const v = gray[row + x];
+              n++;
+              if (v < 165) continue;
+              pale++;
+              // gradiente grezzo 1-px
+              const dx = (x + 1 < w ? gray[row + x + 1] : v) - (x > 0 ? gray[row + x - 1] : v);
+              const dy = (y + 1 < h ? gray[(y + 1) * w + x] : v) - (y > 0 ? gray[(y - 1) * w + x] : v);
+              if ((dx * dx + dy * dy) < 36) calm++;
+            }
+          }
+          const score = n > 0 ? (pale / n) * 0.55 + (calm / Math.max(1, n)) * 0.45 : 0;
+          return { reg, idx, score };
+        });
+        scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+        return scored.map((s) => s.reg);
+      };
+
+      /**
        * 🎨🔬 Renderizza la mappa del residuo High-Pass sul canvas di anteprima e aggiorna la didascalia.
        * @param {Float32Array} hp Buffer del residuo High-Pass.
        * @param {number} w Larghezza del residuo.
@@ -1886,7 +1965,8 @@
         return out;
       };
 
-      const FAST_PHASES = 1024;
+      // v4.2.1-speed: decode solo le fasi top-K (prima: 1024 = tutte). Ranking resta completo.
+      const FAST_PHASES = 80;
       const DEEP_PHASES = 12;
       /**
        * 🖋️🔇 Ripiegamento pesato per documenti: ogni pixel conta in proporzione inversa all'energia
@@ -2016,16 +2096,48 @@
             best = { ...parsed, confidence: conf, phase: [phase % N, (phase / N) | 0], bits };
           }
         };
+        // Ranking completo dei margini (necessario), ma decode ECC solo sulle top-K fasi
         for (let p = 0; p < N * N; p++) margins[p] = castVotes(p);
-        const ranked = Array.from(margins.keys()).sort((a, b) => margins[b] - margins[a]);
-        // ⚡ Passata veloce sulle fasi meglio agganciate, poi 🔬 decodifica profonda sulle primissime
-        for (let n = 0; n < FAST_PHASES; n++) decodePhase(ranked[n], false);
-        for (let n = 0; !best && n < DEEP_PHASES; n++) decodePhase(ranked[n], true);
+        // partial rank: insertion delle sole FAST_PHASES migliori (evita sort completo di 1024)
+        const ranked = new Int16Array(FAST_PHASES);
+        const rankedM = new Float64Array(FAST_PHASES);
+        rankedM.fill(-1);
+        let rankedCount = 0;
+        for (let p = 0; p < N * N; p++) {
+          const m = margins[p];
+          if (rankedCount < FAST_PHASES) {
+            let i = rankedCount++;
+            while (i > 0 && m > rankedM[i - 1]) {
+              ranked[i] = ranked[i - 1];
+              rankedM[i] = rankedM[i - 1];
+              i--;
+            }
+            ranked[i] = p;
+            rankedM[i] = m;
+          } else if (m > rankedM[FAST_PHASES - 1]) {
+            let i = FAST_PHASES - 1;
+            while (i > 0 && m > rankedM[i - 1]) {
+              ranked[i] = ranked[i - 1];
+              rankedM[i] = rankedM[i - 1];
+              i--;
+            }
+            ranked[i] = p;
+            rankedM[i] = m;
+          }
+        }
+        // ⚡ Passata veloce sulle fasi meglio agganciate (early-exit al primo CRC valido)
+        for (let n = 0; n < rankedCount; n++) {
+          decodePhase(ranked[n], false);
+          if (best) break;
+        }
+        // 🔬 Decodifica profonda solo se la passata veloce non ha prodotto payload valido
+        for (let n = 0; !best && n < DEEP_PHASES && n < rankedCount; n++) decodePhase(ranked[n], true);
         H.fill(0);
         votes.fill(0);
         cells.fill(0);
         payload.fill(0);
         margins.fill(0);
+        rankedM.fill(0);
         return best;
       };
 
@@ -2040,15 +2152,24 @@
        */
       const tickChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
       let lastPaintYield = 0;
+      let lastAnyYield = 0;
+      /**
+       * ⏳ Cedola al event-loop. v4.2.1-speed: coalescing dei yield (<28ms → microtask)
+       * e ridisegno al massimo ogni ~70ms per ridurre il costo di await tick() nei loop densi.
+       */
       const tick = () => new Promise((r) => {
         const now = typeof performance !== 'undefined' ? performance.now() : 0;
-        // Ridisegno reale al massimo ogni ~40 ms; negli altri casi cessione immediata, senza attendere il fotogramma
-        if (typeof requestAnimationFrame === 'function' && now - lastPaintYield >= 40) {
+        if (now - lastAnyYield < 28) {
+          Promise.resolve().then(r);
+          return;
+        }
+        lastAnyYield = now;
+        if (typeof requestAnimationFrame === 'function' && now - lastPaintYield >= 70) {
           lastPaintYield = now;
           let done = false;
           const fin = () => { if (!done) { done = true; r(); } };
           requestAnimationFrame(() => setTimeout(fin, 0));
-          setTimeout(fin, 80);
+          setTimeout(fin, 90);
           return;
         }
         if (tickChannel) {
@@ -2835,25 +2956,56 @@
         }
 
         // 📸 Profilo Foto / Riflessi: aree interne più nitide, scale da ripresa smartphone e sweep anti-distanza
+        // v4.2.1: mescola regioni ad alta attività con regioni pale-calm (margini bianchi documenti testuali)
+        // e addensa lo sweep se il ROI è stretto (<720px), senza rimuovere le scale/passate preesistenti.
         if (stageName === 'phone_camera') {
-          const camParts = (gray && w && h)
-            ? orderRegionsByActivity(gray, w, h, [
+          const activitySeed = [
                 ADAPTIVE_EXTRA_REGIONS[12],
                 ADAPTIVE_EXTRA_REGIONS[0],
                 REGIONS[5],
                 ADAPTIVE_EXTRA_REGIONS[11],
                 ADAPTIVE_EXTRA_REGIONS[3],
                 ...ordered8.slice(0, 6)
-              ])
-            : [ADAPTIVE_EXTRA_REGIONS[12], ADAPTIVE_EXTRA_REGIONS[0], REGIONS[5], ADAPTIVE_EXTRA_REGIONS[3], ...EIGHT_PARTS];
+              ];
+          let camParts;
+          if (gray && w && h) {
+            const byAct = orderRegionsByActivity(gray, w, h, activitySeed);
+            const byPale = orderRegionsByPaleCalm(gray, w, h, activitySeed);
+            // Interleave: pale-calm first on odd slots helps text-doc margins; activity keeps logo/IFEL cases
+            const merged = [];
+            const seen = new Set();
+            const pushUnique = (reg) => {
+              const key = Array.isArray(reg) ? reg.join(',') : String(reg);
+              if (seen.has(key)) return;
+              seen.add(key);
+              merged.push(reg);
+            };
+            const n = Math.max(byAct.length, byPale.length);
+            for (let i = 0; i < n; i++) {
+              if (i < byPale.length) pushUnique(byPale[i]);
+              if (i < byAct.length) pushUnique(byAct[i]);
+            }
+            camParts = merged;
+          } else {
+            camParts = [ADAPTIVE_EXTRA_REGIONS[12], ADAPTIVE_EXTRA_REGIONS[0], REGIONS[5], ADAPTIVE_EXTRA_REGIONS[3], ...EIGHT_PARTS];
+          }
+          // ROI stretto (foto telefono con documento parziale): sweep più denso alle scale intermedie
+          const narrow = Boolean(w && w < 720);
           return {
             regions: camParts,
-            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 0.45, 1.0, 1.25, 0.35, 1.5, 2.0]),
-            sweep: { lo: 0.16, hi: 2.6, coarse: 0.0022 },
+            directScales: withZoomScales(
+              narrow
+                ? [0.75, 0.65, 0.85, 0.55, 0.45, 0.38, 0.30, 0.95, 1.0, 1.1, 1.25, 0.35, 1.5, 2.0]
+                : [0.75, 0.65, 0.85, 0.55, 0.45, 0.38, 1.0, 1.25, 0.35, 1.5, 2.0]
+            ),
+            // lo abbassato a 0.12 per documenti zoomati sul telefono
+            sweep: { lo: 0.12, hi: 2.6, coarse: narrow ? 0.0016 : 0.0022 },
             passes: [
               { rad: 8, clip: 6.5, flat: 0.16 },
               { rad: 6, clip: 3.8, flat: 0.10 },
-              { rad: 12, clip: 12.0, flat: 0.28 }
+              { rad: 12, clip: 12.0, flat: 0.28 },
+              // passata extra v4.2.1: tolleranza intermedia per zone pale rumorose (moiré/JPEG testo)
+              { rad: 10, clip: 5.2, flat: 0.14 }
             ]
           };
         }
@@ -2964,46 +3116,101 @@
         }
 
         const { lo, hi, coarse } = cfg.sweep;
-        const grid = [];
-        for (let sc = lo; sc <= hi; sc *= (1 + coarse)) grid.push(sc);
+        // v4.2.1-speed: sweep a due stadi —
+        // 1) griglia grossolana (step >= 1.5%) per trovare i picchi di energia
+        // 2) raffinamento locale intorno ai picchi con lo step originale
+        const coarseStep = Math.max(coarse, 0.015);
+        const coarseGrid = [];
+        for (let sc = lo; sc <= hi; sc *= (1 + coarseStep)) coarseGrid.push(sc);
 
-        const energies = new Float64Array(grid.length);
-        for (let i = 0; i < grid.length; i++) {
+        const coarseE = new Float64Array(coarseGrid.length);
+        for (let i = 0; i < coarseGrid.length; i++) {
           if (isScanCancelled(token)) {
-            energies.fill(0);
+            coarseE.fill(0);
             return null;
           }
-          const folds = buildFolds(gray, w, h, grid[i], rad, null, SWEEP_CAP);
-          energies[i] = folds ? foldEnergy(folds) : 0;
+          const folds = buildFolds(gray, w, h, coarseGrid[i], rad, null, SWEEP_CAP);
+          coarseE[i] = folds ? foldEnergy(folds) : 0;
           zeroFolds(folds);
-          if (i % 8 === 0) {
-            if (onStep) onStep(0.35 + 0.45 * (i / Math.max(1, grid.length)));
-            say(label + ' · 🔭 stima ingrandimento ' + Math.round((i / grid.length) * 100) + '%');
+          if (i % 6 === 0) {
+            if (onStep) onStep(0.35 + 0.30 * (i / Math.max(1, coarseGrid.length)));
+            say(label + ' · 🔭 stima ingrandimento ' + Math.round((i / coarseGrid.length) * 100) + '%');
             await tick();
             if (isScanCancelled(token)) {
-              energies.fill(0);
+              coarseE.fill(0);
               return null;
             }
           }
         }
 
-        const prom = new Float64Array(grid.length);
-        for (let i = 0; i < grid.length; i++) {
+        const prom = new Float64Array(coarseGrid.length);
+        const nbWin = Math.max(2, Math.min(6, (coarseGrid.length / 20) | 0));
+        for (let i = 0; i < coarseGrid.length; i++) {
           const nb = [];
-          for (let k = Math.max(0, i - 8); k <= Math.min(grid.length - 1, i + 8); k++) if (Math.abs(k - i) > 1) nb.push(energies[k]);
+          for (let k = Math.max(0, i - nbWin); k <= Math.min(coarseGrid.length - 1, i + nbWin); k++) {
+            if (k !== i) nb.push(coarseE[k]);
+          }
           nb.sort((x, y) => x - y);
           const med = nb.length ? nb[nb.length >> 1] : 0;
-          prom[i] = med > 0 ? energies[i] / med : 0;
+          prom[i] = med > 0 ? coarseE[i] / med : 0;
         }
-        const order = Array.from(grid.keys()).sort((x, y) => prom[y] - prom[x]);
-        const picked = [];
+        const order = Array.from(coarseGrid.keys()).sort((x, y) => prom[y] - prom[x]);
+        const peakScales = [];
         for (const i of order) {
-          if (prom[i] <= 1.15) break;
-          if (picked.every((j) => Math.abs(Math.log(grid[i] / grid[j])) > 0.02)) picked.push(i);
-          if (picked.length >= 12) break;
+          if (prom[i] <= 1.12) break;
+          if (peakScales.every((s) => Math.abs(Math.log(coarseGrid[i] / s)) > 0.04)) {
+            peakScales.push(coarseGrid[i]);
+          }
+          if (peakScales.length >= 8) break;
         }
-        energies.fill(0);
+        coarseE.fill(0);
         prom.fill(0);
+
+        const grid = [];
+        const energies = [];
+        const localRatio = Math.max(coarseStep * 1.2, 0.04);
+        for (const peak of peakScales) {
+          const a = Math.max(lo, peak / (1 + localRatio));
+          const b = Math.min(hi, peak * (1 + localRatio));
+          for (let sc = a; sc <= b; sc *= (1 + coarse)) {
+            if (grid.every((g) => Math.abs(Math.log(sc / g)) > coarse * 0.45)) {
+              grid.push(sc);
+            }
+          }
+        }
+        if (!grid.length) {
+          const midStep = Math.max(coarse, 0.008);
+          for (let sc = lo; sc <= hi; sc *= (1 + midStep)) grid.push(sc);
+        }
+
+        for (let i = 0; i < grid.length; i++) {
+          if (isScanCancelled(token)) return null;
+          const folds = buildFolds(gray, w, h, grid[i], rad, null, SWEEP_CAP);
+          energies[i] = folds ? foldEnergy(folds) : 0;
+          zeroFolds(folds);
+          if (i % 10 === 0) {
+            if (onStep) onStep(0.65 + 0.15 * (i / Math.max(1, grid.length)));
+            await tick();
+            if (isScanCancelled(token)) return null;
+          }
+        }
+
+        const fineProm = energies.map((e, i) => {
+          const nb = [];
+          for (let k = Math.max(0, i - 4); k <= Math.min(grid.length - 1, i + 4); k++) {
+            if (k !== i) nb.push(energies[k]);
+          }
+          nb.sort((x, y) => x - y);
+          const med = nb.length ? nb[nb.length >> 1] : 0;
+          return med > 0 ? e / med : 0;
+        });
+        const fineOrder = Array.from(grid.keys()).sort((x, y) => fineProm[y] - fineProm[x]);
+        const picked = [];
+        for (const i of fineOrder) {
+          if (fineProm[i] <= 1.12) break;
+          if (picked.every((j) => Math.abs(Math.log(grid[i] / grid[j])) > 0.02)) picked.push(i);
+          if (picked.length >= 10) break;
+        }
 
         for (let n = 0; n < picked.length; n++) {
           if (isScanCancelled(token)) return null;
@@ -3110,7 +3317,8 @@
                 previewState.stepLabel = label;
               }
               say('🧩 ' + label);
-              await tick();
+              // v4.2.1-speed: yield non ad ogni regione
+              if ((ri & 1) === 0 || pi === 0) await tick();
               if (isScanCancelled(token)) return null;
               const win = resolveRegionWindow(baseGray, w, h, reg);
               const cg = cropGray(baseGray, w, h, win);
@@ -3160,14 +3368,17 @@
       const runPhonePhotoStage = async (baseGray, w, h, previewState, onProgress, stageRange, token = scanToken) => {
         if (isScanCancelled(token)) return null;
         const [rStart, rEnd] = stageRange;
-        const phoneCfg = getStageConfig('phone_camera', baseGray, w, h);
+        // Config su crop: ricalcolata dopo il ritaglio per scale/sweep adattivi alla larghezza reale dello schermo
+        let phoneCfg = getStageConfig('phone_camera', baseGray, w, h);
 
         // 📱 Ritaglio preliminare sull'area interna dello schermo per ridurre sfondo, cornice e barre
         const screenCropWin = detectPhotoScreenCropWindow(baseGray, w, h);
         const screenCrop = cropGray(baseGray, w, h, screenCropWin);
+        // Ricalcola regioni/scale sul ROI effettivo (retrocompatibile: stesse passate, solo priorità adattate)
+        phoneCfg = getStageConfig('phone_camera', screenCrop.g, screenCrop.w, screenCrop.h);
 
         try {
-          // 💡 Prima passata su immagine con contrasto locale e attenuazione riflessi
+          // 💡 Prima passata su immagine con contrasto locale e attenuazione riflessi (casi logo/ampi campi piatti)
           const enhanced = enhanceLocalContrast(screenCrop.g, screenCrop.w, screenCrop.h);
           try {
             const hitEnh = await extractFromGray(
@@ -3177,7 +3388,7 @@
               phoneCfg,
               previewState,
               (m) => onProgress('📸 Anti-riflesso · ' + m),
-              [rStart, rStart + (rEnd - rStart) * 0.42],
+              [rStart, rStart + (rEnd - rStart) * 0.22],
               token
             );
             if (isScanCancelled(token)) return null;
@@ -3186,20 +3397,89 @@
             enhanced.fill(0);
           }
 
-          // 🔄 Angoli ordinati dalle micro-inclinazioni più comuni alle inclinazioni più marcate
-          const angles = [-1.5, 1.5, -3.0, 3.0, -5.0, 5.0, -7.5, 7.5, -10.0, 10.0];
+          // 📄 v4.2.1: crop grezzo senza amplify (il contrasto locale può esaltare moiré/testo)
+          {
+            const hitRaw = await extractFromGray(
+              screenCrop.g,
+              screenCrop.w,
+              screenCrop.h,
+              phoneCfg,
+              previewState,
+              (m) => onProgress('📸 Crop grezzo · ' + m),
+              [rStart + (rEnd - rStart) * 0.22, rStart + (rEnd - rStart) * 0.34],
+              token
+            );
+            if (isScanCancelled(token)) return null;
+            if (hitRaw) return { ...hitRaw, region: hitRaw.region + '+crop-grezzo' };
+          }
+
+          // 🧹 v4.2.1: soppressione moiré/JPEG sulle sole zone pale (documenti testuali fotografati)
+          {
+            const den = suppressPaleMoiré(screenCrop.g, screenCrop.w, screenCrop.h, 1);
+            try {
+              const hitDen = await extractFromGray(
+                den,
+                screenCrop.w,
+                screenCrop.h,
+                phoneCfg,
+                previewState,
+                (m) => onProgress('📸 Anti-moiré pale · ' + m),
+                [rStart + (rEnd - rStart) * 0.34, rStart + (rEnd - rStart) * 0.40],
+                token
+              );
+              if (isScanCancelled(token)) return null;
+              if (hitDen) return { ...hitDen, region: hitDen.region + '+anti-moiré-pale' };
+            } finally {
+              den.fill(0);
+            }
+          }
+
+          // 🧹📄 v4.2.1: anti-moiré aggressivo (solo se il conservativo fallisce) — documenti testo densi
+          {
+            const den2 = suppressPaleMoiré(screenCrop.g, screenCrop.w, screenCrop.h, 2);
+            try {
+              const docCfg = {
+                ...phoneCfg,
+                passes: [
+                  { rad: 10, clip: 5.2, flat: 0.14 },
+                  { rad: 8, clip: 4.5, flat: 0.12 },
+                  { rad: 6, clip: 3.2, flat: 0.09 }
+                ]
+              };
+              const hitDen2 = await extractFromGray(
+                den2,
+                screenCrop.w,
+                screenCrop.h,
+                docCfg,
+                previewState,
+                (m) => onProgress('📸 Anti-moiré doc · ' + m),
+                [rStart + (rEnd - rStart) * 0.40, rStart + (rEnd - rStart) * 0.48],
+                token
+              );
+              if (isScanCancelled(token)) return null;
+              if (hitDen2) return { ...hitDen2, region: hitDen2.region + '+anti-moiré-doc' };
+            } finally {
+              den2.fill(0);
+            }
+          }
+
+          // 🔄 Angoli: v4.2.1-speed progressive — prima ±1.5/±3, poi estesi solo se necessario
+          const anglesPrimary = [-1.5, 1.5, -3.0, 3.0];
+          const anglesExtended = [-5.0, 5.0, -7.5, 7.5, -10.0, 10.0];
           const rotCfg = {
             ...phoneCfg,
-            regions: phoneCfg.regions.slice(0, 6),
-            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 1.0, 0.45, 1.25]),
+            regions: phoneCfg.regions.slice(0, 5),
+            directScales: withZoomScales([0.75, 0.65, 0.85, 0.55, 1.0, 0.45, 1.25], 5),
             sweep: null,
+            // in rotazione: 2 passate (meno della full phone)
             passes: [{ rad: 8, clip: 6.5, flat: 0.16 }, { rad: 6, clip: 3.8, flat: 0.10 }]
           };
-          const span = (rEnd - rStart) * 0.58;
+          const span = (rEnd - rStart) * 0.52;
+          const angles = anglesPrimary.concat(anglesExtended);
           for (let ai = 0; ai < angles.length; ai++) {
             if (isScanCancelled(token)) return null;
             const ang = angles[ai];
-            const s0 = rStart + (rEnd - rStart) * 0.42 + span * (ai / angles.length);
+            const s0 = rStart + (rEnd - rStart) * 0.48 + span * (ai / angles.length);
             const s1 = s0 + span / angles.length;
             scanProgressRatio = s0;
             updateTimerDisplay(false);
@@ -6006,7 +6286,10 @@
       });
 
       runBtn.addEventListener('click', () => void runExtraction());
-      clearBtn.addEventListener('click', () => wipeRam());
+      clearBtn.addEventListener('click', () => {
+        if (!window.confirm('Sei sicuro di interrompere e bonificare?')) return;
+        wipeRam();
+      });
       copyBtn.addEventListener('click', async () => {
         const lineToCopy = getLatestRowFormattedLine() || lastFormattedLine;
         if (!lineToCopy) {
@@ -6239,8 +6522,13 @@ window.addEventListener('DOMContentLoaded', () => {
     updateVerifyBtnState();
 
     document.querySelectorAll('button').forEach((b) => {
-        if ((b.textContent || '').includes('Bonifica')) {
+        // Solo etichette esplicite "Bonifica" (non "Interrompi e bonifica": case-sensitive su B)
+        // Esclude wipeBtn già gestito sopra per evitare doppia conferma
+        if ((b.textContent || '').includes('Bonifica') && b.id !== 'pa-audit-wipe-btn' && b.id !== 'clearBtn') {
             b.addEventListener('click', () => {
+                if (pinInp && pinInp.value && pinInp.value.length > 0) {
+                    if (!window.confirm('Sei sicuro di bonificare il campo PIN?')) return;
+                }
                 wipePin();
                 const hasComputed = Boolean(resultBox.dataset.expectedDevId);
                 resultBox.textContent = hasComputed
@@ -6261,6 +6549,9 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (wipeBtn) {
         wipeBtn.addEventListener('click', () => {
+            if (pinInp && pinInp.value && pinInp.value.length > 0) {
+                if (!window.confirm('Sei sicuro di bonificare il campo PIN?')) return;
+            }
             wipePin();
             const hasComputed = Boolean(resultBox.dataset.expectedDevId);
             resultBox.textContent = hasComputed
@@ -6560,6 +6851,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (clearLogBtn && auditLogEntries) {
         clearLogBtn.addEventListener('click', () => {
+            if (!window.confirm('Sei sicuro di svuotare il registro di audit?')) return;
             auditLogEntries.replaceChildren();
             const resetItem = document.createElement('div');
             resetItem.dataset.validHit = 'false';

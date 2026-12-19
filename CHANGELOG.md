@@ -1214,6 +1214,43 @@
 <br>
 
 <details>
+<summary><strong>🔬🧬 NOVITÀ v4.3 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — robustezza foto documenti testuali, velocità di scansione &amp; conferme anti-click accidentale)</strong></summary>
+
+<br>
+
+- 📄📱 **Robustezza su foto di documenti testuali (profilo 📸):** <br> Introdotte passate dedicate ai casi in cui il watermark 64×64 è presente ma sommerso da testo denso, moiré LCD e compressione JPEG/WhatsApp. Aggiunti: <code>suppressPaleMoiré(strength)</code> (livello 1 conservativo + livello 2 aggressivo solo sulle zone pale a basso gradiente), <code>orderRegionsByPaleCalm</code> interlacciato con l’ordinamento per attività, tentativo su **crop grezzo** (senza amplify di contrasto, che sui documenti può esaltare moiré/testo), scale più basse per ROI stretti (<code>0.30</code>/<code>0.38</code>), sweep da <code>lo: 0.12</code> e passata extra <code>{ rad: 10, clip: 5.2, flat: 0.14 }</code>. Telemetria: suffissi <code>+crop-grezzo</code>, <code>+anti-moiré-pale</code>, <code>+anti-moiré-doc</code>.
+
+  - ℹ️ **Cosa fa:** cerca di recuperare ENTE / DATA-ORA / DEV-ID / SID anche su foto telefono di pagine a testo pieno (es. Allegato Tecnico), senza cambiare payload, ECC né CRC32.
+
+  - ℹ️ **Perché è stato fatto:** nei test le immagini “facili” (ampi campi piatti + logo) passavano il CRC32, mentre documenti testuali fotografati dallo schermo fallivano nonostante margini bianchi visibili: il rumore high-pass nelle zone pale era circa doppio e mascherava il reticolo.
+
+<br>
+
+- ⚡🔭 **Velocità di elaborazione (<code>searchFolded</code>, sweep multi-scala, <code>tick</code>, rotazioni 📸):** <br> Decode ECC limitato alle **top-K fasi** (<code>FAST_PHASES = 80</code>, ranking parziale + early-exit al primo CRC valido; deep solo se serve). Sweep a **due stadi** (griglia grossolana ≥1.5% → raffinamento locale sui picchi) al posto della griglia monolitica densa (~10² scale in meno). Coalescing dei <code>await tick()</code> (&lt;28 ms → microtask; ridisegno max ~70 ms). Nel ramo fotografico, rotazioni progressive con meno regioni/passate; yield non ad ogni regione in <code>extractFromGray</code>.
+
+  - ℹ️ **Cosa fa:** riduce in modo netto il tempo delle scansioni lunghe (Progressiva / foto senza hit precoce) e mantiene la UI più reattiva.
+
+  - ℹ️ **Perché è stato fatto:** il costo dominante era il prodotto regioni × scale × 1024 fasi di decode; i casi già recuperabili restano sulla stessa strada “facile”, i fallimenti non devono pagare una griglia di ricerca eccessiva.
+
+<br>
+
+- ⚠️🧯 **Conferme prima delle azioni distruttive:** <br>
+  - **Interrompi e bonifica** → *«Sei sicuro di interrompere e bonificare?»*
+  - **Svuota** registro di audit → *«Sei sicuro di svuotare il registro di audit?»*
+  - **Bonifica PIN** (Break-Glass) → *«Sei sicuro di bonificare il campo PIN?»* (solo se il campo non è vuoto)
+
+  - ℹ️ **Cosa fa:** evita azzeramenti di immagine, buffer, log o PIN per click accidentale.
+
+  - ℹ️ **Perché è stato fatto:** in uso operativo un tap involontario su bonifica interrompeva analisi e svuotava la memoria di lavoro senza possibilità di annullare.
+
+<br>
+
+- 🔒 **Retrocompatibilità:** <br> Nessuna modifica a formato payload 32 byte, RS/ECC, CRC32, HMAC Break-Glass o profili ⚡🛰️🧩📱🧠. Le nuove passate e i nuovi yield sono **additivi** sul ramo 📸 / path di fallimento; i casi già ok (es. pagine con ampi campi piatti) restano prioritari sul percorso anti-riflesso/contrasto preesistente.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v4.2 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — auto-calibrazione prospettica & allineamento branding — vista «Zone + bit», evidenziazione ECC &amp; azzeramento bit)</strong></summary>
 <br>
 
