@@ -2,20 +2,18 @@
 <html lang="it">
 <!--
 ================================================================================
-  🪖 PANZER BREAK-GLASS VAULT EXTRACTOR — DISCIPLINARE TECNICO OPERATIVO
-  Versione       : 2.0.0-professionale
-  Core Compatibile : PANZER v7.9.66+ (ServiceWorker.js / PWA_Vault)
-  Autore         : Valentino Aglianò (Giano Valentino) — Perito Industriale Informatico (2013)
-                   [Istruttore Informatico - Idoneo Nazionale MaxConcorso ASMEL 2025]
-  Licenza        : EUPL v1.2 (Conforme alle direttive CAD della PA)
-  Modalità       : Offline / Zero-Server / Zero-Trust / Vanilla JS + WebCrypto (AES-GCM 256-bit)
-  Principi       :
-    - Nessuna richiesta di rete, nessun CDN, nessun analytics, nessun remote logging
-    - Materiale crittografico esclusivamente in RAM non esportabile (CryptoKey extractable:false)
-    - Bonifica esplicita buffer (fill 0) + zeroizzazione PIN in DOM
-    - Operazioni solo su snapshot/dump; mai sul profilo vivo (evita lockout 3 tentativi)
-    - Verifica integrità UserCache a tempo costante (constant-time compare)
-    - Validazione schema dump prima di qualsiasi unwrap
+  🔨🧰 PANZER BREAK-GLASS VAULT EXTRACTOR
+  v2.1.0
+  
+  ⚠️NOTA: funzionalità non garantita al 100%
+================================================================================
+  📦 Ecosistema:  ⚙️🪖 Panzer-Core-Framework
+  
+  👤 Autore:      Valentino Aglianò ( Perito Ind. Informatico 2013 / Idoneo ASMEL 2025 )
+ 
+  ⚖️ Licenza:     🇪🇺 EUPL v1.2 — Riuso PA (Art. 68-69 CAD)
+  
+  🌐 Repo:        https://github.com/zero419-web/Panzer-Core-Framework
 ================================================================================
 -->
 <head>
@@ -23,1859 +21,799 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none';">
-<title>PANZER Break-Glass Vault Extractor — v2.0.0</title>
+<title>PANZER Break-Glass Vault Extractor — v2.1</title>
 <style>
-  :root {
-    --bg: #0b0f19;
-    --panel: #111827;
-    --panel-2: #0f172a;
-    --border: #1e293b;
-    --text: #e2e8f0;
-    --muted: #94a3b8;
-    --cyan: #22d3ee;
-    --emerald: #34d399;
-    --gold: #fbbf24;
-    --red: #f87171;
-    --violet: #a78bfa;
-    --blue: #60a5fa;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    line-height: 1.45;
-    min-height: 100vh;
-  }
-  header {
-    padding: 16px 22px;
-    border-bottom: 1px solid var(--border);
-    background: linear-gradient(90deg, #0b0f19, #111827 55%, #0b0f19);
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-    justify-content: space-between;
-    position: sticky;
-    top: 0;
-    z-index: 50;
-    backdrop-filter: blur(8px);
-  }
-  header h1 {
-    margin: 0;
-    font-size: 1.12rem;
-    color: var(--cyan);
-    letter-spacing: 0.3px;
-  }
-  header .sub { font-size: 0.78rem; color: var(--muted); }
-  .status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    border: 1px solid var(--border);
-    background: var(--panel-2);
-  }
-  .status-dot {
-    width: 7px; height: 7px; border-radius: 50%;
-    background: var(--muted);
-  }
-  .status-dot.ok { background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
-  .status-dot.warn { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
-  .status-dot.err { background: var(--red); box-shadow: 0 0 6px var(--red); }
-  .status-dot.busy { background: var(--cyan); animation: pulse 1.2s infinite; }
-  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
-
-  main {
-    max-width: 1240px;
-    margin: 0 auto;
-    padding: 18px;
-    display: grid;
-    gap: 14px;
-  }
-
-  details.sec {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    overflow: hidden;
-  }
-  details.sec > summary {
-    list-style: none;
-    cursor: pointer;
-    padding: 13px 16px;
-    background: linear-gradient(90deg, rgba(34,211,238,.07), rgba(17,24,39,.95));
-    color: var(--cyan);
-    font-weight: 700;
-    font-size: 0.95rem;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    user-select: none;
-  }
-  details.sec > summary::-webkit-details-marker { display: none; }
-  details.sec > summary::after {
-    content: "▾";
-    color: var(--emerald);
-    font-size: 1rem;
-    transition: transform .2s ease;
-  }
-  details.sec:not([open]) > summary::after {
-    transform: rotate(-90deg);
-    color: var(--muted);
-  }
-  details.sec .sec-body { padding: 14px 16px; border-top: 1px solid var(--border); }
-
-  label {
-    display: block;
-    font-size: 0.8rem;
-    color: var(--muted);
-    margin: 8px 0 4px;
-  }
-  input[type="file"],
-  input[type="password"],
-  input[type="number"],
-  input[type="text"],
-  select {
-    width: 100%;
-    padding: 9px 11px;
-    border-radius: 8px;
-    border: 1px solid #334155;
-    background: var(--panel-2);
-    color: var(--text);
-    font-size: 0.88rem;
-  }
-  input:focus, select:focus {
-    outline: none;
-    border-color: var(--cyan);
-    box-shadow: 0 0 0 2px rgba(34,211,238,.18);
-  }
-  .grid-2 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 12px;
-  }
-  .grid-3 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: 10px;
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
-    align-items: center;
-  }
-  button {
-    padding: 9px 13px;
-    border-radius: 8px;
-    border: 1px solid #334155;
-    background: #1e293b;
-    color: var(--text);
-    font-weight: 600;
-    font-size: 0.84rem;
-    cursor: pointer;
-    transition: border-color .15s, background .15s, opacity .15s;
-  }
-  button:hover:not(:disabled) { border-color: var(--cyan); }
-  button.primary { background: #0e7490; border-color: var(--cyan); color: #ecfeff; }
-  button.emerald { background: #065f46; border-color: var(--emerald); color: #ecfdf5; }
-  button.danger { background: #7f1d1d; border-color: var(--red); color: #fef2f2; }
-  button.violet { background: #4c1d95; border-color: var(--violet); color: #f5f3ff; }
-  button:disabled { opacity: 0.42; cursor: not-allowed; }
-
-  .dropzone {
-    border: 2px dashed #334155;
-    border-radius: 10px;
-    padding: 22px 16px;
-    text-align: center;
-    background: var(--panel-2);
-    color: var(--muted);
-    font-size: 0.86rem;
-    transition: border-color .15s, background .15s;
-    cursor: pointer;
-  }
-  .dropzone.dragover {
-    border-color: var(--cyan);
-    background: rgba(34,211,238,.06);
-    color: var(--cyan);
-  }
-  .dropzone strong { color: var(--text); }
-
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 8px;
-    margin-top: 10px;
-  }
-  .stat {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 9px 10px;
-  }
-  .stat .k { font-size: 0.72rem; color: var(--muted); }
-  .stat .v { font-size: 1.1rem; font-weight: 700; color: var(--emerald); margin-top: 2px; }
-  .stat .v.warn { color: var(--gold); }
-  .stat .v.err { color: var(--red); }
-
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 12px 0 8px;
-    align-items: center;
-  }
-  .toolbar input[type="search"] {
-    flex: 1;
-    min-width: 180px;
-    padding: 8px 11px;
-  }
-  .toolbar select { width: auto; min-width: 120px; }
-
-  .table-scroll {
-    width: 100%;
-    max-height: 58vh;
-    overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--panel-2);
-  }
-  table {
-    width: 100%;
-    min-width: 980px;
-    border-collapse: collapse;
-    font-size: 0.8rem;
-  }
-  th, td {
-    padding: 7px 9px;
-    border-bottom: 1px solid var(--border);
-    text-align: left;
-    vertical-align: top;
-  }
-  th {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    color: var(--cyan);
-    background: #0c1220;
-    white-space: nowrap;
-    font-size: 0.76rem;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-  }
-  td.col-path {
-    max-width: 380px;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-  }
-  td.col-meta, td.col-action { white-space: nowrap; }
-  tr:hover td { background: rgba(34,211,238,.04); }
-  .dl-btn, .prev-btn {
-    padding: 4px 9px;
-    font-size: 0.74rem;
-    margin-right: 4px;
-  }
-
-  .badge {
-    display: inline-block;
-    padding: 2px 7px;
-    border-radius: 999px;
-    font-size: 0.7rem;
-    font-weight: 700;
-  }
-  .b-ok { background: rgba(52,211,153,.15); color: var(--emerald); }
-  .b-warn { background: rgba(251,191,36,.15); color: var(--gold); }
-  .b-err { background: rgba(248,113,113,.15); color: var(--red); }
-  .b-info { background: rgba(96,165,250,.15); color: var(--blue); }
-
-  .log {
-    background: #050811;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 11px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.76rem;
-    max-height: 220px;
-    overflow: auto;
-    white-space: pre-wrap;
-  }
-  .note { font-size: 0.78rem; color: var(--muted); margin-top: 8px; }
-  .guide-list {
-    margin: 6px 0 0;
-    padding-left: 18px;
-    font-size: 0.84rem;
-  }
-  .guide-list li { margin-bottom: 5px; }
-  .callout {
-    margin-top: 10px;
-    padding: 9px 11px;
-    border-radius: 8px;
-    border-left: 3px solid var(--gold);
-    background: rgba(251,191,36,.08);
-    color: #fde68a;
-    font-size: 0.8rem;
-  }
-  .callout.danger {
-    border-left-color: var(--red);
-    background: rgba(248,113,113,.08);
-    color: #fecaca;
-  }
-  .callout.ok {
-    border-left-color: var(--emerald);
-    background: rgba(52,211,153,.08);
-    color: #a7f3d0;
-  }
-  .code-box {
-    background: #050811;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.72rem;
-    color: #cbd5e1;
-    max-height: 160px;
-    overflow: auto;
-    white-space: pre;
-    margin-top: 8px;
-  }
-
-  /* Progress bar */
-  .progress-wrap {
-    display: none;
-    margin-top: 10px;
-  }
-  .progress-wrap.active { display: block; }
-  .progress-bar {
-    height: 6px;
-    background: #1e293b;
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  .progress-fill {
-    height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, var(--cyan), var(--emerald));
-    transition: width .25s ease;
-    border-radius: 999px;
-  }
-  .progress-label {
-    font-size: 0.74rem;
-    color: var(--muted);
-    margin-top: 4px;
-  }
-
-  /* Modal preview */
-  .modal-overlay {
-    display: none;
-    position: fixed;
-    inset: 0;
-    background: rgba(0,0,0,.72);
-    z-index: 100;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-  }
-  .modal-overlay.open { display: flex; }
-  .modal {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    max-width: 900px;
-    width: 100%;
-    max-height: 88vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .modal-header {
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-  }
-  .modal-header h3 {
-    margin: 0;
-    font-size: 0.95rem;
-    color: var(--cyan);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .modal-body {
-    padding: 16px;
-    overflow: auto;
-    flex: 1;
-    background: #050811;
-  }
-  .modal-body pre {
-    margin: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.78rem;
-    white-space: pre-wrap;
-    word-break: break-word;
-    color: #cbd5e1;
-  }
-  .modal-body img {
-    max-width: 100%;
-    height: auto;
-    display: block;
-    margin: 0 auto;
-    border-radius: 6px;
-  }
-  .modal-body iframe {
-    width: 100%;
-    height: 60vh;
-    border: none;
-    background: #fff;
-    border-radius: 6px;
-  }
-  .chk-col { width: 36px; text-align: center; }
-  input[type="checkbox"] { accent-color: var(--cyan); cursor: pointer; }
-
-  .pin-strength {
-    height: 4px;
-    border-radius: 999px;
-    background: #1e293b;
-    margin-top: 6px;
-    overflow: hidden;
-  }
-  .pin-strength-fill {
-    height: 100%;
-    width: 0%;
-    transition: width .2s, background .2s;
-    border-radius: 999px;
-  }
-
-  footer {
-    text-align: center;
-    padding: 16px;
-    font-size: 0.72rem;
-    color: var(--muted);
-    border-top: 1px solid var(--border);
-    margin-top: 8px;
-  }
-  kbd {
-    font-family: ui-monospace, monospace;
-    font-size: 0.72rem;
-    background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 4px;
-    padding: 1px 5px;
-  }
+:root{
+--bg:#080c14;--panel:#121a27;--panel-2:#0e1622;--border:#1c2839;--border-h:#2a3a52;
+--text:#e8eef7;--text2:#b6c2d4;--muted:#7d8da3;
+--cyan:#22d3ee;--cyan-d:rgba(34,211,238,.12);
+--em:#34d399;--em-d:rgba(52,211,153,.12);
+--gold:#fbbf24;--gold-d:rgba(251,191,36,.12);
+--red:#f87171;--red-d:rgba(248,113,113,.12);
+--violet:#a78bfa;--blue:#60a5fa;
+--r:12px;--rs:8px;--sh:0 4px 24px rgba(0,0,0,.35);
+--font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.5;min-height:100vh;
+background-image:radial-gradient(ellipse 80% 50% at 50% -20%,rgba(34,211,238,.06),transparent)}
+header{padding:14px 20px;border-bottom:1px solid var(--border);background:rgba(8,12,20,.88);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50;backdrop-filter:blur(12px)}
+.brand h1{margin:0;font-size:1.05rem;font-weight:700;color:var(--cyan)}
+.brand .sub{font-size:.72rem;color:var(--muted);font-weight:500}
+.header-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:.72rem;font-weight:600;border:1px solid var(--border);background:var(--panel-2);color:var(--text2)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex-shrink:0}
+.dot.ok{background:var(--em);box-shadow:0 0 8px var(--em)}
+.dot.warn{background:var(--gold);box-shadow:0 0 8px var(--gold)}
+.dot.err{background:var(--red);box-shadow:0 0 8px var(--red)}
+.dot.busy{background:var(--cyan);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.step-rail{max-width:1100px;margin:0 auto;padding:16px 18px 0;display:flex;gap:4px;align-items:center;overflow-x:auto}
+.step{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;border:1px solid var(--border);background:var(--panel-2);color:var(--muted);font-size:.75rem;font-weight:600;white-space:nowrap;transition:all .2s}
+.step .num{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:700;background:var(--border);color:var(--muted)}
+.step.active{border-color:rgba(34,211,238,.4);background:var(--cyan-d);color:var(--cyan)}
+.step.active .num{background:var(--cyan);color:#0b0f19}
+.step.done{border-color:rgba(52,211,153,.35);background:var(--em-d);color:var(--em)}
+.step.done .num{background:var(--em);color:#0b0f19}
+.step-sep{width:16px;height:2px;background:var(--border);flex-shrink:0}
+.step-sep.done{background:rgba(52,211,153,.4)}
+main{max-width:1100px;margin:0 auto;padding:14px 18px 32px;display:grid;gap:12px}
+details.sec{background:var(--panel);border:1px solid var(--border);border-radius:var(--r);overflow:hidden;box-shadow:var(--sh);transition:border-color .2s}
+details.sec:hover{border-color:var(--border-h)}
+details.sec[open]{border-color:rgba(34,211,238,.2)}
+details.sec>summary{list-style:none;cursor:pointer;padding:13px 16px;background:linear-gradient(105deg,rgba(34,211,238,.06),transparent 60%);color:var(--text);font-weight:650;font-size:.9rem;display:flex;align-items:center;justify-content:space-between;gap:12px;user-select:none}
+details.sec>summary::-webkit-details-marker{display:none}
+.sum-left{display:flex;align-items:center;gap:10px}
+.badge-step{font-size:.65rem;font-weight:700;padding:2px 7px;border-radius:999px;background:var(--cyan-d);color:var(--cyan);letter-spacing:.04em}
+details.sec>summary::after{content:"";width:18px;height:18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%237d8da3'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E") center/contain no-repeat;transition:transform .2s;flex-shrink:0}
+details.sec[open]>summary::after{transform:rotate(180deg)}
+.sec-body{padding:14px 16px 16px;border-top:1px solid var(--border)}
+label{display:block;font-size:.75rem;font-weight:600;color:var(--muted);margin:0 0 5px;letter-spacing:.02em}
+.field{margin-bottom:10px}
+input[type=file],input[type=password],input[type=number],input[type=text],input[type=search],select{
+width:100%;padding:9px 12px;border-radius:var(--rs);border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-size:.86rem;font-family:inherit;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.15)}
+input::placeholder{color:var(--muted);opacity:.7}
+.grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button{padding:9px 14px;border-radius:var(--rs);border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-weight:600;font-size:.82rem;font-family:inherit;cursor:pointer;transition:border-color .15s,background .15s,transform .1s,opacity .15s;display:inline-flex;align-items:center;gap:6px}
+button:hover:not(:disabled){border-color:var(--cyan);background:rgba(34,211,238,.06)}
+button:active:not(:disabled){transform:scale(.98)}
+button.primary{background:linear-gradient(135deg,#0e7490,#0891b2);border-color:var(--cyan);color:#ecfeff;box-shadow:0 2px 12px rgba(34,211,238,.2)}
+button.primary:hover:not(:disabled){background:linear-gradient(135deg,#0891b2,#06b6d4)}
+button.emerald{background:linear-gradient(135deg,#065f46,#047857);border-color:var(--em);color:#ecfdf5;box-shadow:0 2px 12px rgba(52,211,153,.15)}
+button.emerald:hover:not(:disabled){background:linear-gradient(135deg,#047857,#059669)}
+button.danger{background:linear-gradient(135deg,#7f1d1d,#991b1b);border-color:var(--red);color:#fef2f2}
+button.violet{background:linear-gradient(135deg,#4c1d95,#5b21b6);border-color:var(--violet);color:#f5f3ff}
+button.ghost{background:transparent;border-color:var(--border);color:var(--text2)}
+button:disabled{opacity:.4;cursor:not-allowed;transform:none}
+button.sm{padding:5px 10px;font-size:.74rem}
+.dropzone{border:2px dashed var(--border);border-radius:var(--r);padding:28px 16px;text-align:center;background:var(--panel-2);color:var(--muted);font-size:.85rem;transition:border-color .2s,background .2s;cursor:pointer}
+.dropzone:hover,.dropzone:focus{border-color:rgba(34,211,238,.5);background:var(--cyan-d);color:var(--cyan);outline:none}
+.dropzone.dragover{border-color:var(--cyan);background:rgba(34,211,238,.1);color:var(--cyan)}
+.dropzone.has-file{border-style:solid;border-color:rgba(52,211,153,.4);background:var(--em-d)}
+.dz-icon{font-size:1.8rem;margin-bottom:8px;opacity:.7}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stat{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--rs);padding:10px 12px}
+.stat .k{font-size:.68rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.stat .v{font-size:1.2rem;font-weight:700;color:var(--em);margin-top:3px;font-variant-numeric:tabular-nums}
+.stat .v.warn{color:var(--gold)}.stat .v.err{color:var(--red)}.stat .v.n{color:var(--text2)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 8px;align-items:center}
+.toolbar input[type=search]{flex:1;min-width:160px}
+.toolbar select{width:auto;min-width:110px}
+.table-scroll{width:100%;max-height:52vh;overflow:auto;border:1px solid var(--border);border-radius:var(--rs);background:var(--panel-2)}
+table{width:100%;min-width:900px;border-collapse:collapse;font-size:.8rem}
+th,td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
+th{position:sticky;top:0;z-index:2;color:var(--muted);background:#0a1018;white-space:nowrap;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+td.col-path{max-width:340px;overflow-wrap:anywhere;word-break:break-word}
+td.col-path code{font-family:var(--mono);font-size:.76rem;color:var(--text2)}
+td.col-meta,td.col-action{white-space:nowrap}
+tr:hover td{background:rgba(34,211,238,.03)}
+tr:last-child td{border-bottom:none}
+.empty-row td{text-align:center;padding:32px 16px;color:var(--muted)}
+.chk-col{width:40px;text-align:center}
+input[type=checkbox]{accent-color:var(--cyan);cursor:pointer;width:15px;height:15px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.68rem;font-weight:700}
+.b-ok{background:var(--em-d);color:var(--em)}.b-warn{background:var(--gold-d);color:var(--gold)}
+.b-err{background:var(--red-d);color:var(--red)}.b-info{background:rgba(96,165,250,.12);color:var(--blue)}
+.log{background:#060a10;border:1px solid var(--border);border-radius:var(--rs);padding:12px;font-family:var(--mono);font-size:.74rem;max-height:200px;overflow:auto;white-space:pre-wrap;color:#9db0c7;line-height:1.55}
+.note{font-size:.76rem;color:var(--muted);margin-top:10px;line-height:1.45}
+.guide-list{margin:4px 0 0;padding-left:18px;font-size:.84rem;color:var(--text2)}
+.guide-list li{margin-bottom:6px}.guide-list strong{color:var(--text)}
+.callout{margin-top:12px;padding:10px 12px;border-radius:var(--rs);border-left:3px solid var(--gold);background:var(--gold-d);color:#fde68a;font-size:.8rem}
+.callout.danger{border-left-color:var(--red);background:var(--red-d);color:#fecaca}
+.dump-meta{margin-top:10px;padding:8px 12px;border-radius:var(--rs);background:var(--panel-2);border:1px solid var(--border);font-size:.78rem;color:var(--text2)}
+.dump-meta code{font-family:var(--mono);font-size:.74rem;color:var(--cyan)}
+.progress-wrap{display:none;margin-top:12px}.progress-wrap.active{display:block}
+.progress-bar{height:5px;background:var(--border);border-radius:999px;overflow:hidden}
+.progress-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--em));transition:width .3s;border-radius:999px}
+.progress-label{font-size:.72rem;color:var(--muted);margin-top:5px;font-weight:500}
+.pin-strength{height:3px;border-radius:999px;background:var(--border);margin-top:6px;overflow:hidden}
+.pin-strength-fill{height:100%;width:0%;transition:width .2s,background .2s;border-radius:999px}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:100;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px)}
+.modal-overlay.open{display:flex}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:var(--r);max-width:880px;width:100%;max-height:88vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--panel-2)}
+.modal-header h3{margin:0;font-size:.9rem;color:var(--cyan);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.modal-body{padding:16px;overflow:auto;flex:1;background:#060a10}
+.modal-body pre{margin:0;font-family:var(--mono);font-size:.76rem;white-space:pre-wrap;word-break:break-word;color:#9db0c7}
+.modal-body img{max-width:100%;height:auto;display:block;margin:0 auto;border-radius:6px}
+.modal-body iframe{width:100%;height:60vh;border:none;background:#fff;border-radius:6px}
+.toast-host{position:fixed;bottom:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{pointer-events:auto;padding:10px 16px;border-radius:var(--rs);background:var(--panel);border:1px solid var(--border);color:var(--text);font-size:.82rem;font-weight:550;box-shadow:var(--sh);animation:toastIn .25s ease;max-width:360px}
+.toast.ok{border-color:rgba(52,211,153,.4);background:#0c1f18}
+.toast.err{border-color:rgba(248,113,113,.4);background:#1f0c0c}
+.toast.warn{border-color:rgba(251,191,36,.4);background:#1f1a0c}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+footer{text-align:center;padding:14px 18px 24px;font-size:.7rem;color:var(--muted)}
+@media(max-width:640px){header{padding:12px 14px}.brand h1{font-size:.95rem}main{padding:10px 12px 24px}.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <h1>🪖 PANZER Break-Glass Vault Extractor</h1>
-    <div class="sub">v2.0.0-professionale · Offline · Zero-Server · Zero-Trust · WebCrypto AES-GCM-256 · Compatibile PANZER v7.9.66+</div>
+  <div class="brand">
+    <h1>🔨🧰 PANZER Break-Glass</h1>
+    <div class="sub">Vault Extractor v2.1.0</div>
   </div>
-  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-    <span class="status-pill" id="netStatus"><span class="status-dot ok" id="netDot"></span> <span id="netLabel">Offline / Zero-Trust</span></span>
-    <span class="status-pill" id="ramStatus"><span class="status-dot" id="ramDot"></span> <span id="ramLabel">RAM: sterile</span></span>
+  <div class="header-right">
+    <span class="pill"><span class="dot ok" id="netDot"></span> <span id="netLabel">Offline</span></span>
+    <span class="pill"><span class="dot" id="ramDot"></span> <span id="ramLabel">RAM sterile</span></span>
   </div>
 </header>
 
+<nav class="step-rail" aria-label="Avanzamento">
+  <div class="step active" id="step1"><span class="num">1</span> Dump</div>
+  <div class="step-sep" id="sep1"></div>
+  <div class="step active" id="step2" style="opacity:.5"><span class="num">2</span> PIN</div>
+  <div class="step-sep" id="sep2"></div>
+  <div class="step" id="step3"><span class="num">3</span> Estrazione</div>
+  <div class="step-sep" id="sep3"></div>
+  <div class="step" id="step4"><span class="num">4</span> Export</div>
+</nav>
+
 <main>
-  <!-- 0. PROTOCOLLO -->
-  <details class="sec" open>
-    <summary>🛡️ 0. Protocollo Break-Glass &amp; Principi Zero-Trust</summary>
-    <div class="sec-body">
-      <ul class="guide-list">
-        <li>📋 <strong>Snapshot alla creazione:</strong> esegui il dump locale subito dopo aver creato/aggiornato la cassaforte (<code>PWA_Vault.keys</code> + Bunker + UserCache).</li>
-        <li>🔐 <strong>Custodia PIN &amp; iterazioni:</strong> annota PIN (16–32 caratteri) e <code>PBKDF2_PIN_Iterations</code> (default <code>900000</code>) su supporto offline separato.</li>
-        <li>🧊 <strong>Isolamento profilo vivo:</strong> mai testare PIN dubbi sull'app attiva — al 3° errore scatta Tabula Rasa (<code>Destroy_ALL_Caches</code> + <code>deleteDatabase("PWA_Vault")</code>).</li>
-        <li>📡 <strong>Zero-Trust di runtime:</strong> questo tool non effettua alcuna richiesta di rete. CSP blocca connect-src. Nessun CDN, nessun analytics, nessun remote logging.</li>
-        <li>🧹 <strong>Bonifica obbligatoria:</strong> al termine usa «Bonifica RAM» — azzera buffer, CryptoKey e campo PIN nel DOM.</li>
-      </ul>
-      <div class="callout danger">
-        ⚠️ <strong>Limite crittografico:</strong> le chiavi in RAM (<code>CryptoKey</code> non esportabili) e <code>session_wrap_key</code> non sono recuperabili dopo spegnimento. Il recupero dipende esclusivamente da materiale wrappato + PIN corretto.
-      </div>
+<details class="sec">
+  <summary><span class="sum-left"><span class="badge-step">INFO</span> Protocollo Break-Glass &amp; Zero-Trust</span></summary>
+  <div class="sec-body">
+    <ul class="guide-list">
+      <li><strong>Snapshot:</strong> dump subito dopo creazione/aggiornamento cassaforte.</li>
+      <li><strong>PIN &amp; iterazioni:</strong> offline, separati dal dump.</li>
+      <li><strong>Mai</strong> testare PIN dubbi sull'app viva (lockout a 3 errori).</li>
+      <li><strong>Zero rete:</strong> CSP blocca ogni connect. Nessun CDN/analytics.</li>
+      <li><strong>Bonifica RAM</strong> obbligatoria a fine sessione.</li>
+    </ul>
+    <div class="callout danger">Senza dump preventivo + PIN, un device morto non e recuperabile.</div>
+  </div>
+</details>
+
+<details class="sec" open>
+  <summary><span class="sum-left"><span class="badge-step">STEP 1</span> Acquisizione Dump / Snapshot</span></summary>
+  <div class="sec-body">
+    <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Carica dump JSON">
+      <div class="dz-icon">📦</div>
+      <strong>Trascina qui</strong> il file dump · oppure clicca per selezionarlo<br>
+      <span style="font-size:.78rem;opacity:.8">Accetta .json · schema panzer-vault-dump-v1</span>
+      <input type="file" id="dumpFile" accept=".json,application/json" style="display:none">
     </div>
-  </details>
-
-  <!-- 1. ACQUISIZIONE -->
-  <details class="sec" open>
-    <summary>📦 1. Acquisizione Dump / Snapshot &amp; Dump Preventivo</summary>
-    <div class="sec-body">
-      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Carica dump JSON">
-        <strong>Trascina qui</strong> il file <code>panzer_vault_dump.json</code><br>
-        oppure clicca per selezionarlo · formati accettati: <code>.json</code>
-        <input type="file" id="dumpFile" accept=".json,application/json" style="display:none">
-      </div>
-      <div class="note" id="dumpMeta" style="margin-top:8px;">Nessun dump caricato.</div>
-
-      <div class="grid-2" style="margin-top:10px;">
-        <div>
-          <label for="dbNameInput">Nome IndexedDB Vault</label>
-          <input type="text" id="dbNameInput" value="PWA_Vault" autocomplete="off" spellcheck="false">
-        </div>
-        <div>
-          <label for="storeNameInput">ObjectStore chiavi</label>
-          <input type="text" id="storeNameInput" value="keys" autocomplete="off" spellcheck="false">
-        </div>
-        <div>
-          <label for="bunkerCacheInput">Cache Bunker</label>
-          <input type="text" id="bunkerCacheInput" value="PA_PANZER_ENGINE_v7.9.66" autocomplete="off" spellcheck="false">
-        </div>
-        <div>
-          <label for="userCacheInput">Cache UserCache</label>
-          <input type="text" id="userCacheInput" value="user_PA_PANZER_ENGINE_v7.9.66" autocomplete="off" spellcheck="false">
-        </div>
-      </div>
-
-      <div class="row">
-        <button id="btnDeviceDump" class="emerald" type="button">📥 Dump Preventivo su Questo Dispositivo</button>
-        <button id="btnTemplate" type="button">📄 Schema dump vuoto</button>
-        <button id="btnExportSnippet" type="button">📋 Copia snippet DevTools/PWA</button>
-        <button id="btnValidateDump" type="button" disabled>🔍 Valida schema dump</button>
-      </div>
-      <div class="note">
-        ✅ <strong>Dump sul dispositivo:</strong> se apri questo tool nella stessa origin della PWA, legge IndexedDB + Cache Storage in sola lettura e scarica lo snapshot senza toccare il contatore errori.
-      </div>
-      <div class="code-box" id="snippetPreview">// Snippet integrabile all'atto della creazione cassaforte (stessa origin)
-window.PANZER_exportVaultSnapshot = async function(opts = {}) {
-  const dbName = opts.dbName || 'PWA_Vault';
-  const storeName = opts.storeName || 'keys';
-  const bunkerName = opts.bunkerName || 'PA_PANZER_ENGINE_v7.9.66';
-  const userCacheName = opts.userCacheName || 'user_PA_PANZER_ENGINE_v7.9.66';
-  const toB64 = (v) => {
-    if (!v) return null;
-    const b = v instanceof ArrayBuffer ? new Uint8Array(v) : (ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(0));
-    let s = '';
-    for (let i = 0; i &lt; b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-    return btoa(s);
-  };
-  const db = await new Promise((res, rej) => {
-    const r = indexedDB.open(dbName);
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
-  const getKey = (k) => new Promise((res) => {
-    if (!db.objectStoreNames.contains(storeName)) return res(null);
-    const tx = db.transaction(storeName, 'readonly');
-    const q = tx.objectStore(storeName).get(k);
-    q.onsuccess = () => res(q.result);
-    q.onerror = () => res(null);
-  });
-  const dumpCache = async (name) => {
-    if (!('caches' in window) || !(await caches.has(name))) return [];
-    const c = await caches.open(name);
-    const keys = await c.keys();
-    const out = [];
-    for (const req of keys) {
-      const resp = await c.match(req);
-      if (!resp) continue;
-      const buf = await resp.arrayBuffer();
-      const headers = {};
-      resp.headers.forEach((v, k) => headers[k] = v);
-      out.push({ path: new URL(req.url).pathname, headers, bodyBase64: toB64(buf) });
-    }
-    return out;
-  };
-  return {
-    schema: 'panzer-vault-dump-v1',
-    createdAt: new Date().toISOString(),
-    kdf: { algorithm: 'PBKDF2-SHA256', iterations: opts.iterations || 900000 },
-    vault: {
-      vault_salt: toB64(await getKey('vault_salt')),
-      wrapped_master_key: toB64(await getKey('wrapped_master_key'))
-    },
-    bunker: await dumpCache(bunkerName),
-    userCache: await dumpCache(userCacheName)
-  };
-};</div>
+    <div class="dump-meta" id="dumpMeta">Nessun dump caricato. Carica un file o esegui dump preventivo sulla stessa origin della PWA.</div>
+    <div class="grid-2" style="margin-top:14px">
+      <div class="field"><label for="dbNameInput">IndexedDB Vault</label><input type="text" id="dbNameInput" value="PWA_Vault" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="storeNameInput">ObjectStore chiavi</label><input type="text" id="storeNameInput" value="keys" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="bunkerCacheInput">Cache Bunker</label><input type="text" id="bunkerCacheInput" value="PA_PANZER_ENGINE_v7.9.66" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="userCacheInput">Cache UserCache</label><input type="text" id="userCacheInput" value="user_PA_PANZER_ENGINE_v7.9.66" autocomplete="off" spellcheck="false"></div>
     </div>
-  </details>
+    <div class="row">
+      <button id="btnDeviceDump" class="emerald" type="button">📥 Dump preventivo su questo device</button>
+      <button id="btnValidateDump" class="ghost" type="button" disabled>🔍 Valida schema</button>
+      <button id="btnTemplate" class="ghost" type="button">📄 Schema vuoto</button>
+      <button id="btnExportSnippet" class="ghost" type="button">📋 Snippet DevTools</button>
+    </div>
+    <div class="note">Il dump preventivo legge IndexedDB + Cache in <strong>sola lettura</strong> e non tocca il contatore errori PIN.</div>
+  </div>
+</details>
 
-  <!-- 2. UNWRAP -->
-  <details class="sec" open>
-    <summary>🔑 2. Unwrap Master Key &amp; Parametri KDF</summary>
-    <div class="sec-body">
-      <label for="pinInput">PIN di emergenza (16–32 caratteri consigliati)</label>
-      <input type="password" id="pinInput" placeholder="Inserisci il PIN del caveau" autocomplete="off" spellcheck="false">
+<details class="sec" open>
+  <summary><span class="sum-left"><span class="badge-step">STEP 2</span> Unwrap Master Key</span></summary>
+  <div class="sec-body">
+    <div class="field">
+      <label for="pinInput">PIN di emergenza</label>
+      <input type="password" id="pinInput" placeholder="16–32 caratteri consigliati" autocomplete="off" spellcheck="false">
       <div class="pin-strength"><div class="pin-strength-fill" id="pinStrength"></div></div>
-      <div class="grid-2" style="margin-top:4px;">
-        <div>
-          <label for="iterInput">Iterazioni PBKDF2-SHA256</label>
-          <input type="number" id="iterInput" value="900000" min="10000" step="1000">
-        </div>
-        <div>
-          <label for="canaryInput">Canarino atteso (opzionale, post-unwrap)</label>
-          <input type="text" id="canaryInput" value="KANARY_OK_PANZER_KEY" autocomplete="off" spellcheck="false">
-        </div>
-      </div>
-      <div class="row">
-        <button id="btnUnlock" class="primary" type="button" disabled>🔓 Unwrap &amp; Estrai</button>
-        <button id="btnWipe" type="button">🧹 Bonifica RAM</button>
-        <button id="btnShowPin" type="button" title="Mostra/nascondi PIN">👁 PIN</button>
-      </div>
-      <div class="progress-wrap" id="progressWrap">
-        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-        <div class="progress-label" id="progressLabel">In attesa…</div>
-      </div>
-      <div class="note">
-        🧬 Unwrap interamente in memoria locale (PBKDF2-SHA256 → AES-GCM 256-bit). CryptoKey con <code>extractable: false</code>. Usa <strong>Bonifica RAM</strong> al termine.
-      </div>
     </div>
-  </details>
-
-  <!-- 3. RISULTATI -->
-  <details class="sec" open>
-    <summary>📊 3. Riepilogo Estrazione &amp; Verifica Integrità</summary>
-    <div class="sec-body">
-      <div class="stats">
-        <div class="stat"><div class="k">🛡️ Voci Bunker</div><div class="v" id="stBunker">0</div></div>
-        <div class="stat"><div class="k">🔓 Decifrati OK</div><div class="v" id="stDecrypted">0</div></div>
-        <div class="stat"><div class="k">📦 Voci UserCache</div><div class="v" id="stUserCache">0</div></div>
-        <div class="stat"><div class="k">🧬 Hash UserCache OK</div><div class="v" id="stHashOk">0</div></div>
-        <div class="stat"><div class="k">🚨 Errori / Tag KO</div><div class="v err" id="stErr">0</div></div>
-        <div class="stat"><div class="k">💾 Byte totali</div><div class="v" id="stBytes">0</div></div>
-      </div>
-
-      <div class="toolbar">
-        <input type="search" id="filterSearch" placeholder="Filtra per path… (es. /assets/)" autocomplete="off">
-        <select id="filterStore">
-          <option value="all">Tutti gli store</option>
-          <option value="Bunker">Bunker</option>
-          <option value="UserCache">UserCache</option>
-        </select>
-        <select id="filterStatus">
-          <option value="all">Tutti gli stati</option>
-          <option value="OK">OK / HASH_OK</option>
-          <option value="WARN">HASH_MISMATCH</option>
-          <option value="ERR">Errori</option>
-        </select>
-        <select id="filterMime">
-          <option value="all">Tutti i MIME</option>
-        </select>
-        <button id="btnSelectAll" type="button">☑ Seleziona visibili</button>
-        <button id="btnSelectNone" type="button">☐ Deseleziona</button>
-      </div>
-
-      <div class="row" style="margin-top:4px;">
-        <button id="btnDownloadAll" class="emerald" type="button" disabled>💾 Pacchetto JSON completo</button>
-        <button id="btnDownloadSelected" class="violet" type="button" disabled>📦 ZIP selezionati</button>
-        <button id="btnDownloadReport" type="button" disabled>📑 Report forense (.json)</button>
-        <button id="btnDownloadCsv" type="button" disabled>📊 Manifest CSV</button>
-      </div>
-      <div class="note">
-        🔍 UserCache: <code>HASH_OK</code> = match con <code>X-PWA-Hash</code> (confronto constant-time). MIME risolto: Magic Bytes → Header → Path → euristica testo.
-      </div>
-
-      <div class="table-scroll" style="margin-top:10px;">
-        <table>
-          <thead>
-            <tr>
-              <th class="chk-col"><input type="checkbox" id="chkMaster" title="Seleziona/deseleziona visibili"></th>
-              <th>Store</th>
-              <th>Path</th>
-              <th>MIME</th>
-              <th>Stato</th>
-              <th>Byte</th>
-              <th>Azione</th>
-            </tr>
-          </thead>
-          <tbody id="rowsBody">
-            <tr><td colspan="7" style="color:var(--muted);">Nessun dump caricato.</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <div class="grid-2">
+      <div class="field"><label for="iterInput">Iterazioni PBKDF2-SHA256</label><input type="number" id="iterInput" value="900000" min="10000" step="1000"></div>
+      <div class="field"><label for="canaryInput">Canarino (opzionale)</label><input type="text" id="canaryInput" value="KANARY_OK_PANZER_KEY" autocomplete="off" spellcheck="false"></div>
     </div>
-  </details>
-
-  <!-- 4. LOG -->
-  <details class="sec" open>
-    <summary>🖥️ 4. Telemetria Locale &amp; Log Operativo</summary>
-    <div class="sec-body">
-      <div class="row" style="margin-top:0; margin-bottom:10px;">
-        <button id="btnClearLog" class="danger" type="button">🗑️ Pulisci log</button>
-        <button id="btnExportLog" type="button">📤 Esporta log (.txt)</button>
-        <button id="btnCopyLog" type="button">📋 Copia log</button>
-      </div>
-      <div class="log" id="logBox">[READY] In attesa di un dump JSON o di dump preventivo sul dispositivo…
-[ZT] CSP attiva · connect-src 'none' · nessuna richiesta di rete consentita.
-[ZT] WebCrypto solo in-process · chiavi non esportabili · bonifica manuale obbligatoria.</div>
+    <div class="row">
+      <button id="btnUnlock" class="primary" type="button" disabled>🔓 Unwrap &amp; Estrai</button>
+      <button id="btnShowPin" class="ghost" type="button">👁 PIN</button>
+      <button id="btnWipe" class="danger" type="button">🧹 Bonifica RAM</button>
     </div>
-  </details>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-label" id="progressLabel">In attesa…</div>
+    </div>
+    <div class="note">CryptoKey con <code>extractable: false</code>. Tutto in RAM locale. Bonifica a fine lavoro.</div>
+  </div>
+</details>
+
+<details class="sec" open>
+  <summary><span class="sum-left"><span class="badge-step">STEP 3</span> Risultati &amp; Integrita</span></summary>
+  <div class="sec-body">
+    <div class="stats">
+      <div class="stat"><div class="k">Bunker</div><div class="v n" id="stBunker">0</div></div>
+      <div class="stat"><div class="k">Decifrati OK</div><div class="v" id="stDecrypted">0</div></div>
+      <div class="stat"><div class="k">UserCache</div><div class="v n" id="stUserCache">0</div></div>
+      <div class="stat"><div class="k">Hash OK</div><div class="v" id="stHashOk">0</div></div>
+      <div class="stat"><div class="k">Errori</div><div class="v err" id="stErr">0</div></div>
+      <div class="stat"><div class="k">Byte totali</div><div class="v n" id="stBytes">0</div></div>
+    </div>
+    <div class="toolbar">
+      <input type="search" id="filterSearch" placeholder="Filtra path…" autocomplete="off">
+      <select id="filterStore"><option value="all">Tutti gli store</option><option value="Bunker">Bunker</option><option value="UserCache">UserCache</option></select>
+      <select id="filterStatus"><option value="all">Tutti gli stati</option><option value="OK">OK / HASH_OK</option><option value="WARN">HASH_MISMATCH</option><option value="ERR">Errori</option></select>
+      <select id="filterMime"><option value="all">Tutti i MIME</option></select>
+      <button id="btnSelectAll" class="ghost sm" type="button">☑ Visibili</button>
+      <button id="btnSelectNone" class="ghost sm" type="button">☐ No</button>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <button id="btnDownloadAll" class="emerald" type="button" disabled>💾 JSON completo</button>
+      <button id="btnDownloadSelected" class="violet" type="button" disabled>📦 ZIP selezionati</button>
+      <button id="btnDownloadReport" class="ghost" type="button" disabled>📑 Report forense</button>
+      <button id="btnDownloadCsv" class="ghost" type="button" disabled>📊 CSV</button>
+    </div>
+    <div class="table-scroll" style="margin-top:12px">
+      <table>
+        <thead><tr>
+          <th class="chk-col"><input type="checkbox" id="chkMaster" title="Seleziona visibili"></th>
+          <th>Store</th><th>Path</th><th>MIME</th><th>Stato</th><th>Size</th><th>Azioni</th>
+        </tr></thead>
+        <tbody id="rowsBody"><tr class="empty-row"><td colspan="7">Carica un dump e sblocca con il PIN per vedere i risultati.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</details>
+
+<details class="sec">
+  <summary><span class="sum-left"><span class="badge-step">LOG</span> Telemetria locale</span></summary>
+  <div class="sec-body">
+    <div class="row" style="margin-top:0;margin-bottom:10px">
+      <button id="btnClearLog" class="danger sm" type="button">🗑️ Pulisci</button>
+      <button id="btnExportLog" class="ghost sm" type="button">📤 .txt</button>
+      <button id="btnCopyLog" class="ghost sm" type="button">📋 Copia</button>
+    </div>
+    <div class="log" id="logBox">[READY] Zero-Trust attivo · CSP connect-src 'none' · in attesa di dump…</div>
+  </div>
+</details>
 </main>
 
-<footer>
-  PANZER Break-Glass Vault Extractor v2.0.0 · EUPL v1.2 · Zero-Trust Offline Tool · Nessun dato lascia il dispositivo
-</footer>
-
-<!-- Preview Modal -->
-<div class="modal-overlay" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+<footer>PANZER Break-Glass v2.1 · EUPL v1.2 · Nessun dato lascia il dispositivo · Bonifica RAM dopo l'uso</footer>
+<div class="toast-host" id="toastHost"></div>
+<div class="modal-overlay" id="previewModal" role="dialog" aria-modal="true">
   <div class="modal">
-    <div class="modal-header">
-      <h3 id="previewTitle">Anteprima</h3>
-      <button type="button" id="btnClosePreview">✕ Chiudi</button>
-    </div>
+    <div class="modal-header"><h3 id="previewTitle">Anteprima</h3><button type="button" class="ghost sm" id="btnClosePreview">✕ Chiudi</button></div>
     <div class="modal-body" id="previewBody"></div>
   </div>
 </div>
 
 <script>
-(() => {
-  'use strict';
+(()=>{
+'use strict';
+const DOMAIN_TAG='PANZER_USERCACHE_SALT_V1';
+const FIXED_IV=new Uint8Array([0x50,0x41,0x4E,0x5A,0x45,0x52,0x55,0x53,0x52,0x53,0x4C,0x54]);
+const SCHEMA_ID='panzer-vault-dump-v1';
+const MAX_LOG_LINES=800;
+let currentDump=null,rawMasterBuf=null,masterCryptoKey=null,recoveredItems=[],reportLog=[],selectedSet=new Set();
+let filterState={search:'',store:'all',status:'all',mime:'all'},busy=false;
+const $=id=>document.getElementById(id);
 
-  /* ── Costanti crittografiche (allineate al core PANZER) ── */
-  const DOMAIN_TAG = 'PANZER_USERCACHE_SALT_V1';
-  const FIXED_IV = new Uint8Array([
-    0x50, 0x41, 0x4E, 0x5A, 0x45, 0x52,
-    0x55, 0x53, 0x52, 0x53, 0x4C, 0x54
-  ]);
-  const SCHEMA_ID = 'panzer-vault-dump-v1';
-  const MAX_LOG_LINES = 800;
-
-  /* ── Stato volatile (RAM only) ── */
-  let currentDump = null;
-  let rawMasterBuf = null;       // ArrayBuffer master key (zeroizzato a wipe)
-  let masterCryptoKey = null;    // CryptoKey non esportabile
-  let recoveredItems = [];       // {store,path,mime,encrypted,bytes,status,idx}
-  let reportLog = [];
-  let selectedSet = new Set();
-  let filterState = { search: '', store: 'all', status: 'all', mime: 'all' };
-  let busy = false;
-
-  const $ = (id) => document.getElementById(id);
-
-  /* ── Logging locale (zero-trust: solo DOM) ── */
-  function log(msg) {
-    const ts = new Date().toISOString().slice(11, 19);
-    const box = $('logBox');
-    const lines = box.textContent.split('\n');
-    if (lines.length > MAX_LOG_LINES) {
-      box.textContent = lines.slice(-Math.floor(MAX_LOG_LINES * 0.7)).join('\n');
+function toast(msg,kind=''){
+  const el=document.createElement('div');
+  el.className='toast'+(kind?' '+kind:'');
+  el.textContent=msg;
+  $('toastHost').appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),300)},3200);
+}
+function setStep(n){
+  for(let i=1;i<=4;i++){
+    const el=$('step'+i),sep=$('sep'+i);
+    el.classList.remove('active','done');el.style.opacity='';
+    if(sep)sep.classList.remove('done');
+    if(i<n){el.classList.add('done');if(sep)sep.classList.add('done')}
+    else if(i===n)el.classList.add('active');
+  }
+}
+function log(msg){
+  const ts=new Date().toISOString().slice(11,19);
+  const box=$('logBox');
+  const lines=box.textContent.split('\n');
+  if(lines.length>MAX_LOG_LINES)box.textContent=lines.slice(-Math.floor(MAX_LOG_LINES*.7)).join('\n');
+  box.textContent+=`\n[${ts}] ${msg}`;
+  box.scrollTop=box.scrollHeight;
+}
+function clearLog(){$('logBox').textContent=`[${new Date().toISOString().slice(11,19)}] Log ripulito.`}
+function setRamStatus(label,kind=''){$('ramLabel').textContent=label;$('ramDot').className='dot'+(kind?' '+kind:'')}
+function setBusy(on,label){
+  busy=on;
+  if(on){$('progressWrap').classList.add('active');$('progressLabel').textContent=label||'Elaborazione…';setRamStatus(label||'busy','busy')}
+  else{$('progressWrap').classList.remove('active');$('progressFill').style.width='0%'}
+}
+function setProgress(pct,label){$('progressFill').style.width=Math.min(100,Math.max(0,pct))+'%';if(label)$('progressLabel').textContent=label}
+function toBytes(val){
+  if(!val)return new Uint8Array(0);
+  if(Array.isArray(val))return new Uint8Array(val);
+  if(val instanceof Uint8Array)return val;
+  if(val instanceof ArrayBuffer)return new Uint8Array(val);
+  try{const bin=atob(val);const out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}catch(_){return new Uint8Array(0)}
+}
+function toBase64(bytes){
+  if(!bytes)return null;
+  let arr=bytes instanceof ArrayBuffer?new Uint8Array(bytes):ArrayBuffer.isView(bytes)?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):new Uint8Array(bytes);
+  let bin='';for(let i=0;i<arr.length;i+=0x8000)bin+=String.fromCharCode.apply(null,arr.subarray(i,i+0x8000));
+  return btoa(bin);
+}
+function toHex(buf){return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('')}
+function formatBytes(n){if(n<1024)return n+' B';if(n<1048576)return(n/1024).toFixed(1)+' KB';return(n/1048576).toFixed(2)+' MB'}
+function detectMimeFromBytes(bytes){
+  if(!bytes||bytes.length<4)return null;
+  if(bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46)return 'application/pdf';
+  if(bytes.length>=8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47)return 'image/png';
+  if(bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return 'image/jpeg';
+  if(bytes.length>=6&&bytes[0]===0x47&&bytes[1]===0x49&&bytes[2]===0x46&&bytes[3]===0x38)return 'image/gif';
+  if(bytes.length>=12&&bytes[0]===0x52&&bytes[1]===0x49&&bytes[2]===0x46&&bytes[3]===0x46&&bytes[8]===0x57)return 'image/webp';
+  if(bytes[0]===0x50&&bytes[1]===0x4b&&bytes[2]===0x03&&bytes[3]===0x04)return 'application/zip';
+  if(bytes.length>=12&&bytes[4]===0x66&&bytes[5]===0x74&&bytes[6]===0x79&&bytes[7]===0x70)return 'video/mp4';
+  const text=new TextDecoder('utf-8',{fatal:false}).decode(bytes.subarray(0,Math.min(bytes.length,512))).trimStart();
+  if(text.startsWith('<svg')||(text.startsWith('<?xml')&&text.includes('<svg')))return 'image/svg+xml';
+  if(/^<!doctype html|^<html/i.test(text))return 'text/html';
+  if(text.startsWith('{')||text.startsWith('[')){try{JSON.parse(new TextDecoder('utf-8',{fatal:false}).decode(bytes));return 'application/json'}catch(_){}}
+  if(/^[\x09\x0A\x0D\x20-\x7E\u00A0-\uFFFF]+$/.test(text.slice(0,200)))return 'text/plain';
+  return null;
+}
+function inferMimeFromPath(path){
+  if(!path)return null;
+  const c=String(path).split('?')[0].toLowerCase();
+  const m={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.svg':'image/svg+xml','.html':'text/html','.htm':'text/html','.js':'application/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.csv':'text/csv','.mp4':'video/mp4'};
+  for(const[e,mime]of Object.entries(m))if(c.endsWith(e))return mime;
+  return null;
+}
+function mimeToExtension(mime){
+  const m={'application/pdf':'.pdf','image/png':'.png','image/jpeg':'.jpg','image/gif':'.gif','image/webp':'.webp','image/svg+xml':'.svg','text/html':'.html','application/javascript':'.js','text/css':'.css','application/json':'.json','application/zip':'.zip','video/mp4':'.mp4','text/plain':'.txt','text/csv':'.csv'};
+  return m[mime]||'.bin';
+}
+function resolveItemMime(h,bytes,path){
+  const ch=h?String(h).split(';')[0].trim().toLowerCase():'';
+  const magic=detectMimeFromBytes(bytes),pm=inferMimeFromPath(path);
+  if(magic)return magic;if(ch&&ch!=='application/octet-stream')return ch;if(pm)return pm;return ch||'application/octet-stream';
+}
+function buildDownloadFilename(path,mime){
+  const raw=(path||'asset').split('/').pop().split('?')[0]||'asset';
+  const ext=mimeToExtension(mime);const lower=raw.toLowerCase();
+  if(ext!=='.bin'&&!lower.endsWith(ext)&&!(ext==='.jpg'&&lower.endsWith('.jpeg')))return raw+ext;
+  return raw;
+}
+function zeroize(buf){try{if(!buf)return;if(buf instanceof ArrayBuffer)new Uint8Array(buf).fill(0);else if(ArrayBuffer.isView(buf))new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength).fill(0);else if(buf instanceof Uint8Array)buf.fill(0)}catch(_){}}
+function wipeRam(){
+  zeroize(rawMasterBuf);rawMasterBuf=null;masterCryptoKey=null;
+  for(const item of recoveredItems)if(item.bytes)zeroize(item.bytes);
+  recoveredItems=[];reportLog=[];selectedSet.clear();
+  $('pinInput').value='';updatePinStrength('');
+  setRamStatus('RAM sterile','');setStep(currentDump?2:1);
+  ['btnDownloadAll','btnDownloadSelected','btnDownloadReport','btnDownloadCsv'].forEach(id=>$(id).disabled=true);
+  ['stBunker','stDecrypted','stUserCache','stHashOk','stErr'].forEach(id=>$(id).textContent='0');
+  $('stBytes').textContent='0';
+  $('rowsBody').innerHTML='<tr class="empty-row"><td colspan="7">RAM bonificata — nessun buffer in memoria.</td></tr>';
+  $('filterMime').innerHTML='<option value="all">Tutti i MIME</option>';
+  log('Bonifica RAM completata.');toast('RAM bonificata','ok');
+}
+async function deriveKekFromPin(pinBytes,saltBytes,iterations){
+  const baseKey=await crypto.subtle.importKey('raw',pinBytes,'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:saltBytes,iterations,hash:'SHA-256'},baseKey,{name:'AES-GCM',length:256},false,['decrypt']);
+}
+async function computeUserCacheHash(bytes,headers={},path=''){
+  const pd=await crypto.subtle.digest('SHA-256',bytes);const payloadHex=toHex(pd);zeroize(pd);
+  let vaultSaltHex='';
+  if(masterCryptoKey){
+    const db=new TextEncoder().encode(DOMAIN_TAG);
+    const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv:FIXED_IV},masterCryptoKey,db);
+    zeroize(db);vaultSaltHex=toHex(enc);zeroize(enc);
+  }
+  const mime=(headers['Content-Type']||headers['content-type']||'').toLowerCase();
+  const date=headers['X-PWA-Date']||headers['x-pwa-date']||'';
+  const lastMod=headers['X-PWA-LastMod']||headers['x-pwa-lastmod']||'';
+  const canon=new TextEncoder().encode([payloadHex,path,mime,date,lastMod,vaultSaltHex].join('|'));
+  const fd=await crypto.subtle.digest('SHA-256',canon);zeroize(canon);
+  const hex=toHex(fd);zeroize(fd);return hex;
+}
+function constantTimeEqualHex(a,b){
+  if(!a||!b||a.length!==b.length)return false;
+  const la=a.toLowerCase(),lb=b.toLowerCase();let diff=0;
+  for(let i=0;i<la.length;i++)diff|=la.charCodeAt(i)^lb.charCodeAt(i);
+  return diff===0;
+}
+function downloadBlob(blob,filename){
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function downloadJson(obj,filename){downloadBlob(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}),filename)}
+function downloadItem(idx){
+  const item=recoveredItems[idx];if(!item||!item.bytes)return;
+  downloadBlob(new Blob([item.bytes],{type:item.mime||'application/octet-stream'}),buildDownloadFilename(item.path,item.mime));
+}
+function crc32(buf){
+  let c=0xffffffff;
+  const table=crc32._t||(crc32._t=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);t[n]=c}return t})());
+  for(let i=0;i<buf.length;i++)c=table[(c^buf[i])&0xff]^(c>>>8);
+  return(c^0xffffffff)>>>0;
+}
+function buildZip(files){
+  const enc=new TextEncoder();const localParts=[],centralParts=[];let offset=0;
+  for(const f of files){
+    const nameBytes=enc.encode(f.name);const data=f.data;const crc=crc32(data);
+    const local=new Uint8Array(30+nameBytes.length+data.length);const dv=new DataView(local.buffer);
+    dv.setUint32(0,0x04034b50,true);dv.setUint16(4,20,true);dv.setUint32(14,crc,true);
+    dv.setUint32(18,data.length,true);dv.setUint32(22,data.length,true);dv.setUint16(26,nameBytes.length,true);
+    local.set(nameBytes,30);local.set(data,30+nameBytes.length);localParts.push(local);
+    const central=new Uint8Array(46+nameBytes.length);const cdv=new DataView(central.buffer);
+    cdv.setUint32(0,0x02014b50,true);cdv.setUint16(4,20,true);cdv.setUint16(6,20,true);
+    cdv.setUint32(16,crc,true);cdv.setUint32(20,data.length,true);cdv.setUint32(24,data.length,true);
+    cdv.setUint16(28,nameBytes.length,true);cdv.setUint32(42,offset,true);
+    central.set(nameBytes,46);centralParts.push(central);offset+=local.length;
+  }
+  const centralSize=centralParts.reduce((s,p)=>s+p.length,0);
+  const end=new Uint8Array(22);const edv=new DataView(end.buffer);
+  edv.setUint32(0,0x06054b50,true);edv.setUint16(8,files.length,true);edv.setUint16(10,files.length,true);
+  edv.setUint32(12,centralSize,true);edv.setUint32(16,offset,true);
+  const out=new Uint8Array(offset+centralSize+22);let pos=0;
+  for(const p of localParts){out.set(p,pos);pos+=p.length}
+  for(const p of centralParts){out.set(p,pos);pos+=p.length}
+  out.set(end,pos);return out;
+}
+function validateDump(dump){
+  const issues=[];
+  if(!dump||typeof dump!=='object'){issues.push('Dump non valido.');return issues}
+  if(dump.schema&&dump.schema!==SCHEMA_ID)issues.push(`Schema inatteso: "${dump.schema}".`);
+  if(!dump.vault)issues.push('Campo vault mancante.');
+  else{
+    if(!dump.vault.vault_salt)issues.push('vault_salt mancante.');
+    if(!dump.vault.wrapped_master_key)issues.push('wrapped_master_key mancante.');
+    else if(toBytes(dump.vault.wrapped_master_key).length<=12)issues.push('wrapped_master_key troppo corto.');
+  }
+  if(dump.kdf?.iterations&&dump.kdf.iterations<10000)issues.push(`Iterazioni basse (${dump.kdf.iterations}).`);
+  const b=Array.isArray(dump.bunker)?dump.bunker.length:0,u=Array.isArray(dump.userCache)?dump.userCache.length:0;
+  if(b===0&&u===0)issues.push('Nessuna voce Bunker/UserCache.');
+  return issues;
+}
+function applyDumpMeta(dump,sourceLabel){
+  const bCount=(dump.bunker||[]).length,uCount=(dump.userCache||[]).length;
+  const hasSalt=!!(dump.vault&&dump.vault.vault_salt),hasWrap=!!(dump.vault&&dump.vault.wrapped_master_key);
+  $('dumpMeta').innerHTML=`<span style="color:var(--em)">●</span> <strong>${sourceLabel}</strong> · Bunker ${bCount} · UserCache ${uCount} · salt ${hasSalt?'OK':'<span style="color:var(--red)">NO</span>'} · key ${hasWrap?'OK':'<span style="color:var(--red)">NO</span>'} · iter ${dump.kdf?.iterations||'—'}${dump.createdAt?' · '+dump.createdAt:''}${dump.origin?' · <code>'+dump.origin+'</code>':''}`;
+  $('dropzone').classList.add('has-file');
+}
+async function buildDeviceSnapshot(){
+  const dbName=($('dbNameInput').value||'PWA_Vault').trim();
+  const storeName=($('storeNameInput').value||'keys').trim();
+  const bunkerName=($('bunkerCacheInput').value||'PA_PANZER_ENGINE_v7.9.66').trim();
+  const userCacheName=($('userCacheInput').value||'user_PA_PANZER_ENGINE_v7.9.66').trim();
+  const iterations=Number($('iterInput').value)||900000;
+  if(!('indexedDB' in window))throw new Error('IndexedDB non disponibile.');
+  const db=await new Promise((res,rej)=>{const req=indexedDB.open(dbName);req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error||new Error('IDB fail'))});
+  const getKey=k=>new Promise(res=>{
+    if(!db.objectStoreNames.contains(storeName))return res(null);
+    const tx=db.transaction(storeName,'readonly');const q=tx.objectStore(storeName).get(k);
+    q.onsuccess=()=>res(q.result);q.onerror=()=>res(null);
+  });
+  const dumpCache=async name=>{
+    if(!('caches' in window)||!(await caches.has(name)))return[];
+    const cache=await caches.open(name);const reqs=await cache.keys();const out=[];
+    for(const req of reqs){
+      const resp=await cache.match(req);if(!resp)continue;
+      const buf=await resp.arrayBuffer();const headers={};
+      resp.headers.forEach((v,k)=>{headers[k]=v});
+      out.push({path:new URL(req.url).pathname,headers,bodyBase64:toBase64(buf)});
     }
-    box.textContent += `\n[${ts}] ${msg}`;
-    box.scrollTop = box.scrollHeight;
-  }
-
-  function clearLog() {
-    const ts = new Date().toISOString().slice(11, 19);
-    $('logBox').textContent = `[${ts}] Log telemetria ripulito. (zero-trust: nessun buffer remoto)`;
-  }
-
-  function setRamStatus(label, kind = '') {
-    $('ramLabel').textContent = `RAM: ${label}`;
-    const dot = $('ramDot');
-    dot.className = 'status-dot' + (kind ? ' ' + kind : '');
-  }
-
-  function setBusy(on, label) {
-    busy = on;
-    if (on) {
-      $('progressWrap').classList.add('active');
-      $('progressLabel').textContent = label || 'Elaborazione…';
-      setRamStatus(label || 'busy', 'busy');
-    } else {
-      $('progressWrap').classList.remove('active');
-      $('progressFill').style.width = '0%';
-    }
-  }
-
-  function setProgress(pct, label) {
-    $('progressFill').style.width = Math.min(100, Math.max(0, pct)) + '%';
-    if (label) $('progressLabel').textContent = label;
-  }
-
-  /* ── Conversioni ── */
-  function toBytes(val) {
-    if (!val) return new Uint8Array(0);
-    if (Array.isArray(val)) return new Uint8Array(val);
-    if (val instanceof Uint8Array) return val;
-    if (val instanceof ArrayBuffer) return new Uint8Array(val);
-    try {
-      const bin = atob(val);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    } catch (_) {
-      return new Uint8Array(0);
-    }
-  }
-
-  function toBase64(bytes) {
-    if (!bytes) return null;
-    let arr;
-    if (bytes instanceof ArrayBuffer) arr = new Uint8Array(bytes);
-    else if (ArrayBuffer.isView(bytes)) arr = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    else arr = new Uint8Array(bytes);
-    let bin = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < arr.length; i += chunk) {
-      bin += String.fromCharCode.apply(null, arr.subarray(i, i + chunk));
-    }
-    return btoa(bin);
-  }
-
-  function toHex(buf) {
-    const arr = new Uint8Array(buf);
-    return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  function formatBytes(n) {
-    if (n < 1024) return n + ' B';
-    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
-    return (n / 1048576).toFixed(2) + ' MB';
-  }
-
-  /* ── MIME detection ── */
-  function detectMimeFromBytes(bytes) {
-    if (!bytes || bytes.length < 4) return null;
-    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) return 'application/pdf';
-    if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
-        bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';
-    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-    if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38 &&
-        (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) return 'image/gif';
-    if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
-        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
-    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return 'application/zip';
-    if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return 'video/mp4';
-    if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) return 'audio/ogg';
-
-    const sampleLen = Math.min(bytes.length, 512);
-    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, sampleLen)).trimStart();
-    if (text.startsWith('<svg') || (text.startsWith('<?xml') && text.includes('<svg'))) return 'image/svg+xml';
-    if (/^<!doctype html|^<html/i.test(text)) return 'text/html';
-    if (text.startsWith('{') || text.startsWith('[')) {
-      try {
-        JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
-        return 'application/json';
-      } catch (_) {}
-    }
-    if (/^[\x09\x0A\x0D\x20-\x7E\u00A0-\uFFFF]+$/.test(text.slice(0, 200))) return 'text/plain';
-    return null;
-  }
-
-  function inferMimeFromPath(path) {
-    if (!path) return null;
-    const clean = String(path).split('?')[0].toLowerCase();
-    const map = {
-      '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-      '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
-      '.html': 'text/html', '.htm': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript',
-      '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain', '.log': 'text/plain',
-      '.xml': 'application/xml', '.csv': 'text/csv', '.woff': 'font/woff', '.woff2': 'font/woff2',
-      '.ttf': 'font/ttf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg'
-    };
-    for (const [ext, mime] of Object.entries(map)) {
-      if (clean.endsWith(ext)) return mime;
-    }
-    return null;
-  }
-
-  function mimeToExtension(mime) {
-    const map = {
-      'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif',
-      'image/webp': '.webp', 'image/svg+xml': '.svg', 'text/html': '.html',
-      'application/javascript': '.js', 'text/css': '.css', 'application/json': '.json',
-      'application/zip': '.zip', 'video/mp4': '.mp4', 'audio/ogg': '.ogg', 'text/plain': '.txt',
-      'text/csv': '.csv', 'application/xml': '.xml', 'font/woff2': '.woff2', 'font/woff': '.woff'
-    };
-    return map[mime] || '.bin';
-  }
-
-  function resolveItemMime(headerMime, bytes, path) {
-    const cleanHeader = headerMime ? String(headerMime).split(';')[0].trim().toLowerCase() : '';
-    const magicMime = detectMimeFromBytes(bytes);
-    const pathMime = inferMimeFromPath(path);
-    if (magicMime) return magicMime;
-    if (cleanHeader && cleanHeader !== 'application/octet-stream') return cleanHeader;
-    if (pathMime) return pathMime;
-    return cleanHeader || 'application/octet-stream';
-  }
-
-  function buildDownloadFilename(path, mime) {
-    const raw = (path || 'asset').split('/').pop().split('?')[0] || 'asset';
-    const ext = mimeToExtension(mime);
-    const lower = raw.toLowerCase();
-    if (ext !== '.bin' && !lower.endsWith(ext) && !(ext === '.jpg' && lower.endsWith('.jpeg'))) {
-      return `${raw}${ext}`;
-    }
-    return raw;
-  }
-
-  /* ── Zeroizzazione ── */
-  function zeroize(buf) {
-    try {
-      if (!buf) return;
-      if (buf instanceof ArrayBuffer) new Uint8Array(buf).fill(0);
-      else if (ArrayBuffer.isView(buf)) {
-        const view = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-        view.fill(0);
-      } else if (buf instanceof Uint8Array) buf.fill(0);
-    } catch (_) {}
-  }
-
-  function wipeRam() {
-    zeroize(rawMasterBuf);
-    rawMasterBuf = null;
-    masterCryptoKey = null;
-    for (const item of recoveredItems) {
-      if (item.bytes) zeroize(item.bytes);
-    }
-    recoveredItems = [];
-    reportLog = [];
-    selectedSet.clear();
-    $('pinInput').value = '';
-    updatePinStrength('');
-    setRamStatus('sterile', '');
-    $('btnDownloadAll').disabled = true;
-    $('btnDownloadSelected').disabled = true;
-    $('btnDownloadReport').disabled = true;
-    $('btnDownloadCsv').disabled = true;
-    $('stBunker').textContent = '0';
-    $('stDecrypted').textContent = '0';
-    $('stUserCache').textContent = '0';
-    $('stHashOk').textContent = '0';
-    $('stErr').textContent = '0';
-    $('stBytes').textContent = '0';
-    $('rowsBody').innerHTML = '<tr><td colspan="7" style="color:var(--muted);">RAM bonificata — nessun buffer in memoria.</td></tr>';
-    $('filterMime').innerHTML = '<option value="all">Tutti i MIME</option>';
-    log('Bonifica RAM completata (chiavi, buffer e PIN azzerati).');
-  }
-
-  /* ── Crittografia ── */
-  async function deriveKekFromPin(pinBytes, saltBytes, iterations) {
-    const baseKey = await crypto.subtle.importKey('raw', pinBytes, 'PBKDF2', false, ['deriveKey']);
-    return crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' },
-      baseKey,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['decrypt']
-    );
-  }
-
-  async function computeUserCacheHash(bytes, headers = {}, path = '') {
-    const payloadDigest = await crypto.subtle.digest('SHA-256', bytes);
-    const payloadHex = toHex(payloadDigest);
-    zeroize(payloadDigest);
-
-    let vaultSaltHex = '';
-    if (masterCryptoKey) {
-      const domainBytes = new TextEncoder().encode(DOMAIN_TAG);
-      const enc = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: FIXED_IV },
-        masterCryptoKey,
-        domainBytes
-      );
-      zeroize(domainBytes);
-      vaultSaltHex = toHex(enc);
-      zeroize(enc);
-    }
-
-    const mime = (headers['Content-Type'] || headers['content-type'] || '').toLowerCase();
-    const date = headers['X-PWA-Date'] || headers['x-pwa-date'] || '';
-    const lastMod = headers['X-PWA-LastMod'] || headers['x-pwa-lastmod'] || '';
-    const canonical = [payloadHex, path, mime, date, lastMod, vaultSaltHex].join('|');
-    const canonBytes = new TextEncoder().encode(canonical);
-    const finalDigest = await crypto.subtle.digest('SHA-256', canonBytes);
-    zeroize(canonBytes);
-    const hex = toHex(finalDigest);
-    zeroize(finalDigest);
-    return hex;
-  }
-
-  function constantTimeEqualHex(a, b) {
-    if (!a || !b || a.length !== b.length) return false;
-    const la = a.toLowerCase();
-    const lb = b.toLowerCase();
-    let diff = 0;
-    for (let i = 0; i < la.length; i++) diff |= la.charCodeAt(i) ^ lb.charCodeAt(i);
-    return diff === 0;
-  }
-
-  /* ── Download helpers ── */
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-  }
-
-  function downloadJson(obj, filename) {
-    downloadBlob(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }), filename);
-  }
-
-  function downloadItem(idx) {
-    const item = recoveredItems[idx];
-    if (!item || !item.bytes) return;
-    const mime = item.mime || 'application/octet-stream';
-    downloadBlob(new Blob([item.bytes], { type: mime }), buildDownloadFilename(item.path, mime));
-  }
-
-  /* ── Minimal ZIP (STORE, no compression) — zero dependency ── */
-  function crc32(buf) {
-    let c = 0xffffffff;
-    const table = crc32._t || (crc32._t = (() => {
-      const t = new Uint32Array(256);
-      for (let n = 0; n < 256; n++) {
-        let c = n;
-        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-        t[n] = c;
-      }
-      return t;
-    })());
-    for (let i = 0; i < buf.length; i++) c = table[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  }
-
-  function buildZip(files) {
-    // files: [{name:string, data:Uint8Array}]
-    const encoder = new TextEncoder();
-    const localParts = [];
-    const centralParts = [];
-    let offset = 0;
-
-    for (const f of files) {
-      const nameBytes = encoder.encode(f.name);
-      const data = f.data;
-      const crc = crc32(data);
-      const local = new Uint8Array(30 + nameBytes.length + data.length);
-      const dv = new DataView(local.buffer);
-      dv.setUint32(0, 0x04034b50, true);
-      dv.setUint16(4, 20, true);
-      dv.setUint16(6, 0, true);
-      dv.setUint16(8, 0, true); // STORE
-      dv.setUint16(10, 0, true);
-      dv.setUint16(12, 0, true);
-      dv.setUint32(14, crc, true);
-      dv.setUint32(18, data.length, true);
-      dv.setUint32(22, data.length, true);
-      dv.setUint16(26, nameBytes.length, true);
-      dv.setUint16(28, 0, true);
-      local.set(nameBytes, 30);
-      local.set(data, 30 + nameBytes.length);
-      localParts.push(local);
-
-      const central = new Uint8Array(46 + nameBytes.length);
-      const cdv = new DataView(central.buffer);
-      cdv.setUint32(0, 0x02014b50, true);
-      cdv.setUint16(4, 20, true);
-      cdv.setUint16(6, 20, true);
-      cdv.setUint16(8, 0, true);
-      cdv.setUint16(10, 0, true);
-      cdv.setUint16(12, 0, true);
-      cdv.setUint16(14, 0, true);
-      cdv.setUint32(16, crc, true);
-      cdv.setUint32(20, data.length, true);
-      cdv.setUint32(24, data.length, true);
-      cdv.setUint16(28, nameBytes.length, true);
-      cdv.setUint16(30, 0, true);
-      cdv.setUint16(32, 0, true);
-      cdv.setUint16(34, 0, true);
-      cdv.setUint16(36, 0, true);
-      cdv.setUint32(38, 0, true);
-      cdv.setUint32(42, offset, true);
-      central.set(nameBytes, 46);
-      centralParts.push(central);
-
-      offset += local.length;
-    }
-
-    const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
-    const end = new Uint8Array(22);
-    const edv = new DataView(end.buffer);
-    edv.setUint32(0, 0x06054b50, true);
-    edv.setUint16(4, 0, true);
-    edv.setUint16(6, 0, true);
-    edv.setUint16(8, files.length, true);
-    edv.setUint16(10, files.length, true);
-    edv.setUint32(12, centralSize, true);
-    edv.setUint32(16, offset, true);
-    edv.setUint16(20, 0, true);
-
-    const total = offset + centralSize + 22;
-    const out = new Uint8Array(total);
-    let pos = 0;
-    for (const p of localParts) { out.set(p, pos); pos += p.length; }
-    for (const p of centralParts) { out.set(p, pos); pos += p.length; }
-    out.set(end, pos);
     return out;
+  };
+  const vaultSalt=await getKey('vault_salt'),wrappedMaster=await getKey('wrapped_master_key');
+  const bunker=await dumpCache(bunkerName),userCache=await dumpCache(userCacheName);
+  db.close();
+  return{schema:SCHEMA_ID,coreVersion:'v7.9.66+',origin:window.location.origin,createdAt:new Date().toISOString(),
+    kdf:{algorithm:'PBKDF2-SHA256',iterations},
+    vault:{vault_salt:toBase64(vaultSalt),wrapped_master_key:toBase64(wrappedMaster)},bunker,userCache};
+}
+function itemMatchesFilter(item){
+  if(filterState.store!=='all'&&item.store!==filterState.store)return false;
+  if(filterState.mime!=='all'&&item.mime!==filterState.mime)return false;
+  if(filterState.status!=='all'){
+    const st=item.status||'';
+    if(filterState.status==='OK'&&!(st==='OK'||st==='HASH_OK'||st==='PLAIN_OK'))return false;
+    if(filterState.status==='WARN'&&st!=='HASH_MISMATCH')return false;
+    if(filterState.status==='ERR'&&!st.startsWith('ERR'))return false;
   }
-
-  /* ── Validazione schema dump ── */
-  function validateDump(dump) {
-    const issues = [];
-    if (!dump || typeof dump !== 'object') {
-      issues.push('Dump non è un oggetto JSON valido.');
-      return issues;
+  if(filterState.search&&!String(item.path||'').toLowerCase().includes(filterState.search.toLowerCase()))return false;
+  return true;
+}
+function renderTable(){
+  const body=$('rowsBody');body.innerHTML='';
+  const visible=recoveredItems.filter(itemMatchesFilter);
+  if(!recoveredItems.length){body.innerHTML='<tr class="empty-row"><td colspan="7">Nessun elemento recuperato.</td></tr>';return}
+  if(!visible.length){body.innerHTML='<tr class="empty-row"><td colspan="7">Nessun risultato con i filtri attuali.</td></tr>';return}
+  for(const item of visible){
+    const tr=document.createElement('tr');const idx=item.idx;
+    const tdChk=document.createElement('td');tdChk.className='chk-col';
+    if(item.bytes){
+      const chk=document.createElement('input');chk.type='checkbox';chk.checked=selectedSet.has(idx);
+      chk.addEventListener('change',()=>{if(chk.checked)selectedSet.add(idx);else selectedSet.delete(idx);updateSelectionButtons()});
+      tdChk.appendChild(chk);
     }
-    if (dump.schema && dump.schema !== SCHEMA_ID) {
-      issues.push(`Schema inatteso: "${dump.schema}" (atteso ${SCHEMA_ID}). Procedo comunque con cautela.`);
-    }
-    if (!dump.vault) issues.push('Campo vault mancante.');
-    else {
-      if (!dump.vault.vault_salt) issues.push('vault.vault_salt mancante.');
-      if (!dump.vault.wrapped_master_key) issues.push('vault.wrapped_master_key mancante.');
-      else {
-        const w = toBytes(dump.vault.wrapped_master_key);
-        if (w.length <= 12) issues.push('wrapped_master_key troppo corto (serve IV 12B + ciphertext).');
-      }
-      const s = toBytes(dump.vault?.vault_salt);
-      if (s.length > 0 && s.length < 8) issues.push('vault_salt sospettosamente corto (< 8 byte).');
-    }
-    if (dump.kdf) {
-      if (dump.kdf.algorithm && !/PBKDF2/i.test(dump.kdf.algorithm)) {
-        issues.push(`Algoritmo KDF inatteso: ${dump.kdf.algorithm}`);
-      }
-      if (dump.kdf.iterations && dump.kdf.iterations < 10000) {
-        issues.push(`Iterazioni PBKDF2 molto basse (${dump.kdf.iterations}). Rischio brute-force.`);
-      }
-    }
-    if (!Array.isArray(dump.bunker) && dump.bunker != null) issues.push('bunker non è un array.');
-    if (!Array.isArray(dump.userCache) && dump.userCache != null) issues.push('userCache non è un array.');
-    const bCount = Array.isArray(dump.bunker) ? dump.bunker.length : 0;
-    const uCount = Array.isArray(dump.userCache) ? dump.userCache.length : 0;
-    if (bCount === 0 && uCount === 0) issues.push('Dump senza voci Bunker né UserCache.');
-    return issues;
+    const tdStore=document.createElement('td');tdStore.className='col-meta';tdStore.textContent=item.store;
+    const tdPath=document.createElement('td');tdPath.className='col-path';
+    const code=document.createElement('code');code.textContent=item.path;tdPath.appendChild(code);
+    const tdMime=document.createElement('td');tdMime.className='col-meta';tdMime.textContent=item.mime||'—';
+    const tdStatus=document.createElement('td');tdStatus.className='col-meta';
+    const badge=document.createElement('span');const st=item.status||'OK';
+    let bc='b-ok';if(st==='HASH_MISMATCH')bc='b-warn';else if(st.startsWith('ERR'))bc='b-err';else if(st==='PLAIN_OK')bc='b-info';
+    badge.className=`badge ${bc}`;badge.textContent=st;tdStatus.appendChild(badge);
+    const tdSize=document.createElement('td');tdSize.className='col-meta';tdSize.textContent=item.bytes?formatBytes(item.bytes.length):'—';
+    const tdAction=document.createElement('td');tdAction.className='col-action';
+    if(item.bytes){
+      const btnDl=document.createElement('button');btnDl.type='button';btnDl.className='sm';btnDl.textContent='Scarica';
+      btnDl.addEventListener('click',()=>downloadItem(idx));
+      const btnPrev=document.createElement('button');btnPrev.type='button';btnPrev.className='ghost sm';btnPrev.textContent='Apri';
+      btnPrev.addEventListener('click',()=>openPreview(item));
+      tdAction.append(btnDl,btnPrev);
+    }else tdAction.textContent='—';
+    tr.append(tdChk,tdStore,tdPath,tdMime,tdStatus,tdSize,tdAction);body.appendChild(tr);
   }
-
-  function applyDumpMeta(dump, sourceLabel) {
-    const bCount = (dump.bunker || []).length;
-    const uCount = (dump.userCache || []).length;
-    const hasSalt = !!(dump.vault && dump.vault.vault_salt);
-    const hasWrap = !!(dump.vault && dump.vault.wrapped_master_key);
-    const iter = dump.kdf?.iterations || '—';
-    $('dumpMeta').innerHTML =
-      `<span style="color:var(--emerald)">●</span> <strong>${sourceLabel}</strong> · ` +
-      `Bunker: ${bCount} · UserCache: ${uCount} · ` +
-      `salt: ${hasSalt ? 'OK' : '<span style="color:var(--red)">MANCANTE</span>'} · ` +
-      `wrapped_key: ${hasWrap ? 'OK' : '<span style="color:var(--red)">MANCANTE</span>'} · ` +
-      `iter: ${iter}` +
-      (dump.createdAt ? ` · creato: ${dump.createdAt}` : '') +
-      (dump.origin ? ` · origin: <code>${dump.origin}</code>` : '');
+}
+function updateSelectionButtons(){$('btnDownloadSelected').disabled=selectedSet.size===0}
+function rebuildMimeFilter(){
+  const mimes=new Set();for(const it of recoveredItems)if(it.mime)mimes.add(it.mime);
+  const sel=$('filterMime');const current=sel.value;
+  sel.innerHTML='<option value="all">Tutti i MIME</option>';
+  [...mimes].sort().forEach(m=>{const opt=document.createElement('option');opt.value=m;opt.textContent=m;sel.appendChild(opt)});
+  if([...mimes].includes(current))sel.value=current;
+}
+function openPreview(item){
+  if(!item||!item.bytes)return;
+  $('previewTitle').textContent=`${item.store} · ${item.path}`;
+  const body=$('previewBody');body.innerHTML='';
+  const mime=item.mime||'application/octet-stream';
+  if(mime.startsWith('image/')&&mime!=='image/svg+xml'){
+    const url=URL.createObjectURL(new Blob([item.bytes],{type:mime}));
+    const img=document.createElement('img');img.src=url;img.alt=item.path;body.appendChild(img);
+    $('previewModal')._blobUrl=url;
+  }else if(mime==='application/pdf'){
+    const url=URL.createObjectURL(new Blob([item.bytes],{type:'application/pdf'}));
+    const iframe=document.createElement('iframe');iframe.src=url;body.appendChild(iframe);
+    $('previewModal')._blobUrl=url;
+  }else if(mime.startsWith('text/')||mime==='application/json'||mime==='application/javascript'||mime==='application/xml'||mime==='image/svg+xml'||mime==='text/html'){
+    const pre=document.createElement('pre');
+    pre.textContent=new TextDecoder('utf-8',{fatal:false}).decode(item.bytes).slice(0,500000);
+    body.appendChild(pre);
+  }else{
+    const info=document.createElement('div');info.style.color='var(--muted)';
+    info.innerHTML=`<p>Anteprima non disponibile per <code>${mime}</code> · ${formatBytes(item.bytes.length)}</p>`;
+    const pre=document.createElement('pre');
+    pre.textContent='HEX (256 B):\n'+toHex(item.bytes.subarray(0,Math.min(256,item.bytes.length))).match(/.{1,32}/g).join('\n');
+    info.appendChild(pre);body.appendChild(info);
   }
+  $('previewModal').classList.add('open');
+}
+function closePreview(){
+  const modal=$('previewModal');
+  if(modal._blobUrl){URL.revokeObjectURL(modal._blobUrl);modal._blobUrl=null}
+  $('previewBody').innerHTML='';modal.classList.remove('open');
+}
+function updatePinStrength(pin){
+  const fill=$('pinStrength');const len=pin.length;
+  let pct=0,color='#f87171';
+  if(len>=8){pct=25;color='#f87171'}if(len>=12){pct=50;color='#fbbf24'}
+  if(len>=16){pct=75;color='#34d399'}if(len>=24){pct=100;color='#22d3ee'}
+  if(len===0)pct=0;fill.style.width=pct+'%';fill.style.background=color;
+}
 
-  /* ── Device dump ── */
-  async function buildDeviceSnapshot() {
-    const dbName = ($('dbNameInput').value || 'PWA_Vault').trim();
-    const storeName = ($('storeNameInput').value || 'keys').trim();
-    const bunkerName = ($('bunkerCacheInput').value || 'PA_PANZER_ENGINE_v7.9.66').trim();
-    const userCacheName = ($('userCacheInput').value || 'user_PA_PANZER_ENGINE_v7.9.66').trim();
-    const iterations = Number($('iterInput').value) || 900000;
+const dz=$('dropzone');
+dz.addEventListener('click',()=>$('dumpFile').click());
+dz.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')$('dumpFile').click()});
+['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('dragover')}));
+['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove('dragover')}));
+dz.addEventListener('drop',async e=>{const f=e.dataTransfer?.files?.[0];if(f)await loadDumpFile(f)});
+$('dumpFile').addEventListener('change',async e=>{const f=e.target.files?.[0];if(f)await loadDumpFile(f)});
 
-    if (!('indexedDB' in window)) throw new Error('IndexedDB non disponibile in questo contesto.');
-
-    const db = await new Promise((res, rej) => {
-      const req = indexedDB.open(dbName);
-      req.onsuccess = () => res(req.result);
-      req.onerror = () => rej(req.error || new Error('Apertura IndexedDB fallita'));
-    });
-
-    const getKey = (k) => new Promise((res) => {
-      if (!db.objectStoreNames.contains(storeName)) return res(null);
-      const tx = db.transaction(storeName, 'readonly');
-      const q = tx.objectStore(storeName).get(k);
-      q.onsuccess = () => res(q.result);
-      q.onerror = () => res(null);
-    });
-
-    const dumpCache = async (name) => {
-      if (!('caches' in window) || !(await caches.has(name))) return [];
-      const cache = await caches.open(name);
-      const reqs = await cache.keys();
-      const out = [];
-      for (const req of reqs) {
-        const resp = await cache.match(req);
-        if (!resp) continue;
-        const buf = await resp.arrayBuffer();
-        const headers = {};
-        resp.headers.forEach((v, k) => { headers[k] = v; });
-        out.push({ path: new URL(req.url).pathname, headers, bodyBase64: toBase64(buf) });
-      }
-      return out;
-    };
-
-    const vaultSalt = await getKey('vault_salt');
-    const wrappedMaster = await getKey('wrapped_master_key');
-    const bunker = await dumpCache(bunkerName);
-    const userCache = await dumpCache(userCacheName);
-    db.close();
-
-    return {
-      schema: SCHEMA_ID,
-      coreVersion: 'v7.9.66+',
-      origin: window.location.origin,
-      createdAt: new Date().toISOString(),
-      kdf: { algorithm: 'PBKDF2-SHA256', iterations },
-      vault: {
-        vault_salt: toBase64(vaultSalt),
-        wrapped_master_key: toBase64(wrappedMaster)
-      },
-      bunker,
-      userCache
-    };
+async function loadDumpFile(file){
+  try{
+    const dump=JSON.parse(await file.text());currentDump=dump;
+    if(dump?.kdf?.iterations)$('iterInput').value=Number(dump.kdf.iterations)||900000;
+    $('btnUnlock').disabled=false;$('btnValidateDump').disabled=false;
+    applyDumpMeta(dump,file.name);setStep(2);
+    const issues=validateDump(dump);
+    if(issues.length){log(`Dump con avvisi: ${issues.join(' | ')}`);toast('Dump caricato con avvisi','warn')}
+    else{log(`Dump OK: ${file.name}`);toast('Dump caricato','ok')}
+  }catch(err){
+    log(`ERRORE: ${err.message}`);toast('Errore parsing dump','err');
+    currentDump=null;$('btnUnlock').disabled=true;$('btnValidateDump').disabled=true;
   }
+}
 
-  /* ── UI: tabella filtrata ── */
-  function itemMatchesFilter(item) {
-    if (filterState.store !== 'all' && item.store !== filterState.store) return false;
-    if (filterState.mime !== 'all' && item.mime !== filterState.mime) return false;
-    if (filterState.status !== 'all') {
-      const st = item.status || '';
-      if (filterState.status === 'OK' && !(st === 'OK' || st === 'HASH_OK' || st === 'PLAIN_OK')) return false;
-      if (filterState.status === 'WARN' && st !== 'HASH_MISMATCH') return false;
-      if (filterState.status === 'ERR' && !st.startsWith('ERR')) return false;
+$('btnValidateDump').addEventListener('click',()=>{
+  if(!currentDump)return;
+  const issues=validateDump(currentDump);
+  if(!issues.length){log('Schema OK.');toast('Schema valido','ok')}
+  else{issues.forEach(i=>log(`VALIDAZIONE: ${i}`));toast('Problemi di schema','warn')}
+});
+
+$('btnDeviceDump').addEventListener('click',async()=>{
+  if(busy)return;
+  try{
+    setBusy(true,'Dump dispositivo…');setProgress(20,'IndexedDB…');
+    const snap=await buildDeviceSnapshot();setProgress(90,'Serializzazione…');
+    currentDump=snap;$('btnUnlock').disabled=false;$('btnValidateDump').disabled=false;
+    applyDumpMeta(snap,'dump dispositivo');setStep(2);
+    downloadJson(snap,'panzer_vault_dump_device.json');
+    log(`Dump OK: Bunker=${snap.bunker.length}, UserCache=${snap.userCache.length}`);
+    toast('Dump scaricato','ok');setProgress(100,'Completato');
+  }catch(err){log(`ERRORE dump: ${err.message}`);toast('Dump fallito — stessa origin?','err')}
+  finally{setBusy(false)}
+});
+
+$('btnTemplate').addEventListener('click',()=>{
+  downloadJson({schema:SCHEMA_ID,coreVersion:'v7.9.66+',kdf:{algorithm:'PBKDF2-SHA256',iterations:900000},
+    vault:{vault_salt:'<BASE64_16B>',wrapped_master_key:'<BASE64_IV_PLUS_CT>'},
+    bunker:[{path:'/index.html',headers:{'Content-Type':'text/html','X-PWA-Encrypted':'true'},bodyBase64:'<BASE64>'}],
+    userCache:[{path:'/assets/logo.png',headers:{'Content-Type':'image/png','X-PWA-Hash':'<HEX>'},bodyBase64:'<BASE64>'}]
+  },'panzer_vault_dump_schema.json');
+  toast('Schema scaricato','ok');
+});
+
+$('btnExportSnippet').addEventListener('click',async()=>{
+  const snip=`window.PANZER_exportVaultSnapshot=async function(opts={}){const dbName=opts.dbName||'PWA_Vault',storeName=opts.storeName||'keys',bunkerName=opts.bunkerName||'PA_PANZER_ENGINE_v7.9.66',userCacheName=opts.userCacheName||'user_PA_PANZER_ENGINE_v7.9.66';const toB64=v=>{if(!v)return null;const b=v instanceof ArrayBuffer?new Uint8Array(v):(ArrayBuffer.isView(v)?new Uint8Array(v.buffer,v.byteOffset,v.byteLength):new Uint8Array(0));let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)};const db=await new Promise((res,rej)=>{const r=indexedDB.open(dbName);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});const getKey=k=>new Promise(res=>{if(!db.objectStoreNames.contains(storeName))return res(null);const tx=db.transaction(storeName,'readonly');const q=tx.objectStore(storeName).get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)});const dumpCache=async name=>{if(!('caches' in window)||!(await caches.has(name)))return[];const c=await caches.open(name);const keys=await c.keys();const out=[];for(const req of keys){const resp=await c.match(req);if(!resp)continue;const buf=await resp.arrayBuffer();const headers={};resp.headers.forEach((v,k)=>headers[k]=v);out.push({path:new URL(req.url).pathname,headers,bodyBase64:toB64(buf)})}return out};return{schema:'panzer-vault-dump-v1',createdAt:new Date().toISOString(),kdf:{algorithm:'PBKDF2-SHA256',iterations:opts.iterations||900000},vault:{vault_salt:toB64(await getKey('vault_salt')),wrapped_master_key:toB64(await getKey('wrapped_master_key'))},bunker:await dumpCache(bunkerName),userCache:await dumpCache(userCacheName)}};`;
+  try{await navigator.clipboard.writeText(snip);toast('Snippet copiato','ok');log('Snippet copiato.')}
+  catch(_){toast('Copia manuale necessaria','warn')}
+});
+
+$('btnShowPin').addEventListener('click',()=>{const inp=$('pinInput');inp.type=inp.type==='password'?'text':'password'});
+$('pinInput').addEventListener('input',e=>updatePinStrength(e.target.value));
+
+$('btnUnlock').addEventListener('click',async()=>{
+  if(!currentDump||busy)return;
+  const pin=$('pinInput').value;const iterations=Number($('iterInput').value)||900000;
+  const pinBytes=new TextEncoder().encode(pin);
+  for(const item of recoveredItems)zeroize(item.bytes);
+  recoveredItems=[];reportLog=[];selectedSet.clear();
+  let decryptedOk=0,hashOk=0,errCount=0,totalBytes=0;
+  try{
+    setBusy(true,'Unwrap…');setProgress(5,'Validazione…');setStep(3);
+    const saltBytes=toBytes(currentDump.vault?.vault_salt);
+    const wrappedBytes=toBytes(currentDump.vault?.wrapped_master_key);
+    if(saltBytes.length<8||wrappedBytes.length<=12)throw new Error('Materiale vault mancante/invalido.');
+    setProgress(15,`PBKDF2 (${iterations})…`);
+    const kek=await deriveKekFromPin(pinBytes,saltBytes,iterations);
+    setProgress(35,'AES-GCM unwrap…');
+    rawMasterBuf=await crypto.subtle.decrypt({name:'AES-GCM',iv:wrappedBytes.subarray(0,12)},kek,wrappedBytes.subarray(12));
+    masterCryptoKey=await crypto.subtle.importKey('raw',rawMasterBuf,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    setRamStatus('Master Key attiva','ok');log('Master Key in RAM (extractable:false).');
+    const bunker=Array.isArray(currentDump.bunker)?currentDump.bunker:[];
+    const userCache=Array.isArray(currentDump.userCache)?currentDump.userCache:[];
+    const total=bunker.length+userCache.length;let done=0;
+    for(const entry of bunker){
+      const path=entry.path||'(senza path)';const headers=entry.headers||{};
+      const headerMime=headers['Content-Type']||headers['content-type']||'';
+      const isEnc=String(headers['X-PWA-Encrypted']||headers['x-pwa-encrypted']||'').toLowerCase()==='true';
+      const raw=toBytes(entry.bodyBase64);
+      try{
+        let plainBytes;
+        if(isEnc){
+          if(raw.length<=12)throw new Error('Payload troppo corto');
+          const dec=await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.subarray(0,12)},masterCryptoKey,raw.subarray(12));
+          plainBytes=new Uint8Array(dec);
+        }else plainBytes=raw;
+        const mime=resolveItemMime(headerMime,plainBytes,path);
+        decryptedOk++;totalBytes+=plainBytes.length;
+        const idx=recoveredItems.length;
+        recoveredItems.push({store:'Bunker',path,mime,encrypted:isEnc,bytes:plainBytes,status:'OK',idx});
+        reportLog.push({store:'Bunker',path,mime,status:'OK',encrypted:isEnc,bytes:plainBytes.length});
+      }catch(err){
+        errCount++;const idx=recoveredItems.length;
+        recoveredItems.push({store:'Bunker',path,mime:resolveItemMime(headerMime,null,path),encrypted:isEnc,bytes:null,status:`ERR: ${err.message}`,idx});
+        reportLog.push({store:'Bunker',path,status:'ERR',error:err.message});
+      }
+      done++;setProgress(35+(done/Math.max(total,1))*55,`Bunker ${done}/${total}`);
     }
-    if (filterState.search) {
-      const q = filterState.search.toLowerCase();
-      if (!String(item.path || '').toLowerCase().includes(q)) return false;
+    for(const entry of userCache){
+      const path=entry.path||'(senza path)';const headers=entry.headers||{};
+      const headerMime=headers['Content-Type']||headers['content-type']||'';
+      const expectedHash=headers['X-PWA-Hash']||headers['x-pwa-hash']||'';
+      const raw=toBytes(entry.bodyBase64);let statusText='PLAIN_OK';
+      if(expectedHash){
+        const computed=await computeUserCacheHash(raw,headers,path);
+        if(constantTimeEqualHex(computed,expectedHash)){hashOk++;statusText='HASH_OK'}
+        else{errCount++;statusText='HASH_MISMATCH'}
+      }
+      const mime=resolveItemMime(headerMime,raw,path);totalBytes+=raw.length;
+      const idx=recoveredItems.length;
+      recoveredItems.push({store:'UserCache',path,mime,encrypted:false,bytes:raw,status:statusText,idx});
+      reportLog.push({store:'UserCache',path,mime,status:statusText,bytes:raw.length});
+      done++;setProgress(35+(done/Math.max(total,1))*55,`UserCache ${done}/${total}`);
     }
-    return true;
+    $('stBunker').textContent=String(bunker.length);$('stDecrypted').textContent=String(decryptedOk);
+    $('stUserCache').textContent=String(userCache.length);$('stHashOk').textContent=String(hashOk);
+    $('stErr').textContent=String(errCount);$('stBytes').textContent=formatBytes(totalBytes);
+    $('btnDownloadAll').disabled=recoveredItems.filter(i=>i.bytes).length===0;
+    $('btnDownloadReport').disabled=reportLog.length===0;$('btnDownloadCsv').disabled=reportLog.length===0;
+    rebuildMimeFilter();renderTable();setStep(4);setProgress(100,'Completato');
+    log(`Estrazione: Bunker ${decryptedOk}/${bunker.length}, Hash OK ${hashOk}, Errori ${errCount}, ${formatBytes(totalBytes)}`);
+    toast(`Estratti ${decryptedOk+userCache.length} elementi`,'ok');
+  }catch(err){
+    errCount++;$('stErr').textContent=String(errCount);setRamStatus('Errore unwrap','err');
+    log(`FALLIMENTO: ${err.message}`);toast('Unwrap fallito — PIN o dump errati?','err');
+    zeroize(rawMasterBuf);rawMasterBuf=null;masterCryptoKey=null;
+  }finally{zeroize(pinBytes);setBusy(false)}
+});
+
+$('filterSearch').addEventListener('input',e=>{filterState.search=e.target.value.trim();renderTable()});
+$('filterStore').addEventListener('change',e=>{filterState.store=e.target.value;renderTable()});
+$('filterStatus').addEventListener('change',e=>{filterState.status=e.target.value;renderTable()});
+$('filterMime').addEventListener('change',e=>{filterState.mime=e.target.value;renderTable()});
+$('btnSelectAll').addEventListener('click',()=>{recoveredItems.filter(itemMatchesFilter).forEach(it=>{if(it.bytes)selectedSet.add(it.idx)});renderTable();updateSelectionButtons()});
+$('btnSelectNone').addEventListener('click',()=>{selectedSet.clear();renderTable();updateSelectionButtons()});
+$('chkMaster').addEventListener('change',e=>{
+  if(e.target.checked)recoveredItems.filter(itemMatchesFilter).forEach(it=>{if(it.bytes)selectedSet.add(it.idx)});
+  else selectedSet.clear();renderTable();updateSelectionButtons();
+});
+
+$('btnDownloadAll').addEventListener('click',()=>{
+  downloadJson({schema:'panzer-recovered-bundle-v1',extractedAt:new Date().toISOString(),toolVersion:'2.1.0',
+    items:recoveredItems.filter(it=>it.bytes).map(it=>({store:it.store,path:it.path,mime:it.mime,encrypted:it.encrypted,status:it.status||'OK',bytes:it.bytes.length,dataBase64:toBase64(it.bytes)}))
+  },'panzer_recovered_bundle.json');
+  toast('JSON esportato','ok');log('Pacchetto JSON esportato.');
+});
+$('btnDownloadSelected').addEventListener('click',()=>{
+  if(!selectedSet.size)return;
+  const files=[];const used=new Set();
+  for(const idx of selectedSet){
+    const it=recoveredItems[idx];if(!it?.bytes)continue;
+    let name=(it.store+'/'+(it.path||'asset').replace(/^\//,'')).replace(/\/+/g,'/');
+    let candidate=name,n=1;
+    while(used.has(candidate)){const parts=name.split('.');candidate=parts.length>1?parts.slice(0,-1).join('.')+`_${n}.`+parts.pop():name+`_${n}`;n++}
+    used.add(candidate);files.push({name:candidate,data:it.bytes});
   }
+  if(!files.length)return;
+  downloadBlob(new Blob([buildZip(files)],{type:'application/zip'}),'panzer_selected_assets.zip');
+  toast(`ZIP: ${files.length} file`,'ok');log(`ZIP: ${files.length} file.`);
+});
+$('btnDownloadReport').addEventListener('click',()=>{
+  downloadJson({schema:'panzer-forensic-report-v1',generatedAt:new Date().toISOString(),toolVersion:'2.1.0',
+    summary:{bunker:Number($('stBunker').textContent),decryptedOk:Number($('stDecrypted').textContent),userCache:Number($('stUserCache').textContent),hashOk:Number($('stHashOk').textContent),errors:Number($('stErr').textContent)},
+    entries:reportLog},'panzer_forensic_report.json');
+  toast('Report esportato','ok');
+});
+$('btnDownloadCsv').addEventListener('click',()=>{
+  const rows=[['store','path','mime','status','bytes','encrypted']];
+  for(const e of reportLog)rows.push([e.store||'',e.path||'',e.mime||'',e.status||'',String(e.bytes??''),String(e.encrypted??'')].map(c=>`"${String(c).replace(/"/g,'""')}"`).join(','));
+  downloadBlob(new Blob([rows[0].join(',')+'\n'+rows.slice(1).join('\n')],{type:'text/csv;charset=utf-8'}),'panzer_manifest.csv');
+  toast('CSV esportato','ok');
+});
+$('btnClearLog').addEventListener('click',clearLog);
+$('btnExportLog').addEventListener('click',()=>{downloadBlob(new Blob([$('logBox').textContent],{type:'text/plain;charset=utf-8'}),'panzer_telemetry_log.txt');toast('Log esportato','ok')});
+$('btnCopyLog').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('logBox').textContent);toast('Log copiato','ok')}catch(_){toast('Copia non disponibile','warn')}});
+$('btnWipe').addEventListener('click',wipeRam);
+$('btnClosePreview').addEventListener('click',closePreview);
+$('previewModal').addEventListener('click',e=>{if(e.target===$('previewModal'))closePreview()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePreview()});
 
-  function renderTable() {
-    const body = $('rowsBody');
-    body.innerHTML = '';
-    const visible = recoveredItems.filter(itemMatchesFilter);
-
-    if (recoveredItems.length === 0) {
-      body.innerHTML = '<tr><td colspan="7" style="color:var(--muted);">Nessun elemento recuperato.</td></tr>';
-      return;
-    }
-    if (visible.length === 0) {
-      body.innerHTML = '<tr><td colspan="7" style="color:var(--muted);">Nessun elemento corrisponde ai filtri.</td></tr>';
-      return;
-    }
-
-    for (const item of visible) {
-      const tr = document.createElement('tr');
-      const idx = item.idx;
-
-      const tdChk = document.createElement('td');
-      tdChk.className = 'chk-col';
-      if (item.bytes) {
-        const chk = document.createElement('input');
-        chk.type = 'checkbox';
-        chk.checked = selectedSet.has(idx);
-        chk.dataset.idx = String(idx);
-        chk.addEventListener('change', () => {
-          if (chk.checked) selectedSet.add(idx);
-          else selectedSet.delete(idx);
-          updateSelectionButtons();
-        });
-        tdChk.appendChild(chk);
-      }
-
-      const tdStore = document.createElement('td');
-      tdStore.className = 'col-meta';
-      tdStore.textContent = item.store;
-
-      const tdPath = document.createElement('td');
-      tdPath.className = 'col-path';
-      const code = document.createElement('code');
-      code.textContent = item.path;
-      tdPath.appendChild(code);
-
-      const tdMime = document.createElement('td');
-      tdMime.className = 'col-meta';
-      tdMime.textContent = item.mime || '—';
-
-      const tdStatus = document.createElement('td');
-      tdStatus.className = 'col-meta';
-      const badge = document.createElement('span');
-      const st = item.status || 'OK';
-      let bc = 'b-ok';
-      if (st === 'HASH_MISMATCH') bc = 'b-warn';
-      else if (st.startsWith('ERR')) bc = 'b-err';
-      else if (st === 'PLAIN_OK') bc = 'b-info';
-      badge.className = `badge ${bc}`;
-      badge.textContent = st;
-      tdStatus.appendChild(badge);
-
-      const tdSize = document.createElement('td');
-      tdSize.className = 'col-meta';
-      tdSize.textContent = item.bytes ? formatBytes(item.bytes.length) : '—';
-
-      const tdAction = document.createElement('td');
-      tdAction.className = 'col-action';
-      if (item.bytes) {
-        const btnDl = document.createElement('button');
-        btnDl.type = 'button';
-        btnDl.className = 'dl-btn';
-        btnDl.textContent = 'Scarica';
-        btnDl.addEventListener('click', () => downloadItem(idx));
-        tdAction.appendChild(btnDl);
-
-        const btnPrev = document.createElement('button');
-        btnPrev.type = 'button';
-        btnPrev.className = 'prev-btn';
-        btnPrev.textContent = 'Anteprima';
-        btnPrev.addEventListener('click', () => openPreview(item));
-        tdAction.appendChild(btnPrev);
-      } else {
-        tdAction.textContent = '—';
-      }
-
-      tr.append(tdChk, tdStore, tdPath, tdMime, tdStatus, tdSize, tdAction);
-      body.appendChild(tr);
-    }
-  }
-
-  function updateSelectionButtons() {
-    $('btnDownloadSelected').disabled = selectedSet.size === 0;
-  }
-
-  function rebuildMimeFilter() {
-    const mimes = new Set();
-    for (const it of recoveredItems) {
-      if (it.mime) mimes.add(it.mime);
-    }
-    const sel = $('filterMime');
-    const current = sel.value;
-    sel.innerHTML = '<option value="all">Tutti i MIME</option>';
-    [...mimes].sort().forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m;
-      opt.textContent = m;
-      sel.appendChild(opt);
-    });
-    if ([...mimes].includes(current)) sel.value = current;
-  }
-
-  /* ── Preview ── */
-  function openPreview(item) {
-    if (!item || !item.bytes) return;
-    const title = $('previewTitle');
-    const body = $('previewBody');
-    title.textContent = `${item.store} · ${item.path}`;
-    body.innerHTML = '';
-
-    const mime = item.mime || 'application/octet-stream';
-    if (mime.startsWith('image/') && mime !== 'image/svg+xml') {
-      const blob = new Blob([item.bytes], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = item.path;
-      body.appendChild(img);
-      $('previewModal')._blobUrl = url;
-    } else if (mime === 'image/svg+xml' || mime === 'text/html') {
-      try {
-        const text = new TextDecoder('utf-8', { fatal: false }).decode(item.bytes);
-        const pre = document.createElement('pre');
-        pre.textContent = text.slice(0, 200000);
-        body.appendChild(pre);
-      } catch (_) {
-        body.textContent = 'Impossibile decodificare come testo.';
-      }
-    } else if (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/javascript' || mime === 'application/xml') {
-      try {
-        const text = new TextDecoder('utf-8', { fatal: false }).decode(item.bytes);
-        const pre = document.createElement('pre');
-        pre.textContent = text.slice(0, 500000);
-        body.appendChild(pre);
-      } catch (_) {
-        body.textContent = 'Impossibile decodificare come testo.';
-      }
-    } else if (mime === 'application/pdf') {
-      const blob = new Blob([item.bytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const iframe = document.createElement('iframe');
-      iframe.src = url;
-      body.appendChild(iframe);
-      $('previewModal')._blobUrl = url;
-    } else {
-      const info = document.createElement('div');
-      info.style.color = 'var(--muted)';
-      info.innerHTML = `<p>Anteprima non disponibile per <code>${mime}</code>.</p>
-        <p>Dimensione: ${formatBytes(item.bytes.length)}</p>
-        <p>Usa «Scarica» per esportare il file.</p>`;
-      // Hex dump primi 256 byte
-      const hex = toHex(item.bytes.subarray(0, Math.min(256, item.bytes.length)));
-      const pre = document.createElement('pre');
-      pre.textContent = 'HEX (primi 256 B):\n' + hex.match(/.{1,32}/g).join('\n');
-      info.appendChild(pre);
-      body.appendChild(info);
-    }
-    $('previewModal').classList.add('open');
-  }
-
-  function closePreview() {
-    const modal = $('previewModal');
-    if (modal._blobUrl) {
-      URL.revokeObjectURL(modal._blobUrl);
-      modal._blobUrl = null;
-    }
-    $('previewBody').innerHTML = '';
-    modal.classList.remove('open');
-  }
-
-  /* ── PIN strength indicator (locale, non invia nulla) ── */
-  function updatePinStrength(pin) {
-    const fill = $('pinStrength');
-    const len = pin.length;
-    let pct = 0;
-    let color = varRed();
-    if (len === 0) { pct = 0; }
-    else if (len < 8) { pct = 20; color = '#f87171'; }
-    else if (len < 12) { pct = 40; color = '#fbbf24'; }
-    else if (len < 16) { pct = 60; color = '#fbbf24'; }
-    else if (len < 24) { pct = 80; color = '#34d399'; }
-    else { pct = 100; color = '#22d3ee'; }
-    fill.style.width = pct + '%';
-    fill.style.background = color;
-  }
-  function varRed() { return '#f87171'; }
-
-  /* ── Eventi ── */
-  // Dropzone
-  const dz = $('dropzone');
-  dz.addEventListener('click', () => $('dumpFile').click());
-  dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') $('dumpFile').click(); });
-  ['dragenter', 'dragover'].forEach(ev => {
-    dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('dragover'); });
-  });
-  ['dragleave', 'drop'].forEach(ev => {
-    dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('dragover'); });
-  });
-  dz.addEventListener('drop', async (e) => {
-    const file = e.dataTransfer?.files?.[0];
-    if (file) await loadDumpFile(file);
-  });
-
-  $('dumpFile').addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
-    if (file) await loadDumpFile(file);
-  });
-
-  async function loadDumpFile(file) {
-    try {
-      const text = await file.text();
-      const dump = JSON.parse(text);
-      currentDump = dump;
-      if (dump?.kdf?.iterations) {
-        $('iterInput').value = Number(dump.kdf.iterations) || 900000;
-      }
-      $('btnUnlock').disabled = false;
-      $('btnValidateDump').disabled = false;
-      applyDumpMeta(dump, file.name);
-      const issues = validateDump(dump);
-      if (issues.length) {
-        log(`Dump caricato con avvisi: ${issues.join(' | ')}`);
-      } else {
-        log(`Dump caricato e validato: ${file.name}`);
-      }
-    } catch (err) {
-      log(`ERRORE parsing dump: ${err.message}`);
-      currentDump = null;
-      $('btnUnlock').disabled = true;
-      $('btnValidateDump').disabled = true;
-    }
-  }
-
-  $('btnValidateDump').addEventListener('click', () => {
-    if (!currentDump) return;
-    const issues = validateDump(currentDump);
-    if (issues.length === 0) {
-      log('Validazione schema: OK — struttura conforme a panzer-vault-dump-v1.');
-    } else {
-      issues.forEach(i => log(`VALIDAZIONE: ${i}`));
-    }
-  });
-
-  $('btnDeviceDump').addEventListener('click', async () => {
-    if (busy) return;
-    try {
-      setBusy(true, 'Dump dispositivo…');
-      log('Avvio dump preventivo su dispositivo (sola lettura)…');
-      setProgress(20, 'Apertura IndexedDB…');
-      const snap = await buildDeviceSnapshot();
-      setProgress(90, 'Serializzazione…');
-      currentDump = snap;
-      $('btnUnlock').disabled = false;
-      $('btnValidateDump').disabled = false;
-      applyDumpMeta(snap, 'dump dispositivo');
-      downloadJson(snap, 'panzer_vault_dump_device.json');
-      log(`Dump preventivo completato: Bunker=${snap.bunker.length}, UserCache=${snap.userCache.length}, salt=${snap.vault.vault_salt ? 'OK' : 'MANCANTE'}.`);
-      setProgress(100, 'Completato');
-    } catch (err) {
-      log(`ERRORE dump dispositivo: ${err.message} (verifica stessa origin della PWA).`);
-    } finally {
-      setBusy(false);
-    }
-  });
-
-  $('btnTemplate').addEventListener('click', () => {
-    downloadJson({
-      schema: SCHEMA_ID,
-      coreVersion: 'v7.9.66+',
-      kdf: { algorithm: 'PBKDF2-SHA256', iterations: 900000 },
-      vault: {
-        vault_salt: '<BASE64_16B>',
-        wrapped_master_key: '<BASE64_IV_PLUS_CT>'
-      },
-      bunker: [
-        { path: '/index.html', headers: { 'Content-Type': 'text/html', 'X-PWA-Encrypted': 'true' }, bodyBase64: '<BASE64>' }
-      ],
-      userCache: [
-        { path: '/assets/logo.png', headers: { 'Content-Type': 'image/png', 'X-PWA-Hash': '<HEX>' }, bodyBase64: '<BASE64>' }
-      ]
-    }, 'panzer_vault_dump_schema.json');
-    log('Schema dump vuoto scaricato.');
-  });
-
-  $('btnExportSnippet').addEventListener('click', async () => {
-    const snippet = $('snippetPreview').textContent;
-    try {
-      await navigator.clipboard.writeText(snippet);
-      log('Snippet di dump preventivo copiato negli appunti.');
-    } catch (_) {
-      log('Impossibile copiare automaticamente; copia dal box anteprima.');
-    }
-  });
-
-  $('btnShowPin').addEventListener('click', () => {
-    const inp = $('pinInput');
-    inp.type = inp.type === 'password' ? 'text' : 'password';
-  });
-
-  $('pinInput').addEventListener('input', (e) => updatePinStrength(e.target.value));
-
-  /* ── UNWRAP principale ── */
-  $('btnUnlock').addEventListener('click', async () => {
-    if (!currentDump || busy) return;
-    const pin = $('pinInput').value;
-    const iterations = Number($('iterInput').value) || 900000;
-    const pinBytes = new TextEncoder().encode(pin);
-
-    // Reset stato precedente
-    for (const item of recoveredItems) zeroize(item.bytes);
-    recoveredItems = [];
-    reportLog = [];
-    selectedSet.clear();
-
-    let decryptedOk = 0;
-    let hashOk = 0;
-    let errCount = 0;
-    let totalBytes = 0;
-
-    try {
-      setBusy(true, 'Unwrap in corso…');
-      setProgress(5, 'Validazione materiale vault…');
-
-      const saltBytes = toBytes(currentDump.vault?.vault_salt);
-      const wrappedBytes = toBytes(currentDump.vault?.wrapped_master_key);
-      if (saltBytes.length < 8 || wrappedBytes.length <= 12) {
-        throw new Error('Materiale vault_salt o wrapped_master_key mancante/invalido.');
-      }
-
-      setProgress(15, `PBKDF2-SHA256 (${iterations} iter)…`);
-      const kek = await deriveKekFromPin(pinBytes, saltBytes, iterations);
-
-      setProgress(35, 'AES-GCM unwrap master key…');
-      rawMasterBuf = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: wrappedBytes.subarray(0, 12) },
-        kek,
-        wrappedBytes.subarray(12)
-      );
-      masterCryptoKey = await crypto.subtle.importKey(
-        'raw',
-        rawMasterBuf,
-        { name: 'AES-GCM', length: 256 },
-        false, // NON esportabile — zero-trust
-        ['encrypt', 'decrypt']
-      );
-      setRamStatus('Master Key sbloccata', 'ok');
-      log('Master Key sbloccata in RAM (CryptoKey extractable:false).');
-
-      const bunker = Array.isArray(currentDump.bunker) ? currentDump.bunker : [];
-      const userCache = Array.isArray(currentDump.userCache) ? currentDump.userCache : [];
-      const total = bunker.length + userCache.length;
-      let done = 0;
-
-      for (const entry of bunker) {
-        const path = entry.path || '(senza path)';
-        const headers = entry.headers || {};
-        const headerMime = headers['Content-Type'] || headers['content-type'] || '';
-        const isEnc = String(headers['X-PWA-Encrypted'] || headers['x-pwa-encrypted'] || '').toLowerCase() === 'true';
-        const raw = toBytes(entry.bodyBase64);
-
-        try {
-          let plainBytes;
-          if (isEnc) {
-            if (raw.length <= 12) throw new Error('Payload cifrato troppo corto');
-            const dec = await crypto.subtle.decrypt(
-              { name: 'AES-GCM', iv: raw.subarray(0, 12) },
-              masterCryptoKey,
-              raw.subarray(12)
-            );
-            plainBytes = new Uint8Array(dec);
-          } else {
-            plainBytes = raw;
-          }
-          const mime = resolveItemMime(headerMime, plainBytes, path);
-          decryptedOk++;
-          totalBytes += plainBytes.length;
-          const idx = recoveredItems.length;
-          recoveredItems.push({
-            store: 'Bunker', path, mime, encrypted: isEnc,
-            bytes: plainBytes, status: 'OK', idx
-          });
-          reportLog.push({ store: 'Bunker', path, mime, status: 'OK', encrypted: isEnc, bytes: plainBytes.length });
-        } catch (err) {
-          errCount++;
-          const fallbackMime = resolveItemMime(headerMime, null, path);
-          const idx = recoveredItems.length;
-          recoveredItems.push({
-            store: 'Bunker', path, mime: fallbackMime, encrypted: isEnc,
-            bytes: null, status: `ERR: ${err.message}`, idx
-          });
-          reportLog.push({ store: 'Bunker', path, mime: fallbackMime, status: 'ERR', error: err.message });
-        }
-        done++;
-        setProgress(35 + (done / Math.max(total, 1)) * 55, `Bunker ${done}/${total}…`);
-      }
-
-      for (const entry of userCache) {
-        const path = entry.path || '(senza path)';
-        const headers = entry.headers || {};
-        const headerMime = headers['Content-Type'] || headers['content-type'] || '';
-        const expectedHash = headers['X-PWA-Hash'] || headers['x-pwa-hash'] || '';
-        const raw = toBytes(entry.bodyBase64);
-
-        let statusText = 'PLAIN_OK';
-        if (expectedHash) {
-          const computed = await computeUserCacheHash(raw, headers, path);
-          if (constantTimeEqualHex(computed, expectedHash)) {
-            hashOk++;
-            statusText = 'HASH_OK';
-          } else {
-            errCount++;
-            statusText = 'HASH_MISMATCH';
-          }
-        }
-        const mime = resolveItemMime(headerMime, raw, path);
-        totalBytes += raw.length;
-        const idx = recoveredItems.length;
-        recoveredItems.push({
-          store: 'UserCache', path, mime, encrypted: false,
-          bytes: raw, status: statusText, idx
-        });
-        reportLog.push({ store: 'UserCache', path, mime, status: statusText, bytes: raw.length });
-        done++;
-        setProgress(35 + (done / Math.max(total, 1)) * 55, `UserCache ${done}/${total}…`);
-      }
-
-      $('stBunker').textContent = String(bunker.length);
-      $('stDecrypted').textContent = String(decryptedOk);
-      $('stUserCache').textContent = String(userCache.length);
-      $('stHashOk').textContent = String(hashOk);
-      $('stErr').textContent = String(errCount);
-      $('stBytes').textContent = formatBytes(totalBytes);
-
-      $('btnDownloadAll').disabled = recoveredItems.filter(i => i.bytes).length === 0;
-      $('btnDownloadReport').disabled = reportLog.length === 0;
-      $('btnDownloadCsv').disabled = reportLog.length === 0;
-
-      rebuildMimeFilter();
-      renderTable();
-      setProgress(100, 'Estrazione completata');
-      log(`Estrazione completata: Bunker OK ${decryptedOk}/${bunker.length}, UserCache ${userCache.length} (Hash OK ${hashOk}), Errori ${errCount}, ${formatBytes(totalBytes)}.`);
-    } catch (err) {
-      errCount++;
-      $('stErr').textContent = String(errCount);
-      setRamStatus('errore unwrap', 'err');
-      log(`FALLIMENTO UNWRAP: ${err.message}`);
-      // Zeroizza eventuali residui
-      zeroize(rawMasterBuf);
-      rawMasterBuf = null;
-      masterCryptoKey = null;
-    } finally {
-      zeroize(pinBytes);
-      // Non lasciare il PIN in chiaro nel DOM se l'utente preferisce
-      setBusy(false);
-    }
-  });
-
-  /* ── Filtri ── */
-  $('filterSearch').addEventListener('input', (e) => {
-    filterState.search = e.target.value.trim();
-    renderTable();
-  });
-  $('filterStore').addEventListener('change', (e) => {
-    filterState.store = e.target.value;
-    renderTable();
-  });
-  $('filterStatus').addEventListener('change', (e) => {
-    filterState.status = e.target.value;
-    renderTable();
-  });
-  $('filterMime').addEventListener('change', (e) => {
-    filterState.mime = e.target.value;
-    renderTable();
-  });
-
-  $('btnSelectAll').addEventListener('click', () => {
-    recoveredItems.filter(itemMatchesFilter).forEach(it => {
-      if (it.bytes) selectedSet.add(it.idx);
-    });
-    renderTable();
-    updateSelectionButtons();
-  });
-  $('btnSelectNone').addEventListener('click', () => {
-    selectedSet.clear();
-    renderTable();
-    updateSelectionButtons();
-  });
-  $('chkMaster').addEventListener('change', (e) => {
-    if (e.target.checked) {
-      recoveredItems.filter(itemMatchesFilter).forEach(it => {
-        if (it.bytes) selectedSet.add(it.idx);
-      });
-    } else {
-      selectedSet.clear();
-    }
-    renderTable();
-    updateSelectionButtons();
-  });
-
-  /* ── Export ── */
-  $('btnDownloadAll').addEventListener('click', () => {
-    const payload = {
-      schema: 'panzer-recovered-bundle-v1',
-      extractedAt: new Date().toISOString(),
-      toolVersion: '2.0.0',
-      items: recoveredItems.filter(it => it.bytes).map(it => ({
-        store: it.store,
-        path: it.path,
-        mime: it.mime,
-        encrypted: it.encrypted,
-        status: it.status || 'OK',
-        bytes: it.bytes.length,
-        dataBase64: toBase64(it.bytes)
-      }))
-    };
-    downloadJson(payload, 'panzer_recovered_bundle.json');
-    log('Pacchetto JSON recuperato esportato.');
-  });
-
-  $('btnDownloadSelected').addEventListener('click', () => {
-    if (selectedSet.size === 0) return;
-    const files = [];
-    const usedNames = new Set();
-    for (const idx of selectedSet) {
-      const it = recoveredItems[idx];
-      if (!it || !it.bytes) continue;
-      let name = (it.store + '/' + (it.path || 'asset').replace(/^\//, '')).replace(/\/+/g, '/');
-      // evita collisioni
-      let candidate = name;
-      let n = 1;
-      while (usedNames.has(candidate)) {
-        const parts = name.split('.');
-        if (parts.length > 1) {
-          const ext = parts.pop();
-          candidate = parts.join('.') + `_${n}.` + ext;
-        } else {
-          candidate = name + `_${n}`;
-        }
-        n++;
-      }
-      usedNames.add(candidate);
-      files.push({ name: candidate, data: it.bytes });
-    }
-    if (files.length === 0) return;
-    const zipBytes = buildZip(files);
-    downloadBlob(new Blob([zipBytes], { type: 'application/zip' }), 'panzer_selected_assets.zip');
-    log(`ZIP esportato: ${files.length} file selezionati.`);
-  });
-
-  $('btnDownloadReport').addEventListener('click', () => {
-    downloadJson({
-      schema: 'panzer-forensic-report-v1',
-      generatedAt: new Date().toISOString(),
-      toolVersion: '2.0.0',
-      summary: {
-        bunker: Number($('stBunker').textContent),
-        decryptedOk: Number($('stDecrypted').textContent),
-        userCache: Number($('stUserCache').textContent),
-        hashOk: Number($('stHashOk').textContent),
-        errors: Number($('stErr').textContent)
-      },
-      entries: reportLog
-    }, 'panzer_forensic_report.json');
-    log('Report forense esportato.');
-  });
-
-  $('btnDownloadCsv').addEventListener('click', () => {
-    const rows = [['store', 'path', 'mime', 'status', 'bytes', 'encrypted']];
-    for (const e of reportLog) {
-      rows.push([
-        e.store || '',
-        e.path || '',
-        e.mime || '',
-        e.status || '',
-        String(e.bytes ?? ''),
-        String(e.encrypted ?? '')
-      ].map(c => `"${String(c).replace(/"/g, '""')}"`).join(','));
-    }
-    const csv = rows[0].join(',') + '\n' + rows.slice(1).join('\n');
-    downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'panzer_manifest.csv');
-    log('Manifest CSV esportato.');
-  });
-
-  $('btnClearLog').addEventListener('click', clearLog);
-  $('btnExportLog').addEventListener('click', () => {
-    downloadBlob(new Blob([$('logBox').textContent], { type: 'text/plain;charset=utf-8' }), 'panzer_telemetry_log.txt');
-    log('Log telemetria esportato in .txt.');
-  });
-  $('btnCopyLog').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText($('logBox').textContent);
-      log('Log copiato negli appunti.');
-    } catch (_) {
-      log('Copia appunti non disponibile.');
-    }
-  });
-  $('btnWipe').addEventListener('click', wipeRam);
-  $('btnClosePreview').addEventListener('click', closePreview);
-  $('previewModal').addEventListener('click', (e) => {
-    if (e.target === $('previewModal')) closePreview();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closePreview();
-  });
-
-  /* ── Network awareness (zero-trust indicator) ── */
-  function refreshNetStatus() {
-    const online = navigator.onLine;
-    // Anche se online, il tool non fa richieste: CSP + nessuna fetch
-    $('netLabel').textContent = online
-      ? 'Rete rilevata — tool resta offline (CSP)'
-      : 'Offline / Zero-Trust';
-    $('netDot').className = 'status-dot ' + (online ? 'warn' : 'ok');
-  }
-  window.addEventListener('online', refreshNetStatus);
-  window.addEventListener('offline', refreshNetStatus);
-  refreshNetStatus();
-
-  // Hardening: blocca unload accidentale se ci sono chiavi in RAM
-  window.addEventListener('beforeunload', (e) => {
-    if (masterCryptoKey || rawMasterBuf) {
-      e.preventDefault();
-      e.returnValue = '';
-    }
-  });
-
-  log('Tool pronto. Modalità Zero-Trust attiva.');
+function refreshNetStatus(){
+  const online=navigator.onLine;
+  $('netLabel').textContent=online?'Rete (tool offline)':'Offline';
+  $('netDot').className='dot '+(online?'warn':'ok');
+}
+window.addEventListener('online',refreshNetStatus);
+window.addEventListener('offline',refreshNetStatus);
+refreshNetStatus();
+window.addEventListener('beforeunload',e=>{if(masterCryptoKey||rawMasterBuf){e.preventDefault();e.returnValue=''}});
+setStep(1);log('v2.1 pronto · Zero-Trust · UI rifinita.');
 })();
 </script>
 </body>
