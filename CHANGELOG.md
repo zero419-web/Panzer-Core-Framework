@@ -1202,6 +1202,12 @@
 <summary><strong>🔬🧬 NOVITÀ v4.2 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — auto-calibrazione prospettica & allineamento branding — vista «Zone + bit», evidenziazione ECC &amp; azzeramento bit)</strong></summary>
 <br>
 
+- 🧪 **Break Tool (Sperimentale):** <br> Introdotto uno strumento sperimentale di interruzione/breakpoint per test controllati, ispezione dello stato e verifica dei flussi di diagnostica. Comportamento, opzioni e formati di output sono soggetti a variazioni o rimozione nei rilasci futuri.
+
+  - ℹ️ **Perché è stato fatto:** consente di isolare e verificare in sicurezza stati intermedi senza alterare la catena forense principale.
+
+<br>
+
 - 🔢🟩 **Vista «Zone + bit» nel Popup del Tag 64×64 (<code>openTagModal</code>, <code>showFoundResidual</code>):** <br> Esteso il toggle del popup di ispezione del tag a **3 stati** (con passaggio tramite il pulsante in alto che mostra sempre la vista successiva, fino a <code>🔢 Zone + bit</code>) e legenda nascosta solo nella modalità <em>«Solo B/N»</em>. In <em>«Zone + bit»</em> ogni cella mostra centrato il bit decodificato (<code>0</code> o <code>1</code>) in glifo bianco con alone nero (monospace bold <code>13px</code>). I bit vengono letti direttamente dalla memoria già popolata in <code>foundTagHit</code>, quindi il cambio vista non ricalcola la decodifica.
 
   - ℹ️ **Cosa fa:** sovrappone alle celle del tag 64×64 i 256 bit effettivamente decodificati, permettendo di verificare a occhio nudo DEV-ID, SID ed ENTE (riordinando le celle azzurre con <code>INDICES_256</code>).
