@@ -846,14 +846,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         const vm = getSdkInstance() && getSdkInstance().vaultManager;
         // 🤫 Solo a scheda/PWA visibile e solo se il blocco NON è avvenuto in background.
-        // Dopo 60s in background si chiede solo il PIN: nessun "Caveau Chiuso".
+        // Dopo 60s in background si chiede solo PIN/Passkey: nessun "Caveau Chiuso".
         if (document.visibilityState !== 'visible') return;
         if (vm && (vm._silentLock || vm._lockedWhileHidden || (typeof vm._hasPersistedLockFlag === 'function' && vm._hasPersistedLockFlag()))) {
             return;
         }
 
         // 🏁 Anti-corsa: se il blocco per inattività sta per scattare (≤ 30 s), si salta "Caveau Chiuso"
-        // e l'utente vede solo la richiesta PIN, senza due messaggi ravvicinati e contraddittori.
+        // e l'utente vede solo la richiesta PIN/Passkey, senza due messaggi ravvicinati e contraddittori.
         if (vm && vm.inactivityTimer && vm.getRemainingTimes().idleMs <= 30 * 1000) {
             logToTerminal('vault', `🏁🔒 [ CAVEAU ] Avviso Caveau Chiuso omesso\n` +
             `   └─ Blocco per inattività imminente`)
@@ -1078,7 +1078,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const sdkInst = getSdkInstance();
             const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
             const silentOrBg = !!(vm._silentLock || vm._lockedWhileHidden);
-            // L'inattività / background ha la precedenza: in quel caso scatta il blocco totale + PIN, non l'avviso.
+            // L'inattività / background ha la precedenza: in quel caso scatta il blocco totale + PIN/Passkey, non l'avviso.
             if (!wipeOrPurgeActive && !silentOrBg && status.configured && sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
                 dismissSessionActivityPrompt();
                 showVaultClosedNotice();
@@ -3509,7 +3509,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 🔔 Chiave scaduta (TTL) o blocco SW mentre la scheda è in uso e visibile:
             // solo avviso "Caveau Chiuso", visore e PWA restano aperti.
-            // Mai dopo un blocco in background: lì resta solo la richiesta PIN.
+            // Una nuova richiesta protetta riceve 403 e apre di nuovo PIN/Passkey.
+            // Mai dopo un blocco in background: lì resta solo la richiesta PIN/Passkey.
             if ((reason === 'ttl' || reason === 'sw_locked') && !isSilentOrBackground) {
                 showLockedVaultAlert();
                 return;
