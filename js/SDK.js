@@ -1679,7 +1679,8 @@ export class PanzerSDK {
         });
         this._setupMessageBridge();
         this._setupNetworkListeners();
-        this.initPwaEnvironmentCheck(this.checkTimeout);
+        this.initPwaEnvironmentCheck(this.checkTimeout); // legge prevAlive in modo sincrono prima dell'heartbeat
+        this._startAliveHeartbeat();
         this._initCacheWatchdog();
         
         // 🛡️ Inizializzazione automatica del Vault & Session Manager all'interno del SDK
@@ -1714,6 +1715,14 @@ export class PanzerSDK {
         if (this._watchdogInterval) {
             clearInterval(this._watchdogInterval);
             this._watchdogInterval = null;
+        }
+        if (this._aliveInterval) {
+            clearInterval(this._aliveInterval);
+            this._aliveInterval = null;
+        }
+        if (this._boundPageHide) {
+            window.removeEventListener('pagehide', this._boundPageHide);
+            this._boundPageHide = null;
         }
 
         if (this.vaultManager && typeof this.vaultManager.destroy === 'function') {
@@ -2479,6 +2488,12 @@ export class PanzerSDK {
      * @param {number} timeoutMs - ⏱️ Timeout espresso in millisecondi
      */
     async initPwaEnvironmentCheck(timeoutMs) {
+        // 💓 Letto SUBITO (prima che parta l'heartbeat): ultimo segnale di vita di questa scheda, 0 se sessione nuova
+        let prevAlive = 0;
+        try {
+            prevAlive = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0') || 0;
+        } catch (_) {}
+
         if (!('serviceWorker' in navigator)) return;
 
         if (!this._isChromiumEngine()) {
@@ -2528,10 +2543,14 @@ export class PanzerSDK {
             if (!PWAisInstall) {
                 if (!window.matchMedia('(display-mode: standalone)').matches) {
                     // 🔄 Alla riapertura scheda/PWA su Chrome mobile beforeinstallprompt può mancare senza essere in Incognito
+                    // 🛠️ FIX: prima 'panzer_last_alive_v1' non veniva mai scritto → prevAlive sempre 0 → bypass SEMPRE attivo
+                    // e il blocker Incognito non compariva mai. Ora un contesto di "riapertura" richiede che la stiva sia già
+                    // stata sincronizzata in passato (in una finestra Incognito nuova il localStorage è vuoto) e che la
+                    // scheda non abbia dato segni di vita negli ultimi 4 s.
                     let isReopenContext = false;
                     try {
-                        const prevAlive = Number(sessionStorage.getItem('panzer_last_alive_v1') || '0');
-                        if (!prevAlive || (Date.now() - prevAlive) > 4000) {
+                        const everSynced = localStorage.getItem('panzer_has_ever_synced') === 'true';
+                        if (everSynced && (!prevAlive || (Date.now() - prevAlive) > 4000)) {
                             isReopenContext = true;
                         }
                     } catch (_) {}
@@ -2563,7 +2582,24 @@ export class PanzerSDK {
      * @private
      */
     _showIncognitoBlocker() {
+        // 🧹 Il blocker Incognito ha la precedenza: chiude il modale PIN (es. "Crea Caveau") e la card "Caveau Chiuso"
+        this._dismissSubordinateModals();
         this._renderModalBlocker(this.incognitoBlocker);
+    }
+
+    /**
+     * 💓 Scrive periodicamente un segnale di vita della scheda in sessionStorage
+     * (usato da initPwaEnvironmentCheck per distinguere reload/riapertura da una sessione nuova).
+     * @private
+     */
+    _startAliveHeartbeat() {
+        const beat = () => {
+            try { sessionStorage.setItem('panzer_last_alive_v1', String(Date.now())); } catch (_) {}
+        };
+        beat();
+        this._aliveInterval = setInterval(beat, 2000);
+        this._boundPageHide = beat;
+        window.addEventListener('pagehide', this._boundPageHide);
     }
 
 }

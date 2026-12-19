@@ -1452,6 +1452,8 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
      * @returns {void}
      */
     const showPinModal = (mode = 'unlock', messageText = PIN_MODAL_THEME.defaults.unlockMessage) => {
+        // 🕵️🚫 Se il blocker Incognito è attivo, nessun modale PIN/Creazione Caveau deve ricomparire sotto o sopra di esso
+        if (document.getElementById(INCOGNITO_MODAL_THEME.blockerID)) return;
         const themeColors = PIN_MODAL_THEME.colors;
         const themeIcons = PIN_MODAL_THEME.icons;
         const themeTitles = PIN_MODAL_THEME.titles;
@@ -3706,6 +3708,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         const hasCriticalBlocker = Boolean(
             document.getElementById('PA_popup_CacheWipe') ||
             document.getElementById('PA_popup_PurgeSuccess') ||
+            document.getElementById(INCOGNITO_MODAL_THEME.blockerID) ||
             sdk._wipeConfirmed ||
             sdk._isPurging
         );
