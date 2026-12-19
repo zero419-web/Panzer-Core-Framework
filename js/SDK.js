@@ -507,14 +507,15 @@ export class PanzerVaultManager {
         this._backgroundTimer = null;
         clearTimeout(this.inactivityTimer);
         this.inactivityTimer = null;
-        this._hiddenAt = null;
-        this._writeHiddenAt(null);
+        // ⚠️ NON azzerare hiddenAt qui: serve al rientro per misurare i ≥60s.
+        // Viene azzerato in _handleForegroundResume / handleVisibilityResume.
 
         if (this._isChangingPin) return;
 
         // 📝 Accoda il log per la riapertura e marca la sessione se è stata chiusa a scheda nascosta.
         this._silentLock = true;
         this._lockedWhileHidden = true;
+        this._wentHiddenInSession = true;
         this._setPersistedLockFlag(true);
         if (!this._pendingReopenLog) {
             this._pendingReopenLog = '🔒🛡🧹️ SDK: Caveau chiuso in background, visore disattivato e RAM bonificata.';
@@ -583,13 +584,17 @@ export class PanzerVaultManager {
      * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
      */
     handleVisibilityResume() {
-        const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag();
+        const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag() || this._silentLock;
         if (!wasLocked) {
             return false;
         }
         const logMsg = this._pendingReopenLog || '🛡🧹️ SDK: Sessione terminata e RAM bonificata.';
-        this._lockedWhileHidden = false;
+        // 🤫 Resta in silent fino allo sblocco riuscito: niente "Caveau Chiuso" informativo.
+        this._silentLock = true;
+        this._lockedWhileHidden = true;
         this._pendingReopenLog = null;
+        this._writeHiddenAt(null);
+        this._hiddenAt = null;
         // 🪵🔇 Anti-duplicato log: visibilitychange, pageshow e focus possono invocare il rientro in rapida sequenza.
         const nowTs = Date.now();
         const logAlreadyEmitted = (nowTs - (this._lastResumeLogAt || 0)) < 2000;
@@ -598,13 +603,14 @@ export class PanzerVaultManager {
         // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
         // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
         if (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt) {
+            this._lockedWhileHidden = false;
+            this._silentLock = false;
             this._setPersistedLockFlag(false);
             this.resetInactivityTimer();
             return false;
         }
 
         // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
-        this._silentLock = true;
         this.lockSession();
 
         if (!logAlreadyEmitted && this.sdk && typeof this.sdk.onLogMessage === 'function') {
