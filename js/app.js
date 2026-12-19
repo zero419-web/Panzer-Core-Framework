@@ -845,8 +845,12 @@ document.addEventListener('DOMContentLoaded', async () => {
      */
     const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         const vm = getSdkInstance() && getSdkInstance().vaultManager;
-        // 🤫 Mai a scheda/PWA non visibile, né per un blocco avvenuto in background.
-        if (document.visibilityState !== 'visible' || (vm && vm._silentLock)) return;
+        // 🤫 Solo a scheda/PWA visibile e solo se il blocco NON è avvenuto in background.
+        // Dopo 60s in background si chiede solo il PIN: nessun "Caveau Chiuso".
+        if (document.visibilityState !== 'visible') return;
+        if (vm && (vm._silentLock || vm._lockedWhileHidden || (typeof vm._hasPersistedLockFlag === 'function' && vm._hasPersistedLockFlag()))) {
+            return;
+        }
 
         // 🏁 Anti-corsa: se il blocco per inattività sta per scattare (≤ 30 s), si salta "Caveau Chiuso"
         // e l'utente vede solo la richiesta PIN, senza due messaggi ravvicinati e contraddittori.
@@ -1069,11 +1073,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!status || status.timedOut) return; // nessuna risposta: stato ignoto, si riprova
             const unlocked = !!status.unlocked;
             sessionStatusKnown = true;
-            // 🛡️🧹 Evita di mostrare "Caveau Chiuso" durante purga/wipe o se la stiva non è più configurata
+            // 🛡️🧹 Evita di mostrare "Caveau Chiuso" durante purga/wipe, blocco in background
+            // o se la stiva non è più configurata. "Caveau Chiuso" solo con scheda in uso (visibile).
             const sdkInst = getSdkInstance();
             const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
-            // L'inattività ha la precedenza: in quel caso scatta il blocco totale, non l'avviso.
-            if (!wipeOrPurgeActive && status.configured && sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
+            const silentOrBg = !!(vm._silentLock || vm._lockedWhileHidden);
+            // L'inattività / background ha la precedenza: in quel caso scatta il blocco totale + PIN, non l'avviso.
+            if (!wipeOrPurgeActive && !silentOrBg && status.configured && sessionUnlocked && !unlocked && vm.getRemainingTimes().idleMs > 2000) {
                 dismissSessionActivityPrompt();
                 showVaultClosedNotice();
             }
@@ -3495,14 +3501,22 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 return;
             }
 
-            // 🔔 Chiave scaduta (TTL) o blocco segnalato dal SW: solo avviso, visore e PWA restano aperti.
-            // Una nuova richiesta di risorse protette riceve 403 e riapre il modale PIN.
-            if (reason === 'ttl' || reason === 'sw_locked') {
+            const vm = sdkInst && sdkInst.vaultManager;
+            const isSilentOrBackground =
+                reason === 'background_timeout' ||
+                reason === 'inactivity_hidden' ||
+                !!(vm && (vm._silentLock || vm._lockedWhileHidden));
+
+            // 🔔 Chiave scaduta (TTL) o blocco SW mentre la scheda è in uso e visibile:
+            // solo avviso "Caveau Chiuso", visore e PWA restano aperti.
+            // Mai dopo un blocco in background: lì resta solo la richiesta PIN.
+            if ((reason === 'ttl' || reason === 'sw_locked') && !isSilentOrBackground) {
                 showLockedVaultAlert();
                 return;
             }
 
-            // 🧹 Blocco totale (inattività, background, manuale): chiusura e bonifica.
+            // 🧹 Blocco totale (inattività a scheda visibile, background, manuale): chiusura e bonifica.
+            // In background non si mostra "Caveau Chiuso": al rientro solo PIN/Passkey.
             fullLockGeneration++;
             pendingOpen = null;
             dismissVaultClosedCard();

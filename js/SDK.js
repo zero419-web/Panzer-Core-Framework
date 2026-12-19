@@ -457,6 +457,11 @@ export class PanzerVaultManager {
                     this._isUnlockPromptActive = false;
                     // 🧹🛡️ Durante purga volontaria o wipe confermato non notificare come blocco standard del caveau
                     if (this.sdk && (this.sdk._isPurging || this.sdk._wipeConfirmed)) return;
+                    // 🤫 Blocco già gestito in background/nascosto: l'eco SW non deve riaprire "Caveau Chiuso".
+                    // Al rientro resta solo la richiesta PIN (onPromptPin), senza il modale informativo.
+                    if (this._silentLock || this._lockedWhileHidden) {
+                        return;
+                    }
                     if (this.onLockCallback) this.onLockCallback(event.data.reason || 'sw_locked');
                 }
             });
