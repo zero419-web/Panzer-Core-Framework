@@ -109,52 +109,52 @@
             gap: 12px;
         }
 
-        /* Mascotte con fallback nativo via <object> */
         .header-mascot {
             width: 56px;
             height: 56px;
+            object-fit: contain;
             display: block;
             border-radius: 8px;
             flex-shrink: 0;
-            overflow: hidden;
-            background: transparent;
-        }
-
-        .header-mascot object {
-            width: 56px;
-            height: 56px;
-            display: block;
-            border-radius: 8px;
             background: transparent;
             filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
         }
 
+        @media (min-width: 768px) {
+            .header-mascot {
+                width: 68px;
+                height: 68px;
+            }
+        }
+
+        /* Fallback mascotte - emoji impilate verticalmente */
         .header-mascot-fallback {
-            display: flex;
+            display: none; /* nascosto di default, lo mostra JS solo se l'img fallisce */
+            flex-direction: column;
             align-items: center;
             justify-content: center;
+            gap: 1px;
             width: 56px;
             height: 56px;
-            font-size: 1.35rem;
+            font-size: 1.25rem;
             line-height: 1;
             color: var(--accent-blue);
             background: #0d1117;
             border: 1px solid var(--border-color);
             border-radius: 8px;
+            flex-shrink: 0;
             user-select: none;
-            letter-spacing: 1px;
+        }
+
+        .header-mascot-fallback.visible {
+            display: flex;
         }
 
         @media (min-width: 768px) {
-            .header-mascot,
-            .header-mascot object,
             .header-mascot-fallback {
                 width: 68px;
                 height: 68px;
-            }
-
-            .header-mascot-fallback {
-                font-size: 1.55rem;
+                font-size: 1.45rem;
             }
         }
 
@@ -553,12 +553,17 @@
 <body>
     <header class="header">
         <div class="header-brand">
-            <!-- Mascotte con fallback nativo (CSP-safe) -->
-            <div class="header-mascot">
-                <object data="./Panzer-Core-Framework_Logo_PA.svg" type="image/svg+xml" aria-label="Mascotte PA Panzer">
-                    <span class="header-mascot-fallback"><b>⚙️🪖</b><br>PA</span>
-                </object>
-            </div>
+            <!-- Mascotte: img + fallback emoji impilate (gestito da app.js) -->
+            <img id="PA-header-mascot"
+                 src="./Panzer-Core-Framework_Logo_PA.svg"
+                 alt="Mascotte PA Panzer"
+                 class="header-mascot"
+                 fetchpriority="high"
+                 decoding="sync">
+            <span id="PA-header-mascot-fallback" class="header-mascot-fallback" aria-hidden="true">
+                <span>⚙️</span>
+                <span>🪖</span>
+            </span>
 
             <div class="header-title">
                 <h1>🌀🪖 SDK / Dashboard Beta v2.x - PA <span style="font-size: 0.85rem; color: var(--accent-purple);">[ Bunker Mode 🛡️📦 ]</span></h1>
