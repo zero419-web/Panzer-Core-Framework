@@ -107,6 +107,28 @@
       font-size: 1.04rem;
       font-weight: 700;
     }
+    .hdr-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+    .btn-hdr-alert {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 30px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.85rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .btn-hdr-alert:hover { border-color: var(--warn); }
+    .btn-hdr-alert:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
     .controls {
       display: grid;
       grid-template-columns: 1fr;
@@ -631,7 +653,18 @@
       ].map(([value, selected, title, label]) => el('option', { value, selected, title }, [label]));
 
       const scanPanel = el('section', { class: 'panel' }, [
-        el('div', { class: 'hdr' }, [el('h1', { id: 'pageHeading', class: 'hdr-title' })]),
+        el('div', { class: 'hdr' }, [
+          el('h1', { id: 'pageHeading', class: 'hdr-title' }),
+          el('div', { class: 'hdr-actions' }, [
+            el('button', {
+              id: 'hdrDemoAlertBtn',
+              class: 'btn-hdr-alert',
+              type: 'button',
+              title: 'Avviso: tool solo dimostrativo, funzionamento non garantito',
+              'aria-label': 'Informazioni e avviso sul tool dimostrativo'
+            }, '⚠️ℹ️')
+          ])
+        ]),
         el('input', { id: 'fileInput', class: 'sr-file', type: 'file', accept: 'image/*' }),
         el('div', {
           id: 'mediaDropBox',
@@ -1076,6 +1109,15 @@
       const titleTagEl = document.querySelector('title');
       if (titleTagEl && typeof MutationObserver !== 'undefined') {
         const titleObserver = new MutationObserver(syncHeadingFromDocumentTitle);
+      const hdrDemoAlertBtn = document.getElementById('hdrDemoAlertBtn');
+      if (hdrDemoAlertBtn) {
+        hdrDemoAlertBtn.addEventListener('click', () => {
+          window.alert(
+            '⚠️ℹ️ Nota: questo tool non ti assicura il funzionamento al 100%. ' +
+            'È solo dimostrativo: è abbastanza funzionante, ma non garantisce alcun risultato.'
+          );
+        });
+      }
         titleObserver.observe(titleTagEl, { childList: true, characterData: true, subtree: true });
       }
 
