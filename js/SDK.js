@@ -484,8 +484,14 @@ export class PanzerVaultManager {
                     }
                     // 🙈 Se la scheda è nascosta quando arriva VAULT_LOCKED (TTL/SW), tratta come blocco
                     // in background: niente "Caveau Chiuso", al rientro solo PIN/Passkey.
-                    const isHidden = !!document.visibilityState && document.visibilityState !== 'visible';
+                    // 📱 Include il caso mobile: messaggio consegnato al rientro (scheda già visibile)
+                    // ma dopo ≥60s in background e prima che il rientro sia stato elaborato.
+                    const isHidden = (!!document.visibilityState && document.visibilityState !== 'visible') || this._wasHiddenLongEnough();
                     if (isHidden) {
+                        if (!this._pendingReopenLog) {
+                            this._pendingReopenLog = `🔒🛡🧹️ SDK: Caveau chiuso in background (>=${this.BACKGROUND_LOCK_MS / 1000}s), visore disattivato e RAM bonificata.`;
+                        }
+                        this._setBgLockFlag(true);
                         this._silentLock = true;
                         this._lockedWhileHidden = true;
                         this._wentHiddenInSession = true;
@@ -600,6 +606,26 @@ export class PanzerVaultManager {
     }
 
     /**
+     * 🕰️ True se la scheda/PWA è rimasta in background per almeno BACKGROUND_LOCK_MS e il rientro
+     * non è ancora stato elaborato (timer congelati su mobile: i messaggi del SW possono arrivare prima).
+     * @returns {boolean}
+     * @private
+     */
+    _wasHiddenLongEnough() {
+        const hiddenStart = this._readHiddenAt() || this._hiddenAt;
+        return !!hiddenStart && (Date.now() - hiddenStart) >= this.BACKGROUND_LOCK_MS;
+    }
+
+    /**
+     * 🙈 True se il blocco corrente va trattato come blocco da background (solo PIN/Passkey,
+     * mai l'avviso informativo "Caveau Chiuso"). Pubblico: usato anche da app.js.
+     * @returns {boolean}
+     */
+    isBackgroundLockPending() {
+        return !!(this._silentLock || this._lockedWhileHidden || this._hasBgLockFlag() || this._wasHiddenLongEnough());
+    }
+
+    /**
      * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
      * o su riapertura con stato di blocco persistente (>60s in background).
      * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
@@ -627,6 +653,7 @@ export class PanzerVaultManager {
             this._lockedWhileHidden = false;
             this._silentLock = false;
             this._setPersistedLockFlag(false);
+            this._setBgLockFlag(false);
             this.resetInactivityTimer();
             return false;
         }
@@ -661,7 +688,7 @@ export class PanzerVaultManager {
             return;
         }
         const mins = Math.round(this.INACTIVITY_LIMIT_MS / 60000);
-        const hidden = !!document.visibilityState && document.visibilityState !== 'visible';
+        const hidden = (!!document.visibilityState && document.visibilityState !== 'visible') || this._wasHiddenLongEnough();
         if (hidden) {
             this.lockAll(
                 'inactivity_hidden',
@@ -684,6 +711,10 @@ export class PanzerVaultManager {
      * @private
      */
     _lockForSessionExpiry(reason = 'session_expired', message = '🔒 Sessione scaduta. Puoi continuare a leggere o sbloccare il caveau.') {
+        if (this._wasHiddenLongEnough() || this._hasBgLockFlag()) {
+            this.lockAll('background_timeout', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+            return;
+        }
         const now = Date.now();
         if (now - this._lastFullLockAt < 1500) return;
         this._lastFullLockAt = now;
@@ -1288,6 +1319,7 @@ export class PanzerVaultManager {
                                 if (swRes.success) {
                                     this._lockedWhileHidden = false;
                                     this._setPersistedLockFlag(false);
+                                    this._setBgLockFlag(false);
                                     this._writeHiddenAt(null);
                                     this._isUnlockPromptActive = false;
                                     this._silentLock = false;

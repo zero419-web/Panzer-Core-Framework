@@ -866,6 +866,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (blockCaveauChiusoAfterBackground || readBgLockFlag()) return;
         if (document.visibilityState !== 'visible') return;
         if (vm && (vm._silentLock || vm._lockedWhileHidden)) return;
+        if (vm && typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending()) return;
 
         const pinModalEl = document.getElementById('PA-pin-manager-modal');
         if (pinModalEl && pinModalEl.style.display === 'flex') return;
@@ -1015,9 +1016,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             renderUniversalNotice({
                 kind: 'viewer_expiry',
                 priority: 'warning',
-                detailText: isTtl
-                    ? `⏳ TTL del caveau in scadenza (~${secsLeft}s): poi servirà un nuovo sblocco.`
-                    : `⏳ Blocco per inattività tra ~${secsLeft}s. Premi Continua per proseguire.`,
+                detailText: `⏳ Blocco per inattività tra ~${secsLeft}s. Premi Continua per proseguire.`,
                 actionLabel: buttonText,
                 actionStyle: 'warn',
                 placement: 'bottom',
@@ -1088,7 +1087,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // dopo scadenza sessione in primo piano (mai dopo background 60s).
             const sdkInst = getSdkInstance();
             const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
-            const silentOrBg = !!(vm._silentLock || vm._lockedWhileHidden);
+            const silentOrBg = !!(vm._silentLock || vm._lockedWhileHidden || (typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending()));
             const tabVisible = !document.visibilityState || document.visibilityState === 'visible';
             // 🙈 Scheda nascosta o post-background: non riscrivere unlocked da risposte in ritardo
             // e non mostrare mai "Caveau Chiuso".
@@ -1135,13 +1134,25 @@ document.addEventListener('DOMContentLoaded', async () => {
             unlockedWhenHidden = false;
             return;
         }
+        // 📱 Timer congelati: se la scheda è stata nascosta ≥60s, è un blocco da background anche se
+        // l'SDK non l'ha ancora elaborato. Il PIN lo chiede handleForegroundVaultResume.
+        if (typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending()) {
+            blockCaveauChiusoAfterBackground = true;
+            writeBgLockFlag(true);
+            dismissVaultClosedCard();
+            clearAllUserNotices();
+            sessionUnlocked = false;
+            sessionStatusKnown = true;
+            unlockedWhenHidden = false;
+            return;
+        }
         if (!unlockedWhenHidden) return;
         unlockedWhenHidden = false;
         // TTL scaduto mentre era nascosta (senza silent ancora attivo): tratta come background.
         vm.checkStatus((status) => {
             if (status && status.configured && !status.unlocked) {
                 blockCaveauChiusoAfterBackground = true;
-            writeBgLockFlag(true);
+                writeBgLockFlag(true);
                 dismissVaultClosedCard();
                 vm.lockAll('background_timeout', '🔒 Sessione scaduta in background. Inserisci il PIN o usa Passkey:');
             }
@@ -3579,7 +3590,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             const isSilentOrBackground =
                 reason === 'background_timeout' ||
                 reason === 'inactivity_hidden' ||
-                !!(vm && (vm._silentLock || vm._lockedWhileHidden));
+                !!(vm && (vm._silentLock || vm._lockedWhileHidden)) ||
+                !!(vm && typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending());
 
             // 🙈 Background / scheda nascosta (≥60s): MAI "Caveau Chiuso".
             // Chiude visore; al rientro (o subito se già visibile) SOLO PIN/Passkey.
