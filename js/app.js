@@ -856,6 +856,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (document.visibilityState !== 'visible') return;
         if (vm && (vm._silentLock || vm._lockedWhileHidden)) return;
 
+        const pinModalEl = document.getElementById('PA-pin-manager-modal');
+        if (pinModalEl && pinModalEl.style.display === 'flex') return;
+
         if (isVaultClosedSuppressed()) {
             logToTerminal('vault', `🔕🔒 [ CAVEAU ] Avviso Caveau Chiuso silenziato\n` +
             `   └─ Preferenza attiva per scheda/PWA o 7 giorni`)
@@ -2696,12 +2699,19 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                     if (res && res.success) {
                         wipeClipboardBestEffort();
                         closeModalCleanly();
-                        markSessionOpenNow();
-                        logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato correttamente\n` +
+                        sdk.vaultManager.checkStatus((st) => {
+                            if (st && !st.timedOut && st.unlocked) {
+                                markSessionOpenNow();
+                                logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato e confermato dal SW\n` +
             `   └─ Sessione operativa attiva`)
-                        // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
-                        flushPendingManifestLoad();
-                        resumePendingOpen();
+                                // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
+                                flushPendingManifestLoad();
+                                resumePendingOpen();
+                            } else {
+                                sessionUnlocked = false;
+                                showPinModal('unlock', '❌ Verifica sblocco non confermata dal Service Worker. Reinserisci il PIN:');
+                            }
+                        });
                     } else {
                         if (res && res.wiped) {
                             setModalFeedback(themeMessages.vaultWiped, themeColors.error);

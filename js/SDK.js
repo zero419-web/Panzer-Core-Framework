@@ -611,6 +611,7 @@ export class PanzerVaultManager {
         }
 
         // 🔒 Forza chiusura anche se il TTL nel Service Worker non è scaduto
+        this._isUnlockPromptActive = false;
         this.lockSession();
 
         if (!logAlreadyEmitted && this.sdk && typeof this.sdk.onLogMessage === 'function') {
@@ -1171,8 +1172,8 @@ export class PanzerVaultManager {
         if (this._activeUnlockPromise) {
             return await this._activeUnlockPromise;
         }
-        if (this._isUnlockPromptActive || (Date.now() - this._lastUnlockCompletedAt < 2000)) {
-            return { success: true, unlocked: true };
+        if (this._isUnlockPromptActive) {
+            return { success: false, unlocked: false, fallbackToPin: true, error: 'Sblocco già in corso' };
         }
 
         this._activeUnlockPromise = (async () => {
