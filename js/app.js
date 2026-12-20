@@ -862,13 +862,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     const showCaveauChiusoModal = (detailText = 'Il caveau è attualmente <strong>chiuso</strong> e la chiave in RAM è stata bonificata.<br><br>Puoi <strong>continuare a leggere</strong> l\'eventuale documento già aperto nel visore, ma per accedere ad altre risorse o operazioni protette devi <strong>sbloccare nuovamente il caveau</strong>.') => {
         const vm = getSdkInstance() && getSdkInstance().vaultManager;
         // 🤫 REGOLA ASSOLUTA: dopo background (60s) NON mostrare mai "Caveau Chiuso".
-        // Solo PIN/Passkey fino allo sblocco riuscito.
+        // Solo PIN/Passkey fino allo sblocco riuscito. Vale anche se il flag UI non è ancora allineato.
         if (blockCaveauChiusoAfterBackground || readBgLockFlag()) return;
         if (document.visibilityState !== 'visible') return;
-        if (vm && (vm._silentLock || vm._lockedWhileHidden)) return;
+        if (vm && (vm._silentLock || vm._lockedWhileHidden || vm._hasBgLockFlag?.())) return;
         if (vm && typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending()) return;
-
+        // 🔏 Se è già aperto il modale PIN (rientro da background), non sovrapporre "Caveau Chiuso".
         const pinModalEl = document.getElementById('PA-pin-manager-modal');
+        if (pinModalEl && pinModalEl.style.display !== 'none' && pinModalEl.dataset.mode === 'unlock') return;
         if (pinModalEl && pinModalEl.style.display === 'flex') return;
 
         if (isVaultClosedSuppressed()) {
@@ -1118,13 +1119,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!vm) return;
         if (document.visibilityState === 'hidden') {
             unlockedWhenHidden = sessionUnlocked;
-            sessionUnlocked = false;
+            // ⚠️ Non forzare sessionUnlocked=false qui: lo fa solo un vero blocco (background/TTL/manual).
             // Qualsiasi card informativa non deve restare in sospeso dietro la scheda.
             dismissVaultClosedCard();
             return;
         }
         // 🔓 Rientro in primo piano: se c'era stato un blocco background, SOLO PIN.
-        if (blockCaveauChiusoAfterBackground || vm._silentLock || vm._lockedWhileHidden) {
+        if (blockCaveauChiusoAfterBackground || readBgLockFlag() || vm._silentLock || vm._lockedWhileHidden) {
+            blockCaveauChiusoAfterBackground = true;
+            writeBgLockFlag(true);
             dismissVaultClosedCard();
             clearAllUserNotices();
             sessionUnlocked = false;
@@ -2398,9 +2401,12 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
 
                     if (res.ok) {
                         closeModalCleanly();
+                        try { sdk.vaultManager.acknowledgeUnlocked?.(); } catch (_) {}
                         markSessionOpenNow();
+                        dismissVaultClosedCard();
                         logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
             `   └─ Autenticazione biometrica/passkey completata`);
+                        flushPendingManifestLoad();
                         resumePendingOpen();
                         return;
                     }
@@ -2722,19 +2728,31 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                     if (res && res.success) {
                         wipeClipboardBestEffort();
                         closeModalCleanly();
-                        sdk.vaultManager.checkStatus((st) => {
-                            if (st && !st.timedOut && st.unlocked) {
-                                markSessionOpenNow();
-                                logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato e confermato dal SW\n` +
-            `   └─ Sessione operativa attiva`)
-                                // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
-                                flushPendingManifestLoad();
-                                resumePendingOpen();
-                            } else {
+                        // ✅ PIN accettato dal SW: apri subito la sessione UI (niente falso "ancora bloccato").
+                        try { sdk.vaultManager.acknowledgeUnlocked?.(); } catch (_) {}
+                        markSessionOpenNow();
+                        dismissVaultClosedCard();
+                        logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato (PIN accettato dal SW)\n` +
+            `   └─ Sessione operativa attiva`);
+                        flushPendingManifestLoad();
+                        resumePendingOpen();
+                        // 🔁 Verifica asincrona con retry leggeri (non blocca l'accesso se in ritardo).
+                        const confirmUnlock = (attempt) => {
+                            sdk.vaultManager.checkStatus((st) => {
+                                if (st && !st.timedOut && st.unlocked) {
+                                    markSessionOpenNow();
+                                    return;
+                                }
+                                if (attempt < 3) {
+                                    setTimeout(() => confirmUnlock(attempt + 1), 350 * (attempt + 1));
+                                    return;
+                                }
+                                // Solo dopo 3 tentativi falliti si richiede di nuovo il PIN.
                                 sessionUnlocked = false;
                                 showPinModal('unlock', '❌ Verifica sblocco non confermata dal Service Worker. Reinserisci il PIN:');
-                            }
-                        });
+                            });
+                        };
+                        setTimeout(() => confirmUnlock(0), 200);
                     } else {
                         if (res && res.wiped) {
                             setModalFeedback(themeMessages.vaultWiped, themeColors.error);
@@ -3587,11 +3605,17 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
 
             const vm = sdkInst && sdkInst.vaultManager;
+            const bgPending = !!(
+                readBgLockFlag() ||
+                blockCaveauChiusoAfterBackground ||
+                (vm && (vm._silentLock || vm._lockedWhileHidden)) ||
+                (vm && typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending())
+            );
             const isSilentOrBackground =
                 reason === 'background_timeout' ||
                 reason === 'inactivity_hidden' ||
-                !!(vm && (vm._silentLock || vm._lockedWhileHidden)) ||
-                !!(vm && typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending());
+                bgPending ||
+                (document.visibilityState && document.visibilityState !== 'visible');
 
             // 🙈 Background / scheda nascosta (≥60s): MAI "Caveau Chiuso".
             // Chiude visore; al rientro (o subito se già visibile) SOLO PIN/Passkey.
@@ -3613,8 +3637,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             // solo avviso INFORMATIVO "Caveau Chiuso" (continua a leggere / sblocca).
             // Visore resta aperto. PIN solo se sceglie "Sblocca" o apre una risorsa.
             if (reason === 'ttl' || reason === 'sw_locked' || reason === 'session_expired') {
-                if (!blockCaveauChiusoAfterBackground) {
+                if (!blockCaveauChiusoAfterBackground && !readBgLockFlag()) {
                     showLockedVaultAlert();
+                } else {
+                    dismissVaultClosedCard();
                 }
                 return;
             }
