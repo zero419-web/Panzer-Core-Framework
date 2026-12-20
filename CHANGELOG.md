@@ -644,7 +644,7 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.4.0.0</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.3.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.7.0</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.4.0.0</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.4.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.7.0</code> )</strong></summary>
 
 <br>
 
@@ -688,6 +688,31 @@
    - ℹ️ **Perché è stato fatto:** l'operatore vede messaggi coerenti con il Service Worker e non può martellare la biometria dopo il lockout soft.
 
 </details>
+<br>
+
+<details>
+<summary><strong>📣 NOVITÀ SANDBOX VIEWER v1.6.4.0 (<code>📝🛡️ Watermark Forense anche sui Contenuti Testuali</code>)</strong></summary>
+
+<br>
+
+- 📝🛡️ **Watermark forense pixel esteso ai contenuti testuali (`js/sandbox_viewer.js` `v1.6.4.0`):** <br> Introdotto `isTextLikeMime` e `renderTextBufferWithWatermark`: JSON, JavaScript, testo piano, XML e MIME affini vengono decodificati in UTF-8, disegnati su canvas (monospace, word-wrap, limiti prudenziali di lunghezza/altezza) e marchiati con lo **stesso carico forense 64×64** già usato per immagini e pagine PDF (`bakeForensicWatermark`, payload 32 byte con ECC `RS(28, 22)` + `CRC32`, DEV-ID, SID, timestamp e codice ente). Il risultato è esportato come PNG protetto e montato nel percorso immagine del visore.
+
+   - ℹ️ **Perché è stato fatto:** rende estraibile e verificabile offline (tramite `PANZER_ANALISI_FORENSE_DEMO.html`) anche la consultazione di atti e allegati testuali, allineando il perimetro forense a ogni asset visualizzato nel sandbox.
+
+<br>
+
+- 🖼️🔒 **Politica unificata: watermark obbligatorio su ogni asset visuale:** <br> Immagini raster, SVG (rasterizzate), pagine PDF e ora anche i testi passano dal motore pixel forense. Il ramo generico `<object>` resta solo come fallback retrocompatibile per MIME non rasterizzabili in modo sicuro/usabile.
+
+   - ℹ️ **Perché è stato fatto:** evita percorsi di visualizzazione senza impronta forense e mantiene coerente l’audit DEV-ID su qualsiasi contenuto consultato nel visore isolato.
+
+<br>
+
+- 🛡️🧹 **Sicurezza invariata del contenitore isolato:** <br> Nessuna esecuzione del contenuto testuale (`textContent` / canvas only), MessageChannel autenticato con nonce, kill-switch DOM, revoca Object URL e zeroization dei buffer restano invariati.
+
+   - ℹ️ **Perché è stato fatto:** estendere il watermark non deve allargare la superficie di attacco dell’iframe sandbox.
+
+</details>
+
 <br>
 
 <details>

@@ -25,7 +25,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.4.0.0-1f4e79" alt="SDK Badge">
   <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.7.0-2563eb" alt="App Badge">
-  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.6.3.0-6d28d9" alt="Sandbox Viewer Badge">
+  <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.6.4.0-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/🔬🧬_TOOL_FORENSE_PANZER-v4.2-0f766e" alt="Panzer Forensic Tool Badge">
   <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.66+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/RefArch-📱_PWA_x_PA-af0000" alt="RefArch Badge">
@@ -174,7 +174,7 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 | **📍 Recupero e Wipe Hardware** | Associare l'account istituzionale del dispositivo ai servizi nativi di localizzazione e blocco remoto del sistema operativo (*Trova il mio dispositivo*). | La funzione di individuazione o blocco/ripristino del terminale risulta attiva e verificata prima della consegna. |
 | **🔐 Accesso al Caveau (`Panzer`)** | Impostare l'accesso tramite **PIN** e/o **Passkey / WebAuthn PRF** e verificare che la PWA giri in **HTTPS** (o `localhost` in test) fuori dalla navigazione in incognito. | All'avvio viene richiesto PIN o Passkey e il caveau non resta sbloccato in incognito o su origine non sicura. |
 | **⏱️ Inattività, Limite Visore e Background** | Verificare il blocco automatico in background dopo **60 secondi** (anche su Chrome mobile), l'avviso di chiusura Caveau, l'avviso di inattività e il tetto massimo di consultazione del visore. | Dopo oltre 60s in background o inattività/limite sessione, vengono mostrati gli avvisi dedicati, chiusa la sessione/visore con bonifica RAM e richiesto il ri-sblocco. |
-| **📄 Consultazione Atti, Watermark & Audit** | Far aprire i documenti sensibili tramite il **Visore Sandbox** (`PDF.js` eseguito dentro l'iframe isolato, watermark forense 64×64 con ECC `RS(28, 22)` + `CRC32` e kill-switch DOM) e annotare/verificare il `DEV-ID` tramite `PANZER_ANALISI_FORENSE_DEMO.html`. | I file vengono renderizzati con watermark 64×64 (payload 32 byte con ECC `RS(28, 22)` + `CRC32`) senza esporre il contesto principale e il `DEV-ID` calcolato dal PIN Break-Glass coincide con quello estratto dall'immagine/foto. |
+| **📄 Consultazione Atti, Watermark & Audit** | Far aprire i documenti sensibili tramite il **Visore Sandbox** (`PDF.js` eseguito dentro l'iframe isolato, watermark forense 64×64 con ECC `RS(28, 22)` + `CRC32` su immagini/PDF/testi e kill-switch DOM) e annotare/verificare il `DEV-ID` tramite `PANZER_ANALISI_FORENSE_DEMO.html`. | I file vengono renderizzati con watermark 64×64 (payload 32 byte con ECC `RS(28, 22)` + `CRC32`) senza esporre il contesto principale e il `DEV-ID` calcolato dal PIN Break-Glass coincide con quello estratto dall'immagine/foto. |
 | **🛡️ Hardening e Audit** | Eseguire i test in ambiente di collaudo e applicare le misure di blindatura/telemetria previste per l'esercizio in produzione. | Nessun dato sensibile o log superfluo esposto e comportamento coerente offline e in rete degradata (*Lie-Fi*). |
 
 </details>
@@ -201,7 +201,7 @@ flowchart TD
     SW <-->|Decrittazione & Validazione| Bunker
     SW <-->|Check Integrità| Cache
     
-    UI -->|MessageChannel + Nonce + DEV-ID| Sandbox[🔒 Visore Sandbox v1.6.3.0<br/>iframe allow-scripts + PDF.js + Watermark 64x64 RS 28,22 + CRC32]
+    UI -->|MessageChannel + Nonce + DEV-ID| Sandbox[🔒 Visore Sandbox v1.6.4.0<br/>iframe allow-scripts + PDF.js + Watermark 64x64 RS 28,22 + CRC32 + testo]
     Sandbox -->|Parsing, Watermark & Kill-Switch DOM| User
 ```
 
@@ -343,7 +343,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🔌 Espandi Quick Start SDK & Visore Sandbox ( Guida Concettuale all'Integrazione )</strong></summary>
 <br>
 
-   - 🧩 Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js` `v2.4.0.0`, con `VaultManager v1.2.3`)**, **App Controller (`js/app.js` `v2.4.7.0`)**, **Visore Sandbox (`js/sandbox_viewer.js` `v1.6.3.0`)** e modulo di analisi forense offline (`PANZER_ANALISI_FORENSE_DEMO.html` `v4.2`). Per i dettagli su chiamate e payload, consulta `js/app.js` (`v2.4.7.0`) nella demo.
+   - 🧩 Sintesi sull'integrazione di **PanzerSDK (`js/SDK.js` `v2.4.0.0`, con `VaultManager v1.2.3`)**, **App Controller (`js/app.js` `v2.4.7.0`)**, **Visore Sandbox (`js/sandbox_viewer.js` `v1.6.4.0`)** e modulo di analisi forense offline (`PANZER_ANALISI_FORENSE_DEMO.html` `v4.2`). Per i dettagli su chiamate e payload, consulta `js/app.js` (`v2.4.7.0`) nella demo.
 
 ---
 
@@ -353,7 +353,7 @@ location ~* \.(webmanifest|js)$ {
 
    * **`js/SDK.js`** (`v2.4.0.0` / `VaultManager v1.2.3`): bridge client (ES6) per la registrazione del Service Worker, i timer/lock lato client (`INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`), l'allineamento PRF end-to-end (`_getPrfConfigFromSW`, `getPrfConfig`, `_sendPrfUnlockToSW`, `_reportPrfFailureToSW` e esito strutturato `unlockVaultWithFallback`) e la gestione delle sessioni.
 
-   * **`js/sandbox_viewer.js`** (`v1.6.3.0`), **`js/pdf_min.js`**, **`js/pdf_worker_min.js`** e **`js/pdfjs/`**: per il parsing e la rasterizzazione dei PDF **direttamente dentro l'`iframe` isolato del visore sandbox** via **PDF.js 6.2.108** senza esporre il contesto principale di `app.js`, con canale `MessageChannel` autenticato, **watermark forense 64×64** (payload 32 byte con ECC `RS(28, 22)` + `CRC32`) e kill-switch anti-tampering DOM.
+   * **`js/sandbox_viewer.js`** (`v1.6.4.0`), **`js/pdf_min.js`**, **`js/pdf_worker_min.js`** e **`js/pdfjs/`**: per il parsing e la rasterizzazione dei PDF **direttamente dentro l'`iframe` isolato del visore sandbox** via **PDF.js 6.2.108** senza esporre il contesto principale di `app.js`, con canale `MessageChannel` autenticato, **watermark forense 64×64** (payload 32 byte con ECC `RS(28, 22)` + `CRC32`, anche su contenuti testuali) e kill-switch anti-tampering DOM.
 
 ---
 
@@ -392,7 +392,7 @@ location ~* \.(webmanifest|js)$ {
 
 ---
 
-- 🖼️ 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js` `v1.6.3.0`) & Verifica Forense Offline
+- 🖼️ 5. Flusso del Visore Sandbox (`js/sandbox_viewer.js` `v1.6.4.0`) & Verifica Forense Offline
 
    - 1. **Generazione Nonce & `MessageChannel`**: creazione del token, montaggio dell'iframe con `sandbox="allow-scripts"` e aggancio della porta dedicata `MessageChannel` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`) con controllo rigoroso su `event.source === window.parent` e `nonce`.
 
@@ -452,7 +452,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🎯 Obiettivi del Progetto e Conformità Normativa</strong></summary>
 <br>
 
-- 🌀 **Blueprint & Reference Architecture Operativa:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.66+**, il client **PanzerSDK v2.4.0.0** (`VaultManager v1.2.3`), il visore isolato **Sandbox Viewer v1.6.3.0** (con **PDF.js 6.2.108** eseguito interamente all'interno dell'`iframe` isolato, canale `MessageChannel`, **watermark forense 64×64** con ECC `RS(28, 22)` + `CRC32` e kill-switch DOM) e la Dashboard **App Controller v2.4.7.0** (con derivazione `DEV-ID` forense via HMAC-SHA256, `deepFreeze` ricorsivo su `PIN_MODAL_THEME` e intestazioni JSDoc con emoji), progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
+- 🌀 **Blueprint & Reference Architecture Operativa:** <br> Architettura software per **Progressive Web App (PWA)** basata sul motore **Core Panzer v7.9.66+**, il client **PanzerSDK v2.4.0.0** (`VaultManager v1.2.3`), il visore isolato **Sandbox Viewer v1.6.4.0** (con **PDF.js 6.2.108** eseguito interamente all'interno dell'`iframe` isolato, canale `MessageChannel`, **watermark forense 64×64** con ECC `RS(28, 22)` + `CRC32` e kill-switch DOM) e la Dashboard **App Controller v2.4.7.0** (con derivazione `DEV-ID` forense via HMAC-SHA256, `deepFreeze` ricorsivo su `PIN_MODAL_THEME` e intestazioni JSDoc con emoji), progettata secondo i principi *Zero-Trust* e *Privacy by Design*.
 
 - 🏛️ **Allineamento Normativo e Riuso PA:** <br> Garantisce continuità operativa *offline-first* e consultazione protetta di atti e documenti per gli operatori della **Pubblica Amministrazione** sul campo (Polizia Locale, Protezione Civile, Sanità, Controlli). Il software è rilasciato con licenza aperta **EUPL v1.2** e metadati `publiccode.yml` secondo le **Linee Guida AgID sull'acquisizione e il riuso di software per le PA (Art. 68 e 69 del CAD)**, rendendolo idoneo alla valutazione comparativa e all'adozione da parte delle amministrazioni.
 
@@ -493,7 +493,7 @@ location ~* \.(webmanifest|js)$ {
 <summary><strong>🏗️ Espandi Architettura e Caratteristiche Principali (Core Engine + Client SDK, App & Viewer)</strong></summary>
 <br>
 
-Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.66+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.4.0.0` / `VaultManager v1.2.3` / `app.js` `v2.4.7.0`)** che gestisce l'interfaccia, la memoria, la derivazione del `DEV-ID` forense, i flussi PIN/Passkey PRF e i meccanismi di blocco/avviso, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.6.3.0`)** per il parsing (via **PDF.js 6.2.108** confinato nel visore), il **watermark forense 64×64**, il kill-switch DOM e la visualizzazione protetta in `iframe`.
+Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWorker.js` - `v7.9.66+`)** che agisce come entità autonoma di difesa, l'**SDK & Dashboard Client (`SDK.js` `v2.4.0.0` / `VaultManager v1.2.3` / `app.js` `v2.4.7.0`)** che gestisce l'interfaccia, la memoria, la derivazione del `DEV-ID` forense, i flussi PIN/Passkey PRF e i meccanismi di blocco/avviso, e il **Visore Isolato (`js/sandbox_viewer.js` - `v1.6.4.0`)** per il parsing (via **PDF.js 6.2.108** confinato nel visore), il **watermark forense 64×64 (immagini, SVG, PDF e testi), il kill-switch DOM e la visualizzazione protetta in `iframe`.
 
 <br>
 
@@ -545,7 +545,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 </details>
 
 <details>
-<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.4.0.0 / `VaultManager v1.2.3`, `app.js` v2.4.7.0 & `js/sandbox_viewer.js` v1.6.3.0 )</strong></summary>
+<summary><strong>🔹 2. Espandi Client SDK, Dashboard & Sandbox Viewer ( `SDK.js` v2.4.0.0 / `VaultManager v1.2.3`, `app.js` v2.4.7.0 & `js/sandbox_viewer.js` v1.6.4.0 )</strong></summary>
 <br>
 
 - **🔏🛡️ PanzerVaultManager, DEV-ID Forense HMAC, Auto-Lock Background (60s), Avvisi Caveau/Visore & Sblocco all'Avvio (`initVaultCheck`):** <br> Derivazione del `DEV-ID` a 4 byte (`8` char hex) tramite **HMAC-SHA256** del PIN di setup (`PANZER_PA_FORENSIC_WATERMARK_HMAC_V1`) e parametri hardware invarianti con bonifica buffer in `finally` e persistenza su `localStorage` + `OPFS`, gestione del timer di inattività, blocco automatico dopo **60 secondi** di permanenza in background su desktop e Chrome mobile (via `visibilitychange`, `pageshow`, `focus` e timestamp persistente in `localStorage` resistente al congelamento dei timer), **avviso dedicato alla chiusura del Caveau**, **avviso dedicato all'inattività del visore** (`VIEWER_IDLE_MS`), **tetto massimo assoluto di consultazione del visore** (`VIEWER_MAX_SESSION_MS`), coordinamento di sblocco PIN/PRF (`onPromptPin`, `_promptUnlockIfLocked`, `handleForegroundVaultResume`), preservazione della sessione nei normali refresh, modale grafico unificato (`showPinModal`) per `setup` (con generatore PIN a 32 caratteri, conferma post-copia e bonifica temporanea), `unlock`, `change` e `register-prf`, e sblocco immediato all'avvio.
@@ -556,7 +556,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 
 - **🐺 Watchdog Anti-Incognito ❌🕵️:** <br> Rilevamento selettivo della navigazione in incognito o sandbox restrittive sui motori Chromium/Blink con timeout adattivo.
 
-- **🔒 Visore Sandbox Protetto, Watermark Forense 64×64 & Kill-Switch DOM (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox`, `js/sandbox_viewer.js` & `PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, aggancio porta dedicata `MessageChannel` autenticata con `nonce` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`, `PANZER_VIEWER_READY`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`, `PANZER_ACTIVITY`), controllo rigoroso su `event.source === window.parent` e `nonce`, impressione del **watermark forense strategico a blocchi 64×64** (`bakeForensicWatermark` / `bakeImageBufferWithWatermark`) con carico 32 byte (`versione 3`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 8 byte, parità ECC `RS(28, 22)` su `GF(256)` e `CRC32` finale), parsing e rendering rasterizzato delle pagine PDF tramite **PDF.js 6.2.108** direttamente dentro l'`iframe` isolato in modalità ibrida con buffer completi in RAM e finestra attiva anti-salto, kill-switch anti-tampering sul DOM (`MutationObserver`), zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment`, **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura e verifica forense offline v4.2 tramite `PANZER_ANALISI_FORENSE_DEMO.html` (con **auto-calibrazione prospettica**, catena di aggancio reticolo/foto/tessere, residuo *High-Pass* con bordo verde e modale dettaglio tag `openTagModal`, validazione formati/magic bytes/fallback decodifica, rilevamento postazione `💻 Rileva PC`, selettori dispositivo/parametri e calcolo/confronto del `DEV-ID` dal PIN).
+- **🔒 Visore Sandbox Protetto, Watermark Forense 64×64 & Kill-Switch DOM (`openInSandbox`, `renderAndMountSandbox`, `closeSandbox`, `js/sandbox_viewer.js` & `PANZER_ANALISI_FORENSE_DEMO.html`):** <br> Isolamento tramite `iframe` (`sandbox="allow-scripts"`) con script letto dal contesto principale e incorporato come `data:` URL, aggancio porta dedicata `MessageChannel` autenticata con `nonce` (`PANZER_ATTACH_CHANNEL` / `PANZER_CHANNEL_READY`, `PANZER_VIEWER_READY`, `PANZER_RENDER_ACK`, `PANZER_VIEWER_ERR`, `PANZER_CLEAR_VIEWER`, `PANZER_ACTIVITY`), controllo rigoroso su `event.source === window.parent` e `nonce`, impressione del **watermark forense strategico a blocchi 64×64** (`bakeForensicWatermark` / `bakeImageBufferWithWatermark` / `renderTextBufferWithWatermark`) con carico 32 byte (`versione 3`, `OS`, `Touch`, `core`, `DEV-ID` 4 byte, `SID` 3 byte, timestamp secondi dal `2020-01-01`, codice ente UTF-8 fino a 8 byte, parità ECC `RS(28, 22)` su `GF(256)` e `CRC32` finale), parsing e rendering rasterizzato delle pagine PDF tramite **PDF.js 6.2.108** direttamente dentro l'`iframe` isolato in modalità ibrida con buffer completi in RAM e finestra attiva anti-salto, kill-switch anti-tampering sul DOM (`MutationObserver`), zoom regolabile (`1.0`–`3.0`) con panning puntatore/touch, bonifica DOM tramite `replaceChildren()` / `DocumentFragment`, **Zeroization preventiva della RAM** (`Uint8Array.fill(0)`) alla chiusura e verifica forense offline v4.2 tramite `PANZER_ANALISI_FORENSE_DEMO.html` (con **auto-calibrazione prospettica**, catena di aggancio reticolo/foto/tessere, residuo *High-Pass* con bordo verde e modale dettaglio tag `openTagModal`, validazione formati/magic bytes/fallback decodifica, rilevamento postazione `💻 Rileva PC`, selettori dispositivo/parametri e calcolo/confronto del `DEV-ID` dal PIN).
 
 - **🧪 Break Tool (Sperimentale):** <br> Strumento sperimentale per test controllati di interruzione/breakpoint, ispezione dello stato e diagnostica dei flussi; da usare con cautela in ambienti non di produzione.
 
