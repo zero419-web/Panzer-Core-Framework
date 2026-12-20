@@ -134,7 +134,7 @@ const PIN_MODAL_THEME = deepFreeze({
         prfUnlockFallback: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
         prfUnlockError: '⚠️ Errore Passkey: inserisci il PIN.',
         // 🧬🔒 Allineato a CONFIG.MAX_PRF_ATTEMPTS del Service Worker (biometria sospesa → solo PIN)
-        prfLocked: '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.',
+        prfLocked: `🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.`,
         // ⏱️🧬 Allineato a CONFIG.PRF_MIN_INTERVAL_MS (anti-hammering SW)
         prfRateLimited: '⏱️🧬 Tentativi Passkey troppo ravvicinati: attendi un momento oppure usa il PIN.',
         vaultWiped: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
@@ -170,7 +170,7 @@ const UNLOCK_PAGE_THEME = deepFreeze({
     checkingPrf: '⏳ Verifica Passkey / Biometria...',
     prfUnavailableWarning: '🔐 Passkey non disponibile: inserisci il PIN.',
     prfCancelledWarning: '⚠️ Passkey annullata: inserisci il PIN.',
-    prfLockedWarning: '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.',
+    prfLockedWarning: `🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.`,
     colors: {
         bodyBg: '#0f172a', cardBg: '#1e293b', border: '#475569', text: '#f8fafc', textMuted: '#cbd5e1',
         accent: '#38bdf8', inputBg: '#0f172a', inputBorder: '#64748b', btnPrimary: '#2563eb',
