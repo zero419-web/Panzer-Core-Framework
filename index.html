@@ -117,6 +117,7 @@
             border-radius: 8px;
             flex-shrink: 0;
             overflow: hidden;
+            background: transparent;
         }
 
         .header-mascot object {
@@ -124,6 +125,7 @@
             height: 56px;
             display: block;
             border-radius: 8px;
+            background: transparent;
             filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
         }
 
@@ -133,14 +135,14 @@
             justify-content: center;
             width: 56px;
             height: 56px;
-            font-size: 1.1rem;
-            font-weight: 700;
+            font-size: 1.35rem;
+            line-height: 1;
             color: var(--accent-blue);
             background: #0d1117;
             border: 1px solid var(--border-color);
             border-radius: 8px;
-            letter-spacing: 0.5px;
             user-select: none;
+            letter-spacing: 1px;
         }
 
         @media (min-width: 768px) {
@@ -152,7 +154,7 @@
             }
 
             .header-mascot-fallback {
-                font-size: 1.25rem;
+                font-size: 1.55rem;
             }
         }
 
@@ -551,10 +553,10 @@
 <body>
     <header class="header">
         <div class="header-brand">
-            <!-- Mascotte con fallback nativo (CSP-safe, niente JS) -->
+            <!-- Mascotte con fallback nativo (CSP-safe) -->
             <div class="header-mascot">
                 <object data="./Panzer-Core-Framework_Logo_PA.svg" type="image/svg+xml" aria-label="Mascotte PA Panzer">
-                    <span class="header-mascot-fallback">PA</span>
+                    <span class="header-mascot-fallback"><b>⚙️🪖</b><br>PA</span>
                 </object>
             </div>
 
