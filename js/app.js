@@ -251,6 +251,28 @@ const buildUiThemePayload = () => Object.freeze({
 
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
+
+    // 🖼️ Fallback mascotte (CSP-safe): se l'SVG non carica, mostra emoji impilate
+    (() => {
+        const mascot = document.getElementById('PA-header-mascot');
+        const fallback = document.getElementById('PA-header-mascot-fallback');
+        if (!mascot || !fallback) return;
+
+        const showFallback = () => {
+            mascot.style.display = 'none';
+            fallback.classList.add('visible');
+            fallback.removeAttribute('aria-hidden');
+        };
+
+        // Se l'immagine è già in errore (cache / rete) al momento del binding
+        if (mascot.complete && mascot.naturalWidth === 0) {
+            showFallback();
+            return;
+        }
+
+        mascot.addEventListener('error', showFallback, { once: true });
+    })();
+
     window.addEventListener('beforeunload', () => { });
     
     // 🌍 Calcolo automatico della base URL e dello scope in base a dove è installata la PWA
