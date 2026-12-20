@@ -1219,7 +1219,7 @@ export class PanzerVaultManager {
                         this._isUnlockPromptActive = false;
                         return failPrf({
                             prfLocked: true,
-                            error: 'Troppi tentativi con Passkey/Biometria: inserisci il PIN'
+                            error: '⚠️🧬 Troppi tentativi con Passkey/Biometria: inserisci il PIN'
                         });
                     }
 
@@ -1262,8 +1262,8 @@ export class PanzerVaultManager {
                                     rateLimited: counted.rateLimited,
                                     waitMs: counted.waitMs,
                                     error: counted.prfLocked
-                                        ? 'Troppi tentativi con Passkey/Biometria: inserisci il PIN'
-                                        : 'Passkey annullata o non disponibile: inserisci il PIN'
+                                        ? '⚠️🧬 Troppi tentativi con Passkey/Biometria: inserisci il PIN'
+                                        : '⚠️ Passkey annullata o non disponibile: inserisci il PIN'
                                 });
                             }
 
