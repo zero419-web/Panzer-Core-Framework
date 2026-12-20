@@ -1636,7 +1636,7 @@ export class PanzerSDK {
             // PWA
             './',
             './index.html',
-            './Framework_Logo_PA.svg',
+            './Panzer-Core-Framework_Logo_PA.svg',
             './js/app.js',
             './js/SDK.js',
             './js/sandbox_viewer.js',
