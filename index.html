@@ -126,6 +126,32 @@
             }
         }
 
+        /* Fallback mascotte (CSP-safe) */
+        .header-mascot-fallback {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 56px;
+            height: 56px;
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--accent-blue);
+            background: #0d1117;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            flex-shrink: 0;
+            letter-spacing: 0.5px;
+            user-select: none;
+        }
+
+        @media (min-width: 768px) {
+            .header-mascot-fallback {
+                width: 68px;
+                height: 68px;
+                font-size: 1.25rem;
+            }
+        }
+
         /* 🏷️ Badge di Stato */
         .badge-status {
             padding: 6px 14px;
@@ -521,7 +547,14 @@
 <body>
     <header class="header">
         <div class="header-brand">
-            <img src="./Panzer-Core-Framework_Logo_PA.svg" alt="Mascotte PA Panzer" class="header-mascot" decoding="async">
+            <img id="PA-header-mascot"
+                 src="./Panzer-Core-Framework_Logo_PA.svg"
+                 alt="Mascotte PA Panzer"
+                 class="header-mascot"
+                 fetchpriority="high"
+                 decoding="sync">
+            <span id="PA-header-mascot-fallback" class="header-mascot-fallback" hidden aria-hidden="true">PA</span>
+
             <div class="header-title">
                 <h1>🌀🪖 SDK / Dashboard Beta v2.x - PA <span style="font-size: 0.85rem; color: var(--accent-purple);">[ Bunker Mode 🛡️📦 ]</span></h1>
                 <p>Comune Generico - Console di Sincronizzazione Atti, Modulistica e Stiva Cifrata Locale</p>
@@ -652,7 +685,7 @@
             </span>
             <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
                 <button id="PA-btn-zoom-out" class="btn btn-sm" title="Rimpicciolisci" style="padding: 6px 10px; font-size: 0.8rem;">🔍🔻</button>
-                <button id="PA-btn-zoom-in" class="btn btn-sm" title="Ingrandisci" style="padding: 6px 10px; font-size: 0.8rem;">🔍🔺</button>
+                <button id="PA-btn-zoom-in" class="btn btn-sm" title="Ingrandisci" style="padding: 6px 12px; font-size: 0.8rem;">🔍🔺</button>
                 <button id="PA-btn-close-sandbox" class="btn btn-sm btn-danger" style="padding: 6px 12px; font-size: 0.8rem;">✖</button>
             </div>
         </div>
