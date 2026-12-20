@@ -1145,12 +1145,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         if (!unlockedWhenHidden) return;
         unlockedWhenHidden = false;
-        // TTL scaduto mentre era nascosta (senza silent ancora attivo): tratta come background.
+        // Rientro entro i 60 s: il SW (anche se riavviato) ripristina la chiave dalla
+        // sessione cifrata (TTL 10 min). Se la chiave è viva, il caveau resta aperto.
         vm.checkStatus((status) => {
-            if (status && status.configured && !status.unlocked) {
+            if (!status || status.timedOut) {
+                // Stato ignoto: non dichiarare chiuso; un eventuale 403 chiederà il PIN.
+                sessionUnlocked = true;
+                return;
+            }
+            if (status.configured && !status.unlocked) {
                 blockCaveauChiusoAfterBackground = true;
                 dismissVaultClosedCard();
                 vm.lockAll('background_timeout', '🔒 Sessione scaduta in background. Inserisci il PIN o usa Passkey:');
+            } else if (status.unlocked) {
+                markSessionOpenNow();
             }
         });
     });
