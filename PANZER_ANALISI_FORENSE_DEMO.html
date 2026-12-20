@@ -3,8 +3,6 @@
   🔬🧬 PANZER ANALISI FORENSE DEMO - v4.3
   
   ⚠️ NOTA: funzionalità non garantita al 100%
-  🩹 v4.2.1: robustezza foto documenti testuali (anti-moiré pale, crop grezzo, regioni pale-calm) — retrocompatibile
-  ⚡ v4.2.1-speed: FAST_PHASES top-K, sweep 2-stadi, tick coalesced, rotazioni progressive
 ================================================================================
   📦 Ecosistema:  ⚙️🪖 Panzer-Core-Framework
   
@@ -4350,7 +4348,7 @@
        * Varianti di filtro per la decodifica fotografica: standard, fine (foto compresse) e due a varianza inversa
        * (pesi morbidi 1/(c+σ²)^p che non escludono le zone a basso segnale).
        */
-      const FOLD_VARIANTS = [[2, 1, null], [1, 0.1, null], [1, 0, { c: 1, p: 1 }], [2, 0, { c: 4, p: 1 }]];
+      const FOLD_VARIANTS = [[2, 1, null], [1, 0.1, null], [1, 0, { c: 1, p: 1 }], [2, 0, { c: 4, p: 1 }], [1, 1, null]];
       /**
        * 🧱🧩 Mosaico a celle: dal piano raddrizzato ricava la matrice tessere × celle 4×4 e stima il pattern comune
        * con la prima componente (iterazione di potenza). Ogni tessera riceve un guadagno: quelle bruciate, sfocate
