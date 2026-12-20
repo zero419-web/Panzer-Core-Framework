@@ -327,9 +327,15 @@ const CONFIG = {
     defaultExt: '.webp',
     // 📂 Estensioni scansionate automaticamente dal crawler ricorsivo e dal recovery varianti
     extensions: [
-        'jpg', 'jpeg', 'png', 'webp',
-        'pdf'
-    ],
+    // immagini
+    'jpg', 'jpeg', 'png', 'webp', 'svg', 'ico', 'avif', 'gif',
+    // documenti
+    'pdf', 'p7m',
+    // font
+    'woff2', 'woff',
+    // eventuale
+    // 'json', 'webmanifest'
+],
     // 📎 Estensioni documentali escluse dal placeholder immagine e servite con Content-Disposition inline
 	extExlPHr: [
 		'pdf', 'zip', 'doc', 'docx'
