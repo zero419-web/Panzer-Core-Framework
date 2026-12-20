@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.3.0
+ * v1.6.4.0
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -21,6 +21,8 @@
  * - 🫆 Impronta deterministica dispositivo/profilo in RAM, watermark forense strategico a blocchi 64x64
  *   (carico compatto 32 byte + CRC32) a basso impatto RAM (~1.0%–2.05%) e
  *   kill-switch anti-tampering del DOM tramite MutationObserver.
+ * - 🖼️ Watermark forense pixel obbligatorio su ogni asset visuale: immagini raster, SVG
+ *   (rasterizzate), pagine PDF e contenuti testuali (JSON/JS/testo/XML renderizzati su canvas).
  */
 (function () {
     'use strict';
@@ -291,6 +293,28 @@
         m.length > 0 &&
         m.length <= 100 &&
         /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(m.split(';')[0].trim());
+
+    /**
+     * 📝 Riconosce MIME di contenuti testuali da renderizzare su canvas + watermark forense.
+     * @param {string} mime - MIME già normalizzato (minuscolo, senza parametri).
+     * @returns {boolean}
+     */
+    const isTextLikeMime = (mime) => {
+        if (typeof mime !== 'string' || !mime) return false;
+        if (mime.startsWith('text/')) return true;
+        return (
+            mime === 'application/json' ||
+            mime === 'application/ld+json' ||
+            mime === 'application/javascript' ||
+            mime === 'text/javascript' ||
+            mime === 'application/xml' ||
+            mime === 'text/xml' ||
+            mime === 'application/xhtml+xml' ||
+            mime === 'application/sql' ||
+            mime === 'application/x-sh' ||
+            mime === 'application/x-javascript'
+        );
+    };
 
     /**
      * 🛑 Normalizza in modo sicuro `deviceSalt` (stringa hex o oggetto `{ pin, profile }`).
@@ -823,6 +847,105 @@
             canvas.width = 0;
             canvas.height = 0;
         }
+    };
+
+    /**
+     * 📝🛡️ Renderizza un buffer testuale su canvas, applica il watermark forense strategico 64x64
+     * e restituisce un Blob PNG marchiato (stesso carico estraibile delle immagini/PDF).
+     * Il testo non resta selezionabile: diventa un asset visuale protetto, coerente col resto del visore.
+     *
+     * @param {ArrayBuffer} arrayBuffer - Buffer del contenuto testuale.
+     * @param {string} mimeType - MIME originale (solo informativo).
+     * @param {string|Object} [deviceSalt=''] - Sale profilo / DEV-ID.
+     * @returns {Promise<Blob>} PNG marchiato.
+     */
+    const renderTextBufferWithWatermark = async (arrayBuffer, mimeType, deviceSalt = '') => {
+        let rawText = '';
+        try {
+            rawText = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+        } catch (_) {
+            rawText = '[Errore decodifica testo]';
+        }
+
+        // Limiti prudenziali per evitare canvas enormi su file molto lunghi.
+        const MAX_CHARS = 120000;
+        const MAX_CANVAS_HEIGHT = 16000;
+        if (rawText.length > MAX_CHARS) {
+            rawText = rawText.slice(0, MAX_CHARS) + '\n\n… [contenuto troncato per limiti di visualizzazione]';
+        }
+
+        const padX = 28;
+        const padY = 24;
+        const fontSize = 14;
+        const lineHeight = Math.round(fontSize * 1.45);
+        const fontFamily = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+        // Larghezza base comoda per documenti; lo zoom del visore gestisce il resto.
+        const contentWidth = 900;
+        const canvasWidth = contentWidth + padX * 2;
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Canvas2DUnavailable');
+
+        ctx.font = `${fontSize}px ${fontFamily}`;
+        ctx.textBaseline = 'top';
+
+        // Word-wrap semplice (rispetta newline espliciti).
+        const wrapLine = (line, maxW) => {
+            if (!line) return [''];
+            const words = line.split(/(\s+)/);
+            const out = [];
+            let cur = '';
+            for (const w of words) {
+                const test = cur + w;
+                if (cur && ctx.measureText(test).width > maxW) {
+                    out.push(cur);
+                    cur = w.trimStart();
+                } else {
+                    cur = test;
+                }
+            }
+            if (cur) out.push(cur);
+            return out.length ? out : [''];
+        };
+
+        const paragraphs = String(rawText).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+        const lines = [];
+        for (const p of paragraphs) {
+            const wrapped = wrapLine(p, contentWidth);
+            for (const wl of wrapped) lines.push(wl);
+        }
+
+        let canvasHeight = padY * 2 + lines.length * lineHeight;
+        if (canvasHeight > MAX_CANVAS_HEIGHT) {
+            const maxLines = Math.floor((MAX_CANVAS_HEIGHT - padY * 2) / lineHeight);
+            lines.length = Math.max(1, maxLines);
+            lines[lines.length - 1] = (lines[lines.length - 1] || '') + ' …';
+            canvasHeight = padY * 2 + lines.length * lineHeight;
+        }
+
+        canvas.width = canvasWidth;
+        canvas.height = canvasHeight;
+
+        // Sfondo chiaro + testo scuro (contrasto alto, adatto al watermark strategico).
+        ctx.fillStyle = '#f7f7f5';
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+        ctx.fillStyle = '#1a1a1a';
+        ctx.font = `${fontSize}px ${fontFamily}`;
+        ctx.textBaseline = 'top';
+
+        for (let i = 0; i < lines.length; i++) {
+            ctx.fillText(lines[i], padX, padY + i * lineHeight);
+        }
+
+        // 🧬 Stesso watermark forense usato per immagini e pagine PDF.
+        await bakeForensicWatermark(canvas, false, deviceSalt);
+
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        canvas.width = 0;
+        canvas.height = 0;
+        if (!pngBlob) throw new Error('PngEncodeError');
+        return pngBlob;
     };
 
     /**
@@ -1615,7 +1738,48 @@
                         window.addEventListener('scroll', handlePdfScroll, { passive: true });
                         pdfScrollListenerAttached = true;
                     }
+                } else if (data.buffer instanceof ArrayBuffer && isTextLikeMime(mime)) {
+                    // 📝🛡️ Testo (JSON, JS, plain, XML…) → canvas + watermark forense pixel
+                    // identico a immagini/PDF. Diventa asset visuale protetto (non selezionabile).
+                    renderTextBufferWithWatermark(data.buffer, mime, deviceSalt).then((watermarkedBlob) => {
+                        if (channelSealed || !root) return;
+                        const objUrl = URL.createObjectURL(watermarkedBlob);
+                        currentUrls.push(objUrl);
+
+                        runTrustedDomMutation(() => {
+                            const frag = document.createDocumentFragment();
+                            const stage = document.createElement('div');
+                            stage.className = 'img-stage';
+                            const container = document.createElement('div');
+                            container.className = 'img-container';
+                            const img = document.createElement('img');
+                            img.src = objUrl;
+                            img.alt = 'Documento testuale protetto';
+                            img.addEventListener('error', () => {
+                                revokeSingleUrl(objUrl);
+                            }, { once: true });
+                            container.appendChild(img);
+                            stage.appendChild(container);
+                            frag.appendChild(stage);
+                            root.appendChild(frag);
+                        });
+
+                        mountedCount = 1;
+                        applyZoomState(data.zoom !== undefined ? data.zoom : 1.0);
+
+                        postUpstream({
+                            type: 'PANZER_RENDER_ACK',
+                            count: mountedCount
+                        });
+                    }).catch((txtErr) => {
+                        postUpstream({
+                            type: 'PANZER_VIEWER_ERR',
+                            msg: txtErr && txtErr.message ? String(txtErr.message) : 'TextWatermarkError'
+                        });
+                    });
+                    return;
                 } else if (data.buffer instanceof ArrayBuffer) {
+                    // 📦 Fallback generico retrocompatibile (<object>).
                     const gBlob = new Blob([data.buffer], { type: mime });
                     const gUrl = URL.createObjectURL(gBlob);
                     currentUrls.push(gUrl);
