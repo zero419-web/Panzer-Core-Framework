@@ -735,7 +735,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     let sessionStatusKnown = false; // true dopo la prima risposta valida del SW (evita il falso "Caveau chiuso" all'avvio)
     // 🙈 Dopo blocco in background (60s): VIETATO mostrare "Caveau Chiuso". Solo PIN.
     // Si azzera solo dopo sblocco riuscito (markSessionOpenNow).
-    let blockCaveauChiusoAfterBackground = false;
+    const BG_LOCK_STORAGE_KEY = 'pa_bg_lock_active_v1';
+    const readBgLockFlag = () => {
+        try { return localStorage.getItem(BG_LOCK_STORAGE_KEY) === '1'; } catch (_) { return false; }
+    };
+    const writeBgLockFlag = (v) => {
+        try {
+            if (v) localStorage.setItem(BG_LOCK_STORAGE_KEY, '1');
+            else localStorage.removeItem(BG_LOCK_STORAGE_KEY);
+        } catch (_) {}
+    };
+    let blockCaveauChiusoAfterBackground = readBgLockFlag();
 
     /**
      * ✅ Segna subito il caveau come aperto dopo uno sblocco riuscito (PIN, Passkey, setup),
@@ -749,6 +759,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         sessionStatusAt = Date.now();
         // ✅ Sblocco riuscito: si può di nuovo mostrare "Caveau Chiuso" in primo piano.
         blockCaveauChiusoAfterBackground = false;
+        writeBgLockFlag(false);
     };
 
     /**
@@ -852,7 +863,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const vm = getSdkInstance() && getSdkInstance().vaultManager;
         // 🤫 REGOLA ASSOLUTA: dopo background (60s) NON mostrare mai "Caveau Chiuso".
         // Solo PIN/Passkey fino allo sblocco riuscito.
-        if (blockCaveauChiusoAfterBackground) return;
+        if (blockCaveauChiusoAfterBackground || readBgLockFlag()) return;
         if (document.visibilityState !== 'visible') return;
         if (vm && (vm._silentLock || vm._lockedWhileHidden)) return;
 
@@ -1130,6 +1141,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         vm.checkStatus((status) => {
             if (status && status.configured && !status.unlocked) {
                 blockCaveauChiusoAfterBackground = true;
+            writeBgLockFlag(true);
                 dismissVaultClosedCard();
                 vm.lockAll('background_timeout', '🔒 Sessione scaduta in background. Inserisci il PIN o usa Passkey:');
             }
@@ -3573,6 +3585,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             // Chiude visore; al rientro (o subito se già visibile) SOLO PIN/Passkey.
             if (isSilentOrBackground) {
                 blockCaveauChiusoAfterBackground = true;
+                writeBgLockFlag(true);
                 fullLockGeneration++;
                 pendingOpen = null;
                 dismissVaultClosedCard();

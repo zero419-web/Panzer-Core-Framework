@@ -319,6 +319,24 @@ export class PanzerVaultManager {
         } catch (_) {}
     }
 
+    _setBgLockFlag(active) {
+        try {
+            if (active) {
+                localStorage.setItem('panzer_bg_locked_v1', '1');
+            } else {
+                localStorage.removeItem('panzer_bg_locked_v1');
+            }
+        } catch (_) {}
+    }
+
+    _hasBgLockFlag() {
+        try {
+            return localStorage.getItem('panzer_bg_locked_v1') === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
     /** @private */
     _setPersistedLockFlag(locked) {
         try {
@@ -402,11 +420,13 @@ export class PanzerVaultManager {
         // 🔎 Se era stato impostato un blocco persistente prima di chiudere/ricaricare la scheda,
         // verifica subito all'avvio se il tempo in background (>60s) era già scaduto e blocca il SW.
         const persistedHiddenAt = this._readHiddenAt();
-        if (persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) {
-            this._lastHiddenAt = persistedHiddenAt;
+        if ((persistedHiddenAt && (Date.now() - persistedHiddenAt >= this.BACKGROUND_LOCK_MS)) || this._hasBgLockFlag()) {
+            this._lastHiddenAt = persistedHiddenAt || Date.now();
             this._setPersistedLockFlag(true);
+            this._setBgLockFlag(true);
             this._writeHiddenAt(null);
             this._silentLock = true;
+            this._lockedWhileHidden = true;
             queueMicrotask(() => this.lockSession());
         }
 
@@ -517,6 +537,7 @@ export class PanzerVaultManager {
         this._lockedWhileHidden = true;
         this._wentHiddenInSession = true;
         this._setPersistedLockFlag(true);
+        this._setBgLockFlag(true);
         if (!this._pendingReopenLog) {
             this._pendingReopenLog = '🔒🛡🧹️ SDK: Caveau chiuso in background, visore disattivato e RAM bonificata.';
         }
@@ -584,7 +605,7 @@ export class PanzerVaultManager {
      * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
      */
     handleVisibilityResume() {
-        const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag() || this._silentLock;
+        const wasLocked = this._lockedWhileHidden || this._hasPersistedLockFlag() || this._hasBgLockFlag() || this._silentLock;
         if (!wasLocked) {
             return false;
         }
@@ -895,6 +916,7 @@ export class PanzerVaultManager {
                     if (e.data.success) {
                         this._lockedWhileHidden = false;
                         this._setPersistedLockFlag(false);
+                        this._setBgLockFlag(false);
                         this._writeHiddenAt(null);
                         this._isUnlockPromptActive = false;
                         this._silentLock = false;
