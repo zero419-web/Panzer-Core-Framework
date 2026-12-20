@@ -3940,33 +3940,228 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
     // 📊🔎🗄️ Rendering Tabella Ispezione Stiva.
     /**
+     * 🏷️ MIME di fallback dal percorso quando il manifesto non lo dichiara.
+     * @param {string} url
+     * @returns {string}
+     */
+    const guessMimeFromUrl = (url) => {
+        const path = String(url || '').split('?')[0].toLowerCase();
+        if (path.endsWith('.js') || path.endsWith('.mjs')) return 'application/javascript';
+        if (path.endsWith('.html') || path.endsWith('.htm') || path === '/' || path.endsWith('/')) return 'text/html';
+        if (path.endsWith('.json') || path.endsWith('.webmanifest')) return 'application/json';
+        if (path.endsWith('.svg')) return 'image/svg+xml';
+        if (path.endsWith('.png')) return 'image/png';
+        if (path.endsWith('.jpg') || path.endsWith('.jpeg')) return 'image/jpeg';
+        if (path.endsWith('.webp')) return 'image/webp';
+        if (path.endsWith('.gif')) return 'image/gif';
+        if (path.endsWith('.ico')) return 'image/x-icon';
+        if (path.endsWith('.pdf')) return 'application/pdf';
+        if (path.endsWith('.woff2')) return 'font/woff2';
+        if (path.endsWith('.woff')) return 'font/woff';
+        if (path.endsWith('.css')) return 'text/css';
+        return 'text/plain';
+    };
+
+    /**
+     * 🧭 Varianti di chiave URL da provare in Cache Storage (./ vs /, index alias).
+     * @param {string} rawUrl
+     * @returns {string[]}
+     */
+    const buildCacheKeyVariants = (rawUrl) => {
+        const out = [];
+        const push = (u) => {
+            if (u && !out.includes(u)) out.push(u);
+        };
+        const raw = String(rawUrl || '').trim();
+        if (!raw) return out;
+
+        push(raw);
+        try {
+            const abs = new URL(raw, window.location.href);
+            push(abs.href);
+            push(abs.pathname);
+            if (abs.pathname.endsWith('/') && abs.pathname.length > 1) {
+                push(abs.pathname.slice(0, -1));
+            } else if (!abs.pathname.endsWith('/')) {
+                push(abs.pathname + '/');
+            }
+            // alias classico / ↔ /index.html
+            if (abs.pathname === '/' || abs.pathname === baseDir || abs.pathname === baseDir.slice(0, -1)) {
+                push(new URL('./index.html', window.location.href).href);
+                push(new URL('./index.html', window.location.href).pathname);
+                push('./index.html');
+                push('index.html');
+            }
+            if (/\/index\.html$/i.test(abs.pathname)) {
+                const rootPath = abs.pathname.replace(/\/index\.html$/i, '/') || '/';
+                push(rootPath);
+                push(new URL(rootPath, window.location.origin).href);
+                push('./');
+                push('/');
+            }
+            if (raw.startsWith('./')) {
+                push(raw.slice(2));
+                push('/' + raw.slice(2));
+            }
+        } catch (_) {
+            /* ignore bad URL */
+        }
+        return out;
+    };
+
+    /**
+     * 🔎 Individua una risorsa nel Bunker cifrato e/o nel Magazzino in chiaro.
+     * @param {string} assetUrl
+     * @returns {Promise<{inBunker:boolean,inUser:boolean,foundKey:string|null,mime:string|null,encryptedHeader:string|null,sizeBytes:number|null,note:string}>}
+     */
+    const locateAssetInCaches = async (assetUrl) => {
+        const result = {
+            inBunker: false,
+            inUser: false,
+            foundKey: null,
+            mime: null,
+            encryptedHeader: null,
+            sizeBytes: null,
+            note: ''
+        };
+        if (!('caches' in window)) {
+            result.note = 'Cache API non disponibile';
+            return result;
+        }
+
+        const variants = buildCacheKeyVariants(assetUrl);
+        let cacheNames = [];
+        try {
+            cacheNames = await caches.keys();
+        } catch (_) {
+            result.note = 'Impossibile elencare le cache';
+            return result;
+        }
+
+        const prefix = getDefined_CacheNamePrefix; // es. PA_PANZER_ENGINE_v
+        const bunkerNames = cacheNames.filter((n) => n.startsWith(prefix) && !n.startsWith('user_'));
+        const userNames = cacheNames.filter(
+            (n) => n.startsWith('user_') && n.includes('PA_PANZER')
+        );
+
+        /**
+         * @param {string[]} names
+         * @returns {Promise<{key:string,response:Response}|null>}
+         */
+        const matchInNames = async (names) => {
+            for (const name of names) {
+                let cache;
+                try {
+                    cache = await caches.open(name);
+                } catch (_) {
+                    continue;
+                }
+                for (const key of variants) {
+                    try {
+                        const res = await cache.match(key, { ignoreSearch: true, ignoreVary: true });
+                        if (res) return { key, response: res };
+                    } catch (_) {
+                        /* try next */
+                    }
+                }
+            }
+            return null;
+        };
+
+        const bunkerHit = await matchInNames(bunkerNames);
+        const userHit = await matchInNames(userNames);
+
+        if (bunkerHit) {
+            result.inBunker = true;
+            result.foundKey = bunkerHit.key;
+            result.mime = bunkerHit.response.headers.get('Content-Type');
+            result.encryptedHeader = bunkerHit.response.headers.get('X-PWA-Encrypted');
+            try {
+                const clone = bunkerHit.response.clone();
+                const buf = await clone.arrayBuffer();
+                result.sizeBytes = buf.byteLength;
+            } catch (_) {}
+        }
+        if (userHit) {
+            result.inUser = true;
+            if (!result.foundKey) result.foundKey = userHit.key;
+            if (!result.mime) result.mime = userHit.response.headers.get('Content-Type');
+            if (result.sizeBytes == null) {
+                try {
+                    const clone = userHit.response.clone();
+                    const buf = await clone.arrayBuffer();
+                    result.sizeBytes = buf.byteLength;
+                } catch (_) {}
+            }
+        }
+
+        if (!result.inBunker && !result.inUser) {
+            const isRootish = /^(?:\.\/|\/)?$|^(?:\.\/)?index\.html$/i.test(String(assetUrl || '').trim());
+            if (isRootish) {
+                result.note = 'Prova anche index.html (alias di navigazione)';
+            }
+        } else if (result.foundKey && result.foundKey !== assetUrl) {
+            result.note = `Chiave cache: ${result.foundKey}`;
+        }
+
+        return result;
+    };
+
+    /**
+     * 🏷️ Etichetta UI per lo stato storage (Bunker / Magazzino / Assente).
+     * @param {{inBunker:boolean,inUser:boolean,encryptedHeader:string|null,note:string}} loc
+     * @returns {{label:string,color:string,title:string}}
+     */
+    const formatStorageStatus = (loc) => {
+        if (loc.inBunker && loc.inUser) {
+            return {
+                label: '🟣 Bunker + Magazzino',
+                color: 'var(--accent-purple)',
+                title: 'Presente sia nel Bunker cifrato sia nel Magazzino in chiaro'
+            };
+        }
+        if (loc.inBunker) {
+            const enc = loc.encryptedHeader === 'true' || loc.encryptedHeader === '1';
+            return {
+                label: enc || loc.encryptedHeader == null ? '🟢 Bunker (cifrato)' : '🟢 Bunker',
+                color: 'var(--accent-green)',
+                title: 'Presente nella cache principale cifrata (Bunker)'
+            };
+        }
+        if (loc.inUser) {
+            return {
+                label: '🔵 Magazzino (chiaro)',
+                color: 'var(--accent-blue)',
+                title: 'Presente solo nella cache utente in chiaro (Magazzino)'
+            };
+        }
+        return {
+            label: '🔴 Assente',
+            color: 'var(--accent-red)',
+            title: loc.note || 'Non trovato né nel Bunker né nel Magazzino'
+        };
+    };
+
+    /**
      * 📊 Aggiorna e renderizza la tabella di ispezione delle risorse in cache e nel manifest.
+     * Distingue Bunker cifrato vs Magazzino in chiaro vs Assente (con alias URL).
      *
      * @returns {Promise<void>}
      */
     const renderStorageTable = async () => {
         const showCore = toggleCoreAssets ? toggleCoreAssets.checked : true;
 
-        const coreAssetObjects = showCore ? getDefinedCoreAssets().map(url => {
-            let mime = 'text/plain';
-            if (url.endsWith('.js')) mime = 'application/javascript';
-            else if (url.endsWith('.html') || url === '/') mime = 'text/html';
-            else if (url.endsWith('.json') || url.endsWith('.webmanifest')) mime = 'application/json';
-            else if (url.endsWith('.png')) mime = 'image/png';
-            else if (url.endsWith('.jpg') || url.endsWith('.jpeg')) mime = 'image/jpeg';
-
-            return {
-                url: url,
-                type: mime,
-                category: 'System Core',
-                size: 0
-            };
-        }) : [];
+        const coreAssetObjects = showCore ? getDefinedCoreAssets().map((url) => ({
+            url,
+            type: guessMimeFromUrl(url),
+            category: 'System Core',
+            size: 0
+        })) : [];
 
         const manifestAssets = (manifestCache && manifestCache.assets) ? manifestCache.assets : [];
 
         const assetMap = new Map();
-        [...coreAssetObjects, ...manifestAssets].forEach(item => {
+        [...coreAssetObjects, ...manifestAssets].forEach((item) => {
             if (!assetMap.has(item.url)) {
                 assetMap.set(item.url, item);
             }
@@ -3975,9 +4170,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         const allAssets = Array.from(assetMap.values());
 
         const rawQuery = storageSearch.value || '';
-        const filterQuery = rawQuery.toLowerCase().replace(/[\u0000-\u001F\u007F-\u009F]/g, "").trim();
+        const filterQuery = rawQuery.toLowerCase().replace(/[\u0000-\u001F\u007F-\u009F]/g, '').trim();
 
-        const filteredAssets = allAssets.filter(asset => {
+        const filteredAssets = allAssets.filter((asset) => {
             const url = (asset.url || '').toLowerCase();
             const type = (asset.type || '').toLowerCase();
             const category = (asset.category || '').toLowerCase();
@@ -4000,48 +4195,70 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
         const assetsWithCacheState = await Promise.all(
             filteredAssets.map(async (asset) => {
-                let isCached = false;
-                if ('caches' in window) {
-                    try {
-                        isCached = !!(await caches.match(asset.url));
-                    } catch (e) {
-                        isCached = false;
-                    }
-                }
-                return { asset, isCached };
+                const location = await locateAssetInCaches(asset.url);
+                return { asset, location };
             })
         );
 
         const fragment = document.createDocumentFragment();
+        let countBunker = 0;
+        let countUser = 0;
+        let countAbsent = 0;
 
-        for (const { asset, isCached } of assetsWithCacheState) {
+        for (const { asset, location } of assetsWithCacheState) {
+            if (location.inBunker) countBunker += 1;
+            if (location.inUser) countUser += 1;
+            if (!location.inBunker && !location.inUser) countAbsent += 1;
+
             const tr = document.createElement('tr');
-            const sizeFormatted = asset.size ? (asset.size / 1024).toFixed(1) + ' KB' : 'N/A ( Core ⚙️📄 )';
+            const sizeBytes = location.sizeBytes != null
+                ? location.sizeBytes
+                : (asset.size || 0);
+            const sizeFormatted = sizeBytes
+                ? `${(sizeBytes / 1024).toFixed(1)} KB`
+                : (asset.category === 'System Core' ? 'N/A ( Core ⚙️📄 )' : 'N/A');
 
             const tdInfo = document.createElement('td');
             const strongUrl = document.createElement('strong');
             strongUrl.textContent = asset.url || '';
-            const br = document.createElement('br');
+            tdInfo.appendChild(strongUrl);
+            tdInfo.appendChild(document.createElement('br'));
             const smallCat = document.createElement('small');
             smallCat.style.color = 'var(--text-muted)';
             smallCat.textContent = `Cat: ${asset.category || 'N/A'}`;
-            tdInfo.appendChild(strongUrl);
-            tdInfo.appendChild(br);
             tdInfo.appendChild(smallCat);
+            if (location.note) {
+                tdInfo.appendChild(document.createElement('br'));
+                const smallNote = document.createElement('small');
+                smallNote.style.color = 'var(--accent-orange)';
+                smallNote.textContent = location.note;
+                tdInfo.appendChild(smallNote);
+            }
 
+            const declaredMime = asset.type || guessMimeFromUrl(asset.url);
+            const realMime = (location.mime || '').split(';')[0].trim();
             const tdType = document.createElement('td');
             const codeType = document.createElement('code');
-            codeType.textContent = asset.type || 'unknown';
+            codeType.textContent = realMime || declaredMime || 'unknown';
             tdType.appendChild(codeType);
+            if (realMime && declaredMime && realMime.toLowerCase() !== declaredMime.toLowerCase()) {
+                tdType.appendChild(document.createElement('br'));
+                const warn = document.createElement('small');
+                warn.style.color = 'var(--accent-orange)';
+                warn.textContent = `atteso: ${declaredMime}`;
+                tdType.appendChild(warn);
+            }
 
             const tdSize = document.createElement('td');
             tdSize.textContent = sizeFormatted;
 
+            const status = formatStorageStatus(location);
             const tdCache = document.createElement('td');
             const cacheSpan = document.createElement('span');
-            cacheSpan.style.fontWeight = isCached ? 'bold' : 'normal';
-            cacheSpan.style.color = isCached ? 'var(--accent-green)' : 'var(--text-muted)';
-            cacheSpan.textContent = isCached ? '🟢🗄️ Cifrato' : '🔴🗄️ Non Presente';
+            cacheSpan.style.fontWeight = 'bold';
+            cacheSpan.style.color = status.color;
+            cacheSpan.textContent = status.label;
+            cacheSpan.title = status.title;
             tdCache.appendChild(cacheSpan);
 
             const tdAction = document.createElement('td');
@@ -4053,7 +4270,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             btnSandbox.setAttribute('data-url', asset.url || '');
             btnSandbox.style.cssText = 'border-color: var(--accent-purple); color: var(--accent-purple); cursor: pointer;';
             btnSandbox.textContent = '🔒👁 Visore ❌💾';
-            
+
             actionDiv.appendChild(btnSandbox);
             tdAction.appendChild(actionDiv);
 
@@ -4074,8 +4291,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
 
         storageTbody.appendChild(fragment);
-        logToTerminal('vault', `🔎🗄️ [ STIVA ] Ispezione della stiva aggiornata\n` +
-            `   └─ Risorse visualizzate tramite DocumentFragment: ${filteredAssets.length}`)
+        logToTerminal('vault', `🔎🗄️ [ STIVA ] Ispezione aggiornata (Bunker + Magazzino)\n` +
+            `   ├─ Visualizzate: ${filteredAssets.length}\n` +
+            `   ├─ 🟢 Bunker: ${countBunker}\n` +
+            `   ├─ 🔵 Magazzino: ${countUser}\n` +
+            `   └─ 🔴 Assenti: ${countAbsent}`);
     };
 
     // 📦 Carica il manifesto protetto solo quando il caveau non è bloccato in fase di riapertura
