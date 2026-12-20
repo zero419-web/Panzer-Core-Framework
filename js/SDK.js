@@ -679,14 +679,16 @@ export class PanzerVaultManager {
         if (!logAlreadyEmitted && this.sdk && typeof this.sdk.onLogMessage === 'function') {
             this.sdk.onLogMessage('warn', logMsg);
         }
-        // 🔏 PIN diretto al rientro; se già aperto evita doppio modale.
-        if (!this._isUnlockPromptActive && typeof this.onPromptPinCallback === 'function') {
-            this._isUnlockPromptActive = true;
+        // 🔏 PIN OBBLIGATORIO al rientro da background: apri subito il modale (blocca l'app).
+        // Non impostare _isUnlockPromptActive PRIMA della callback: altrimenti
+        // _promptUnlockIfLocked / guardie interne saltano l'apertura.
+        if (typeof this.onPromptPinCallback === 'function') {
             try {
-                this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
-            } finally {
-                // Il modale resta aperto; il flag si azzera su successo PIN o chiusura.
-            }
+                this.onPromptPinCallback(
+                    'unlock',
+                    '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:'
+                );
+            } catch (_) { /* UI opzionale */ }
         }
         return true;
     }
@@ -1797,8 +1799,23 @@ export class PanzerSDK {
         // ⚙️ Hook di callback UI e Telemetria (con guardia anti-doppio modale PIN)
         const rawOnPromptPin = typeof options.onPromptPin === 'function' ? options.onPromptPin : (() => {});
         this.onPromptPin = (mode, msg) => {
-            if (mode === 'unlock' && this.vaultManager && typeof this.vaultManager._promptUnlockIfLocked === 'function') {
-                return this.vaultManager._promptUnlockIfLocked(mode, msg, rawOnPromptPin);
+            if (mode === 'unlock' && this.vaultManager) {
+                const vm = this.vaultManager;
+                // 🙈 Blocco da background già noto: apri SUBITO il modale PIN.
+                // Non passare da _promptUnlockIfLocked (checkStatus + flag _isUnlockPromptActive
+                // possono far saltare il modale proprio al rientro dai 60s).
+                const bgForce = !!(
+                    vm._silentLock ||
+                    vm._lockedWhileHidden ||
+                    (typeof vm._hasBgLockFlag === 'function' && vm._hasBgLockFlag()) ||
+                    (typeof vm.isBackgroundLockPending === 'function' && vm.isBackgroundLockPending())
+                );
+                if (bgForce) {
+                    return rawOnPromptPin(mode, msg);
+                }
+                if (typeof vm._promptUnlockIfLocked === 'function') {
+                    return vm._promptUnlockIfLocked(mode, msg, rawOnPromptPin);
+                }
             }
             return rawOnPromptPin(mode, msg);
         };

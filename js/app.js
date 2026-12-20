@@ -1417,9 +1417,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // 🔒 Forza chiusura sessione, stampa del log accodato e richiesta PIN/Passkey
         const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
-        if (wasLockedHidden) {
+        const bgPending = !!(
+            wasLockedHidden ||
+            blockCaveauChiusoAfterBackground ||
+            readBgLockFlag() ||
+            (sdk.vaultManager && (
+                sdk.vaultManager._silentLock ||
+                sdk.vaultManager._lockedWhileHidden ||
+                (typeof sdk.vaultManager.isBackgroundLockPending === 'function' &&
+                    sdk.vaultManager.isBackgroundLockPending())
+            ))
+        );
+
+        if (bgPending) {
             // 🔕 Background → SOLO PIN. Chiudi e vieta "Caveau Chiuso".
             blockCaveauChiusoAfterBackground = true;
+            writeBgLockFlag(true);
             dismissVaultClosedCard();
             clearAllUserNotices();
             if (typeof closeSandbox === 'function') {
@@ -1428,16 +1441,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             vaultLockingInProgress = false;
             sessionUnlocked = false;
             sessionStatusKnown = true;
-            // 🔏 Garantisce il PIN anche se handleVisibilityResume non ha potuto aprire il modale.
-            if (typeof showPinModal === 'function') {
+
+            // 🔏 FORZA il modale PIN subito al rientro (blocca l'app finché non sblocchi).
+            const pinMsg = '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:';
+            const forceShowPin = () => {
+                if (typeof showPinModal !== 'function') return;
                 const modal = document.getElementById('PA-pin-manager-modal');
-                const pinAlreadyOpen = modal && modal.style.display !== 'none' && modal.dataset.mode === 'unlock';
-                if (!pinAlreadyOpen) {
-                    showPinModal('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
+                const open = modal && modal.style.display !== 'none' && modal.dataset.mode === 'unlock';
+                if (!open) {
+                    showPinModal('unlock', pinMsg);
                 }
-            }
+            };
+            forceShowPin();
+            // 📱 Su mobile il DOM/visibilità può stabilizzarsi un frame dopo: ritenta.
+            setTimeout(forceShowPin, 80);
+            setTimeout(forceShowPin, 350);
         }
-        return wasLockedHidden;
+        return wasLockedHidden || bgPending;
     };
     
     /**
@@ -3452,6 +3472,18 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
             // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
+            handleForegroundVaultResume();
+        }
+    });
+    // 📱 pageshow/focus: su alcuni browser (Chrome Android) il solo visibilitychange
+    // non basta al rientro dalla scheda/home; forziamo comunque il PIN se in lock background.
+    window.addEventListener('pageshow', () => {
+        if (document.visibilityState === 'visible') {
+            handleForegroundVaultResume();
+        }
+    });
+    window.addEventListener('focus', () => {
+        if (document.visibilityState === 'visible') {
             handleForegroundVaultResume();
         }
     });
