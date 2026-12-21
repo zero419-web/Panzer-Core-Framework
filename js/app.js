@@ -452,6 +452,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const storageTbody = document.getElementById('PA-storage-tbody');
     const storageSearch = document.getElementById('PA-storage-search');
     const toggleCoreAssets = document.getElementById('PA-toggle-core-assets');
+    const btnRefreshCoreTable = document.getElementById('PA-btn-refresh-core-table');
 
     // 🔒 Modal Sandbox CSP & Zoom
     const sandboxModal = document.getElementById('PA-sandbox-modal');
@@ -2815,6 +2816,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
             `   └─ Sessione operativa attiva`)
                         // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
                         flushPendingManifestLoad();
+                        renderStorageTable();
                         resumePendingOpen();
                     } else {
                         if (res && res.wiped) {
@@ -4488,6 +4490,12 @@ if (btnPurge) {
                     metricCompleted.textContent = grandTotal;
                 }
             }
+        });
+    }
+
+    if (btnRefreshCoreTable) {
+        btnRefreshCoreTable.addEventListener('click', () => {
+            renderStorageTable();
         });
     }
 });
