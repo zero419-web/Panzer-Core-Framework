@@ -898,6 +898,37 @@ document.addEventListener('DOMContentLoaded', async () => {
         sessionStatusAt = Date.now();
         // ✅ Sblocco riuscito: si può di nuovo mostrare "Caveau Chiuso" in primo piano.
         blockCaveauChiusoAfterBackground = false;
+        vaultLockingInProgress = false;
+    };
+
+    /**
+     * 🔓✅ Commit UI unico post-sblocco (PIN / Passkey / restore).
+     * Idempotente: riallinea flag, card, chip e dashboard senza dipendere da un refresh pagina.
+     *
+     * @param {Object} [opts]
+     * @param {boolean} [opts.resumePending=true] - Riapre eventuale documento 403 in coda.
+     * @returns {void}
+     */
+    const commitUiAfterUnlock = (opts = {}) => {
+        const resumePending = opts.resumePending !== false;
+        try {
+            const sdkInst = getSdkInstance();
+            if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.acknowledgeUnlocked === 'function') {
+                sdkInst.vaultManager.acknowledgeUnlocked();
+            }
+        } catch (_) {}
+        markSessionOpenNow();
+        dismissVaultClosedCard();
+        clearAllUserNotices();
+        dismissSessionActivityPrompt();
+        try {
+            const sdkInst = getSdkInstance();
+            updateSessionChip(sdkInst && sdkInst.vaultManager ? sdkInst.vaultManager : null);
+        } catch (_) {}
+        restoreDashboardAfterUnlock();
+        if (resumePending && typeof resumePendingOpen === 'function') {
+            resumePendingOpen();
+        }
     };
 
     /**
@@ -1226,10 +1257,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             const wipeOrPurgeActive = !!(sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed));
             const silentOrBg = !!(vm._silentLock || vm._lockedWhileHidden);
             const tabVisible = !document.visibilityState || document.visibilityState === 'visible';
-            // 🙈 Scheda nascosta o post-background: non riscrivere unlocked da risposte in ritardo
-            // e non mostrare mai "Caveau Chiuso".
+            // 🙈 Scheda nascosta o post-background: non mostrare "Caveau Chiuso".
+            // Se il SW conferma unlocked, riallinea comunque (flag silent possono essere residuali post-unlock).
             if (!tabVisible || blockCaveauChiusoAfterBackground || silentOrBg) {
-                if (!unlocked) sessionUnlocked = false;
+                if (unlocked) {
+                    markSessionOpenNow();
+                    try {
+                        if (vm && typeof vm.acknowledgeUnlocked === 'function') vm.acknowledgeUnlocked();
+                    } catch (_) {}
+                } else {
+                    sessionUnlocked = false;
+                }
                 if (blockCaveauChiusoAfterBackground) dismissVaultClosedCard();
                 return;
             }
@@ -1261,7 +1299,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
         // 🔓 Rientro in primo piano: se c'era stato un blocco background, SOLO PIN.
-        if (blockCaveauChiusoAfterBackground || vm._silentLock || vm._lockedWhileHidden) {
+        // Eccezione: sblocco appena completato (grace) → non ribloccare l'UI.
+        const withinUnlockGrace = !!(vm._isWithinUnlockGrace && vm._isWithinUnlockGrace());
+        if (!withinUnlockGrace && (blockCaveauChiusoAfterBackground || vm._silentLock || vm._lockedWhileHidden)) {
             dismissVaultClosedCard();
             clearAllUserNotices();
             sessionUnlocked = false;
@@ -1270,6 +1310,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Qui non aprire "Caveau Chiuso" in nessun caso.
             unlockedWhenHidden = false;
             return;
+        }
+        if (withinUnlockGrace) {
+            markSessionOpenNow();
+            try { vm.acknowledgeUnlocked?.(); } catch (_) {}
         }
         if (!unlockedWhenHidden) return;
         unlockedWhenHidden = false;
@@ -1546,7 +1590,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // 🔒 SDK gestisce UNA sola richiesta PIN (idempotente su visibility/pageshow/focus).
         // Qui solo side-effect UI: niente secondo showPinModal.
-        const wasLockedHidden = sdk.vaultManager.handleVisibilityResume();
+        const vm = sdk.vaultManager;
+        if (vm._isWithinUnlockGrace && vm._isWithinUnlockGrace()) {
+            markSessionOpenNow();
+            try { vm.acknowledgeUnlocked?.(); } catch (_) {}
+            return false;
+        }
+        const wasLockedHidden = vm.handleVisibilityResume();
         if (wasLockedHidden) {
             // 🔕 Background → SOLO PIN. Chiudi e vieta "Caveau Chiuso".
             blockCaveauChiusoAfterBackground = true;
@@ -2528,11 +2578,9 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
 
                     if (res.ok) {
                         closeModalCleanly();
-                        markSessionOpenNow();
-                        restoreDashboardAfterUnlock();
+                        commitUiAfterUnlock({ resumePending: true });
                         logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
             `   └─ Autenticazione biometrica/passkey completata`);
-                        resumePendingOpen();
                         return;
                     }
 
@@ -2635,8 +2683,8 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                 logToTerminal('vault', `🆔🫆 [ DEV-ID ] Postazione dell'Operatore PA: ${stationDevId}\n` +
             `   └─ 👨‍💻 Annotare nel registro IT per Audit Forense dei 📄📸`)
                             }
-                            // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
-                            restoreDashboardAfterUnlock();
+                            // 🔓 Commit unico post-setup: flag, chip, dashboard (nessun documento 403 in coda al primo setup)
+                            commitUiAfterUnlock({ resumePending: false });
 
                             const canPrf = sdk.vaultManager && typeof sdk.vaultManager.canUsePrf === 'function'
                                 ? await sdk.vaultManager.canUsePrf()
@@ -2853,12 +2901,10 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                     if (res && res.success) {
                         wipeClipboardBestEffort();
                         closeModalCleanly();
-                        markSessionOpenNow();
                         logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato correttamente\n` +
             `   └─ Sessione operativa attiva`)
-                        // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
-                        restoreDashboardAfterUnlock();
-                        resumePendingOpen();
+                        // 🔓 Commit unico: flag, dashboard, chip, eventuale documento 403 in coda
+                        commitUiAfterUnlock({ resumePending: true });
                     } else {
                         if (res && res.wiped) {
                             setModalFeedback(themeMessages.vaultWiped, themeColors.error);
@@ -3767,6 +3813,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             renderStorageTable();
         },
         onVaultLocked: (reason) => {
+            // 🛡️ Eco LOCK arrivato dopo uno sblocco appena completato: non far regredire l'UI.
+            try {
+                const vmGrace = sdk && sdk.vaultManager;
+                if (vmGrace && vmGrace._isWithinUnlockGrace && vmGrace._isWithinUnlockGrace()) {
+                    return;
+                }
+            } catch (_) {}
             sessionUnlocked = false;
             sessionStatusKnown = true;
             dismissSessionActivityPrompt();
@@ -3961,8 +4014,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
      * @returns {void}
      */
     const onVaultConfirmedUnlocked = (everSynced) => {
-        try { sdk.vaultManager.acknowledgeUnlocked?.(); } catch (_) {}
-        markSessionOpenNow();
         if (dismissUnlockModalIfOpen()) {
             logToTerminal('success', `🔓♻️ [ CAVEAU ] Sessione ripristinata dopo l'avvio\n` +
             `   └─ Modale PIN chiuso automaticamente: nessun nuovo sblocco necessario`);
@@ -3974,7 +4025,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
             `   └─ Stiva pronta per la consultazione`);
         }
-        restoreDashboardAfterUnlock();
+        // resumePending false: all'avvio non c'è ancora un open 403 in coda da questa sessione UI
+        commitUiAfterUnlock({ resumePending: false });
     };
 
     /**

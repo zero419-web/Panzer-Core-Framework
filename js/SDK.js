@@ -193,6 +193,10 @@ export class PanzerVaultManager {
         this._silentLock = false;
         /** @private Generazione dei blocchi: invalida le risposte di stato arrivate in ritardo */
         this._lockEpoch = 0;
+        /** @private Generazione degli sblocchi: scarta eco VAULT_LOCKED / resume arrivati dopo un unlock riuscito */
+        this._unlockEpoch = 0;
+        /** @private Finestra di grazia (ms) in cui un VAULT_LOCKED o resume non può ribloccare dopo unlock */
+        this._UNLOCK_GRACE_MS = 3000;
         this._lastFullLockAt = 0;
         this._activeUnlockPromise = null;
         // 📝 Log accodato da mostrare solo alla riapertura della scheda
@@ -454,6 +458,10 @@ export class PanzerVaultManager {
             navigator.serviceWorker.addEventListener('message', (event) => {
                 if (!event.data) return;
                 if (event.data.type === 'VAULT_LOCKED') {
+                    // 🛡️ Eco di un LOCK precedente allo sblocco appena completato: non ribloccare UI/sessione.
+                    if (this._isWithinUnlockGrace && this._isWithinUnlockGrace()) {
+                        return;
+                    }
                     this._lockEpoch++;
                     this._sessionDeadline = 0;
                     this._isUnlockPromptActive = false;
@@ -581,6 +589,46 @@ export class PanzerVaultManager {
     }
 
     /**
+     * 🔓✅ Commit atomico lato client dopo sblocco riuscito (PIN / PRF / changePin / restore).
+     * Azzerare i flag di silent/background lock evita race con resume e VAULT_LOCKED in ritardo.
+     * @private
+     */
+    _commitClientUnlockSuccess() {
+        this._unlockEpoch++;
+        this._lockedWhileHidden = false;
+        this._silentLock = false;
+        this._isUnlockPromptActive = false;
+        this._setPersistedLockFlag(false);
+        this._writeHiddenAt(null);
+        this._hiddenAt = null;
+        this._pendingReopenLog = null;
+        this._lastFullLockAt = 0;
+        this._lastUnlockCompletedAt = Date.now();
+        clearTimeout(this.inactivityTimer);
+        this.inactivityTimer = null;
+        this.resetInactivityTimer();
+    }
+
+    /**
+     * 🔓 API pubblica: riallinea i flag client dopo conferma SW unlocked (app bootstrap / restore).
+     * Idempotente e sicuro da chiamare più volte.
+     */
+    acknowledgeUnlocked() {
+        this._commitClientUnlockSuccess();
+    }
+
+    /**
+     * ⏱️ True se lo sblocco è appena avvenuto (grace window anti-eco).
+     * @returns {boolean}
+     * @private
+     */
+    _isWithinUnlockGrace() {
+        const last = Number(this._lastUnlockCompletedAt) || 0;
+        if (!last) return false;
+        return (Date.now() - last) < (this._UNLOCK_GRACE_MS || 3000);
+    }
+
+    /**
      * 👁️🔓 Gestisce il rientro in primo piano dopo una chiusura avvenuta a scheda nascosta
      * o su riapertura con stato di blocco persistente (>60s in background).
      * @returns {boolean} True se era stata chiusa mentre era nascosta o bloccata.
@@ -604,10 +652,16 @@ export class PanzerVaultManager {
 
         // 🛡️ Se lo sblocco è già avvenuto DOPO l'ultima messa in background (es. da altro handler),
         // non ribloccare il caveau ed evita il doppio modale PIN/Passkey.
-        if (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt) {
+        // Inclusa grace window: evita race in cui un resume in coda arriva subito dopo PIN/PRF ok.
+        if (
+            this._isWithinUnlockGrace() ||
+            (this._lastUnlockCompletedAt > 0 && this._lastUnlockCompletedAt >= this._lastHiddenAt)
+        ) {
             this._lockedWhileHidden = false;
             this._silentLock = false;
             this._setPersistedLockFlag(false);
+            this._writeHiddenAt(null);
+            this._hiddenAt = null;
             this.resetInactivityTimer();
             return false;
         }
@@ -911,16 +965,7 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
                     clearTimeout(timeoutId);
                     navigator.serviceWorker.removeEventListener('message', listener);
                     if (e.data.success) {
-                        this._lockedWhileHidden = false;
-                        this._setPersistedLockFlag(false);
-                        this._writeHiddenAt(null);
-                        this._isUnlockPromptActive = false;
-                        this._silentLock = false;
-                        this._lastFullLockAt = 0;
-                        clearTimeout(this.inactivityTimer);
-                        this.inactivityTimer = null;
-                        this._lastUnlockCompletedAt = Date.now();
-                        this.resetInactivityTimer();
+                        this._commitClientUnlockSuccess();
                     }
                     safeCallback(e.data);
                 }
@@ -998,15 +1043,7 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
                         this._isChangingPin = false;
                         navigator.serviceWorker.removeEventListener('message', listener);
                         if (e.data.success) {
-                            this._lockedWhileHidden = false;
-                            this._setPersistedLockFlag(false);
-                            this._writeHiddenAt(null);
-                            this._silentLock = false;
-                            this._lastFullLockAt = 0;
-                            clearTimeout(this.inactivityTimer);
-                            this.inactivityTimer = null;
-                            this._lastUnlockCompletedAt = Date.now();
-                            this.resetInactivityTimer();
+                            this._commitClientUnlockSuccess();
                         }
                         safeCallback(e.data);
                     }
@@ -1282,16 +1319,7 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
                                 prfOutputCopy = null;
 
                                 if (swRes.success) {
-                                    this._lockedWhileHidden = false;
-                                    this._setPersistedLockFlag(false);
-                                    this._writeHiddenAt(null);
-                                    this._isUnlockPromptActive = false;
-                                    this._silentLock = false;
-                                    this._lastFullLockAt = 0;
-                                    clearTimeout(this.inactivityTimer);
-                                    this.inactivityTimer = null;
-                                    this._lastUnlockCompletedAt = Date.now();
-                                    this.resetInactivityTimer();
+                                    this._commitClientUnlockSuccess();
                                     return { success: true, unlocked: true };
                                 }
 
