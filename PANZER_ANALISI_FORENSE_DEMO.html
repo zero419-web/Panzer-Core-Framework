@@ -60,13 +60,173 @@
     }
     *, *::before, *::after { box-sizing: border-box; }
     #resCanvas.has-tag { cursor: pointer; }
-    .tag-modal { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(4, 7, 12, 0.78); }
-    .tag-modal__box { max-width: min(96vw, 620px); max-height: 94vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6); }
-    .tag-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--text); font: 600 14px/1.35 var(--sans); }
+    .tag-modal {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+      padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+      background: rgba(4, 7, 12, 0.78);
+      overflow-y: auto; overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tag-modal__box {
+      width: min(96vw, 620px);
+      max-height: min(94vh, 100%);
+      overflow: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+      margin: auto;
+    }
+    .tag-modal__head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      color: var(--text);
+      font: 600 14px/1.35 var(--sans);
+    }
+    .tag-modal__title {
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .tag-modal__head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+    .tag-modal__toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+    .tag-modal__toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .tag-modal__toolbar-group--export {
+      flex: 1 1 220px;
+      justify-content: flex-end;
+    }
+    .tag-modal__btn {
+      flex: none;
+      cursor: pointer;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      min-height: 38px;
+      font: 600 13px/1.2 var(--sans);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tag-modal__btn:hover:not(:disabled) { border-color: var(--accent); }
+    .tag-modal__btn:active:not(:disabled) { transform: scale(0.97); }
+    .tag-modal__btn:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+    .tag-modal__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tag-modal__btn--primary {
+      background: #0b3a5c;
+      border-color: #0ea5e9;
+      color: #e0f2fe;
+    }
+    .tag-modal__btn--close {
+      padding: 6px 10px;
+      min-height: 34px;
+    }
+    /* alias legacy usato dal JS precedente */
     .tag-modal__close { flex: none; cursor: pointer; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font: 600 13px var(--sans); }
     .tag-modal__close:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
-    .tag-modal canvas { display: block; width: min(86vw, 512px); height: auto; aspect-ratio: 1; margin: 0 auto; border: 3px solid var(--ok); border-radius: 4px; image-rendering: pixelated; background: #000; }
-    .tag-modal__note { margin-top: 10px; color: var(--muted); font: 12px/1.4 var(--sans); }
+    .tag-modal canvas {
+      display: block;
+      width: min(100%, 512px);
+      max-width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+      margin: 0 auto;
+      border: 3px solid var(--ok);
+      border-radius: 4px;
+      image-rendering: pixelated;
+      background: #000;
+    }
+    .tag-modal__note {
+      margin-top: 10px;
+      color: var(--muted);
+      font: 12px/1.45 var(--sans);
+      overflow-wrap: anywhere;
+    }
+    .tag-modal__legend {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #0b111c;
+      border: 1px solid var(--border);
+    }
+    @media (max-width: 600px) {
+      .tag-modal {
+        align-items: flex-start;
+        padding: max(6px, env(safe-area-inset-top, 0px)) 6px max(6px, env(safe-area-inset-bottom, 0px));
+      }
+      .tag-modal__box {
+        width: 100%;
+        max-width: 100%;
+        max-height: none;
+        border-radius: 10px;
+        padding: 10px;
+      }
+      .tag-modal__head {
+        gap: 8px;
+        margin-bottom: 8px;
+        font-size: 13px;
+      }
+      .tag-modal__toolbar {
+        flex-direction: column;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .tag-modal__toolbar-group,
+      .tag-modal__toolbar-group--export {
+        flex: 1 1 auto;
+        width: 100%;
+        justify-content: stretch;
+      }
+      .tag-modal__toolbar-group > .tag-modal__btn,
+      .tag-modal__toolbar-group--export > .tag-modal__btn {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+        white-space: normal;
+        text-align: center;
+        padding: 10px 8px;
+        font-size: 12px;
+      }
+      .tag-modal__toolbar-group--view > .tag-modal__btn {
+        flex: 1 1 100%;
+      }
+      .tag-modal canvas {
+        width: 100%;
+        border-width: 2px;
+      }
+      .tag-modal__note { font-size: 11.5px; }
+    }
+    @media (max-width: 380px) {
+      .tag-modal__toolbar-group--export > .tag-modal__btn {
+        flex: 1 1 100%;
+      }
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -5469,6 +5629,95 @@
         foundTagHit = null;
       };
 
+
+      /**
+       * 📥💾 Scarica un oggetto come file JSON (Blob + anchor temporaneo).
+       * @param {object} obj Dati da serializzare.
+       * @param {string} filename Nome file suggerito.
+       * @returns {void}
+       */
+      const downloadJsonObject = (obj, filename) => {
+        try {
+          const json = JSON.stringify(obj, null, 2);
+          const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename || 'panzer-payload.json';
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 1500);
+        } catch (err) {
+          if (typeof alert === 'function') alert('Download JSON non riuscito: ' + (err && err.message ? err.message : err));
+        }
+      };
+
+      /**
+       * 🧬📦 Costruisce l'export JSON grezzo / avanzato del payload forense dal tag trovato.
+       * @param {{payload?:Uint8Array, bits?:Uint8Array, phase?:number[], ente?:string, dt?:string, summary?:string, devId?:string, sid?:string, confidence?:number, scale?:number, region?:string, stage?:string, pass?:*, title?:string}} info
+       * @param {'raw'|'advanced'} mode
+       * @returns {object}
+       */
+      const buildPayloadExport = (info, mode) => {
+        const toHex = (buf) => Array.from(buf || [], (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+        const payload = (info && info.payload instanceof Uint8Array && info.payload.length === PAYLOAD_BYTES)
+          ? info.payload
+          : null;
+        const bits = (info && info.bits instanceof Uint8Array && info.bits.length === PAYLOAD_BITS)
+          ? Array.from(info.bits)
+          : null;
+        const payloadBytes = payload ? Array.from(payload) : null;
+        const payloadHex = payload ? toHex(payload) : null;
+        const phase = Array.isArray(info && info.phase) ? info.phase.slice() : null;
+        const raw = {
+          format: 'panzer-forensic-payload-v3',
+          format_version: FORMAT_VERSION,
+          payload_bytes_len: PAYLOAD_BYTES,
+          payload_bits_len: PAYLOAD_BITS,
+          payload_hex: payloadHex,
+          payload_bytes: payloadBytes,
+          bits: bits,
+          phase: phase,
+          title: info && info.title ? String(info.title) : null
+        };
+        if (mode === 'raw') return raw;
+
+        const zones = payload ? {
+          HDR: toHex(payload.subarray(0, 2)),
+          DEV_ID: toHex(payload.subarray(2, 6)),
+          SID: toHex(payload.subarray(6, 9)),
+          DATA_ORA: toHex(payload.subarray(9, 13)),
+          ENTE_PA: toHex(payload.subarray(13, 22)),
+          ECC: toHex(payload.subarray(22, 28)),
+          CRC32: toHex(payload.subarray(28, 32))
+        } : null;
+
+        return {
+          format: 'panzer-forensic-payload-v3-advanced',
+          format_version: FORMAT_VERSION,
+          decoded: {
+            ente: info && info.ente != null ? String(info.ente) : null,
+            data_ora: info && info.dt != null ? String(info.dt) : null,
+            postazione: info && info.summary != null ? String(info.summary) : null,
+            dev_id: info && info.devId != null ? String(info.devId) : null,
+            sid: info && info.sid != null ? String(info.sid) : null
+          },
+          zones_hex: zones,
+          meta: {
+            confidence: typeof (info && info.confidence) === 'number' ? info.confidence : null,
+            scale: typeof (info && info.scale) === 'number' ? info.scale : null,
+            region: info && info.region != null ? String(info.region) : null,
+            stage: info && info.stage != null ? String(info.stage) : null,
+            pass: info && info.pass != null ? info.pass : null,
+            phase: phase,
+            title: info && info.title ? String(info.title) : null
+          },
+          raw
+        };
+      };
+
       /**
        * 🟩🔎 Apre il popup con il dettaglio del tag 64×64 (celle 4×4 ingrandite).
        * Sovrappone bordi colorati per zona payload + legenda colori.
@@ -5488,20 +5737,41 @@
         const head = document.createElement('div');
         head.className = 'tag-modal__head';
         const title = document.createElement('span');
+        title.className = 'tag-modal__title';
         title.textContent = info.title;
         const headBtns = document.createElement('div');
-        headBtns.style.cssText = 'display:inline-flex;align-items:center;gap:8px;flex:none;';
-        const toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'tag-modal__close';
-        toggleBtn.title = 'Cambia vista: solo bianco/nero → zone colori → zone + bit 0/1 (se disponibili)';
+        headBtns.className = 'tag-modal__head-actions';
         const close = document.createElement('button');
         close.type = 'button';
-        close.className = 'tag-modal__close';
+        close.className = 'tag-modal__btn tag-modal__btn--close';
         close.textContent = '✕ Chiudi';
         close.title = 'Chiude il dettaglio del tag (Esc)';
-        headBtns.append(toggleBtn, close);
+        headBtns.append(close);
         head.append(title, headBtns);
+
+        const toolbar = document.createElement('div');
+        toolbar.className = 'tag-modal__toolbar';
+        const viewGroup = document.createElement('div');
+        viewGroup.className = 'tag-modal__toolbar-group tag-modal__toolbar-group--view';
+        const exportGroup = document.createElement('div');
+        exportGroup.className = 'tag-modal__toolbar-group tag-modal__toolbar-group--export';
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'tag-modal__btn';
+        toggleBtn.title = 'Cambia vista: solo bianco/nero → zone colori → zone + bit 0/1 (se disponibili)';
+        const jsonRawBtn = document.createElement('button');
+        jsonRawBtn.type = 'button';
+        jsonRawBtn.className = 'tag-modal__btn tag-modal__btn--primary';
+        jsonRawBtn.textContent = '📥 JSON grezzo';
+        jsonRawBtn.title = 'Scarica il payload grezzo (32 byte hex + bit + fase) in JSON';
+        const jsonAdvBtn = document.createElement('button');
+        jsonAdvBtn.type = 'button';
+        jsonAdvBtn.className = 'tag-modal__btn tag-modal__btn--primary';
+        jsonAdvBtn.textContent = '📥 JSON avanzato';
+        jsonAdvBtn.title = 'Scarica payload decodificato + zone + metadati + grezzo in JSON';
+        viewGroup.append(toggleBtn);
+        exportGroup.append(jsonRawBtn, jsonAdvBtn);
+        toolbar.append(viewGroup, exportGroup);
         const cv = document.createElement('canvas');
         cv.width = 512; cv.height = 512;
         const cx = cv.getContext('2d');
@@ -5606,7 +5876,7 @@
 
         // 🎨 Legenda colori ad alto contrasto
         const legendWrap = document.createElement('div');
-        legendWrap.style.cssText = 'margin-top:10px;padding:8px 10px;border-radius:8px;background:#0b111c;border:1px solid var(--border);';
+        legendWrap.className = 'tag-modal__legend';
         const legendTitle = document.createElement('div');
         legendTitle.style.cssText = 'font:600 11px/1.3 var(--sans);color:var(--text);margin-bottom:6px;';
         legendTitle.textContent = '🎨 Legenda colori (alto contrasto) · 1 cella 4×4 = 1 bit';
@@ -5643,10 +5913,33 @@
           syncToggleUi();
         });
 
+        const tsStamp = () => {
+          const d = new Date();
+          const p = (n) => String(n).padStart(2, '0');
+          return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+        };
+        const canExport = (info.payload instanceof Uint8Array && info.payload.length === PAYLOAD_BYTES) ||
+          (info.bits instanceof Uint8Array && info.bits.length === PAYLOAD_BITS);
+        if (!canExport) {
+          jsonRawBtn.disabled = true;
+          jsonAdvBtn.disabled = true;
+          jsonRawBtn.style.opacity = '0.45';
+          jsonAdvBtn.style.opacity = '0.45';
+          jsonRawBtn.title = 'Payload non disponibile per questo risultato';
+          jsonAdvBtn.title = 'Payload non disponibile per questo risultato';
+        } else {
+          jsonRawBtn.addEventListener('click', () => {
+            downloadJsonObject(buildPayloadExport(info, 'raw'), 'panzer-payload-grezzo-' + tsStamp() + '.json');
+          });
+          jsonAdvBtn.addEventListener('click', () => {
+            downloadJsonObject(buildPayloadExport(info, 'advanced'), 'panzer-payload-avanzato-' + tsStamp() + '.json');
+          });
+        }
+
         drawTagView();
         syncToggleUi();
 
-        box.append(head, cv, legendWrap, note);
+        box.append(head, toolbar, cv, legendWrap, note);
         overlay.appendChild(box);
         const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeModal(); } };
         const closeModal = () => {
@@ -5793,6 +6086,16 @@
             bits: top.bits instanceof Uint8Array && top.bits.length === PAYLOAD_BITS ? new Uint8Array(top.bits) : null,
             payload: top.fixedPayload instanceof Uint8Array && top.fixedPayload.length === PAYLOAD_BYTES ? new Uint8Array(top.fixedPayload) : null,
             phase: phase ? phase.slice() : null,
+            ente: top.ente || null,
+            dt: top.dt || null,
+            summary: top.summary || null,
+            devId: top.devId || null,
+            sid: top.sid || null,
+            confidence: typeof top.confidence === 'number' ? top.confidence : null,
+            scale: typeof top.scale === 'number' ? top.scale : null,
+            region: top.region || null,
+            stage: top.stage || null,
+            pass: top.pass != null ? top.pass : null,
             title: `🟩 Tag forense 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})`,
             note: `Blocco valido (fase ${block.ox}, ${block.oy}) · 16×16 celle da 4×4 px, ogni cella è un bit del payload. Immagine: residuo High-Pass ripiegato su 64×64 e allineato alla fase del decoder.`
           };
