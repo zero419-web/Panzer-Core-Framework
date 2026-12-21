@@ -475,6 +475,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activePageBlobs = [];
     let activeSandboxNonce = null;
     let activeSandboxPort = null; // 🔌 Porta dedicata MessageChannel verso l'iframe sandboxato
+    let sandboxHistoryPushed = false;
+    let closingFromPopstate = false;
+
+    const pushSandboxHistoryState = () => {
+        if (sandboxHistoryPushed) return;
+        try {
+            window.history.pushState({ panzerViewer: true, ts: Date.now() }, '');
+            sandboxHistoryPushed = true;
+        } catch (_) {}
+    };
     
     let viewerIdleTimer = null;   // ⏱️ Timer di pulizia del visore
     let viewerExpiryWarnTimer = null; // ⏳ Timer preavviso scadenza sessione visore
@@ -3359,6 +3369,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
             if (sandboxModal) {
                 sandboxModal.classList.add('active');
+                pushSandboxHistoryState();
             }
 
             // 📥 Acquisizione della risorsa dalla cache/stiva locale e identificazione del tipo MIME.
@@ -3451,6 +3462,12 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         postToSandboxFrame({ type: 'PANZER_CLEAR_VIEWER', nonce: activeSandboxNonce });
         closeSandboxPort();
         sandboxModal.classList.remove('active');
+        if (sandboxHistoryPushed && !closingFromPopstate) {
+            sandboxHistoryPushed = false;
+            try { window.history.back(); } catch (_) {}
+        } else {
+            sandboxHistoryPushed = false;
+        }
         sandboxFrame.removeAttribute('srcdoc');
         sandboxFrame.src = 'about:blank';
 
@@ -3499,6 +3516,30 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     btnCloseSandbox.addEventListener('click', closeSandbox);
+
+    // ⌨️ Esc (desktop/tastiere esterne) e Indietro (Android / popstate): chiusura isolata e bonifica RAM
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.isComposing) return;
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
+        const pinModal = document.getElementById('PA-pin-manager-modal');
+        if (pinModal && pinModal.style.display && pinModal.style.display !== 'none') return;
+        e.preventDefault();
+        closeSandbox();
+    });
+
+    window.addEventListener('popstate', () => {
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) {
+            sandboxHistoryPushed = false;
+            return;
+        }
+        closingFromPopstate = true;
+        sandboxHistoryPushed = false;
+        try {
+            closeSandbox();
+        } finally {
+            closingFromPopstate = false;
+        }
+    });
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
     window.addEventListener('pagehide', () => { clearViewerMaxSession(); closeSandbox(); });
