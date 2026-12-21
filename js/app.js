@@ -252,25 +252,111 @@ const buildUiThemePayload = () => Object.freeze({
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
 
-    // 🖼️ Fallback mascotte (CSP-safe): se l'SVG non carica, mostra emoji impilate
+    // 🖼️ Fallback mascotte (CSP-safe): 3 cicli di verifica/retry prima di mostrare le emoji, con ripristino su load
     (() => {
         const mascot = document.getElementById('PA-header-mascot');
         const fallback = document.getElementById('PA-header-mascot-fallback');
         if (!mascot || !fallback) return;
 
+        const MAX_RETRY_CYCLES = 3;
+        const RETRY_DELAYS_MS = [400, 900, 1500];
+        const baseSrc = (mascot.getAttribute('src') || './Panzer-Core-Framework_Logo_PA.svg').split('?')[0];
+
+        let retryCount = 0;
+        let retryTimer = null;
+        let disposed = false;
+
+        const clearRetryTimer = () => {
+            if (retryTimer !== null) {
+                clearTimeout(retryTimer);
+                retryTimer = null;
+            }
+        };
+
+        const showMascot = () => {
+            if (disposed) return;
+            clearRetryTimer();
+            retryCount = 0;
+            fallback.classList.remove('visible');
+            fallback.setAttribute('aria-hidden', 'true');
+            mascot.style.display = '';
+        };
+
         const showFallback = () => {
+            if (disposed) return;
             mascot.style.display = 'none';
             fallback.classList.add('visible');
             fallback.removeAttribute('aria-hidden');
         };
 
-        // Se l'immagine è già in errore (cache / rete) al momento del binding
-        if (mascot.complete && mascot.naturalWidth === 0) {
-            showFallback();
-            return;
+        const scheduleOrFail = () => {
+            if (disposed) return;
+            if (retryCount >= MAX_RETRY_CYCLES) {
+                clearRetryTimer();
+                showFallback();
+                return;
+            }
+
+            const delay = RETRY_DELAYS_MS[retryCount] ?? 1500;
+            const cycle = retryCount + 1;
+            retryCount = cycle;
+
+            clearRetryTimer();
+            retryTimer = setTimeout(() => {
+                if (disposed) return;
+                const sep = baseSrc.includes('?') ? '&' : '?';
+                mascot.src = `${baseSrc}${sep}_svg_retry=${cycle}_${Date.now()}`;
+            }, delay);
+        };
+
+        const onLoad = () => {
+            if (mascot.naturalWidth > 0) {
+                showMascot();
+            } else {
+                scheduleOrFail();
+            }
+        };
+
+        const onError = () => {
+            scheduleOrFail();
+        };
+
+        const onControllerChange = () => {
+            if (disposed) return;
+            retryCount = 0;
+            clearRetryTimer();
+            const sep = baseSrc.includes('?') ? '&' : '?';
+            mascot.src = `${baseSrc}${sep}_sw=${Date.now()}`;
+        };
+
+        const cleanup = () => {
+            disposed = true;
+            clearRetryTimer();
+            mascot.removeEventListener('load', onLoad);
+            mascot.removeEventListener('error', onError);
+            window.removeEventListener('pagehide', cleanup);
+            window.removeEventListener('beforeunload', cleanup);
+            if ('serviceWorker' in navigator && navigator.serviceWorker) {
+                navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+            }
+        };
+
+        mascot.addEventListener('load', onLoad);
+        mascot.addEventListener('error', onError);
+        window.addEventListener('pagehide', cleanup, { once: true });
+        window.addEventListener('beforeunload', cleanup, { once: true });
+        if ('serviceWorker' in navigator && navigator.serviceWorker) {
+            navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
         }
 
-        mascot.addEventListener('error', showFallback, { once: true });
+        // Controllo iniziale: se già caricata ok, mostra subito; se già in errore, avvia i 3 cicli
+        if (mascot.complete) {
+            if (mascot.naturalWidth > 0) {
+                showMascot();
+            } else {
+                scheduleOrFail();
+            }
+        }
     })();
 
     window.addEventListener('beforeunload', () => { });
@@ -296,7 +382,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         './PA_PWA.webmanifest',
         './icon.png',
         './Res-PA-manifest.json',
-        './LICENSE',
         
         // pdf.js
         './js/pdf_min.js',
