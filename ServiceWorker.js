@@ -7142,6 +7142,9 @@ const generateUnlockPage = () => {
       sessionStorage.setItem('panzer_tab_active','true');
       sessionStorage.removeItem('panzer_vault_locked_v1');
       sessionStorage.removeItem('panzer_hidden_at_v1');
+      // L'SDK salva questi segni in localStorage: se restano, l'app si richiude subito dopo lo sblocco.
+      localStorage.removeItem('panzer_vault_locked_v1');
+      localStorage.removeItem('panzer_hidden_at_v1');
     }catch(_){}
     location.reload();
   };
