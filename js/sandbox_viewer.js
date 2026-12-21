@@ -1,7 +1,7 @@
 /**
  * 🌀🪖 Panzer-Core-Framework — Visore Isolato per Documenti PA (js/sandbox_viewer.js)
  *
- * v1.6.4.0
+ * v1.6.4.0 — synthetic raster boost (SVG/testo/PDF zone piatte + ancore centro/angoli)
  *
  * 🛡️ Modulo client zero-dipendenze eseguito all'interno di un contenitore <iframe>
  * isolato (sandbox="allow-scripts", origine opaca) per la visualizzazione in sola
@@ -645,30 +645,69 @@
      * @param {number} h - Altezza totale in pixel.
      * @returns {{ pct: number, bias: number }} Percentuale d'ampiezza e bias di polarità.
      */
-    const resolveStrategicTileParams = (meanLum, stdDev, meanGrad, bx, by, w, h) => {
+    /**
+     * 🎚️ Parametri di ampiezza/bias per blocco 64×64.
+     * - mode `photo`: foto/raster naturali (discreto, come prima).
+     * - mode `synthetic`: SVG rasterizzato, testo/XML, PDF, fallback — zone piatte e angoli
+     *   leggermente più marcati così il pattern resta recuperabile senza diventare evidente.
+     * @param {number} meanLum
+     * @param {number} stdDev
+     * @param {number} meanGrad
+     * @param {number} bx
+     * @param {number} by
+     * @param {number} w
+     * @param {number} h
+     * @param {'photo'|'synthetic'} [mode='photo']
+     * @returns {{ pct: number, bias: number }}
+     */
+    const resolveStrategicTileParams = (meanLum, stdDev, meanGrad, bx, by, w, h, mode = 'photo') => {
+        const synthetic = mode === 'synthetic';
         const cx = (bx + PANZER_BLOCK_SIZE * 0.5) / Math.max(1, w);
         const cy = (by + PANZER_BLOCK_SIZE * 0.5) / Math.max(1, h);
         const distFromCenter = Math.hypot(cx - 0.5, cy - 0.5); // ~0 al centro, ~0.707 agli angoli
-        const coreBoost = distFromCenter < 0.36 ? 1.08 : (distFromCenter < 0.52 ? 1.02 : 0.95);
 
-        let pct = 0.0155;
-        if (meanGrad < 5.0 || stdDev < 7.0) {
-            // 🍃 Zona piatta/basso dettaglio: traccia leggera (~1.05%) per restare pulita a occhio nudo.
-            pct = 0.0105;
-        } else if (meanGrad >= 13.5 || stdDev >= 28.0) {
-            // ✍️ Zona con testo/bordi/dettagli: marcatura strategica più solida (~2.0%).
-            pct = 0.020;
+        // 📍 Ancore di recupero: centro sempre un filo più forte; in synthetic anche gli angoli.
+        let posBoost;
+        if (distFromCenter < 0.32) {
+            posBoost = synthetic ? 1.14 : 1.08; // nucleo centrale
+        } else if (distFromCenter > 0.58) {
+            posBoost = synthetic ? 1.11 : 0.95; // angoli (utili su crop / foto schermo)
+        } else {
+            posBoost = synthetic ? 1.05 : 1.02;
         }
 
-        pct = Math.max(0.010, Math.min(0.0205, pct * coreBoost));
+        let pct;
+        if (synthetic) {
+            // 🧩 Contenuti rasterizzati (SVG a tinte piatte, canvas testo, pagine PDF…):
+            // le zone piatte prima erano le più deboli (~1.05%) — proprio dove SVG blu/oro falliscono.
+            if (meanGrad < 5.0 || stdDev < 7.0) {
+                pct = 0.0195; // piatto: ~2.0% base
+            } else if (meanGrad >= 13.5 || stdDev >= 28.0) {
+                pct = 0.0225; // testo/bordi
+            } else {
+                pct = 0.0205;
+            }
+            pct = Math.max(0.015, Math.min(0.027, pct * posBoost));
+        } else {
+            // 📷 Foto / raster fotografici: profilo discreto originale
+            pct = 0.0155;
+            if (meanGrad < 5.0 || stdDev < 7.0) {
+                pct = 0.0105;
+            } else if (meanGrad >= 13.5 || stdDev >= 28.0) {
+                pct = 0.020;
+            }
+            pct = Math.max(0.010, Math.min(0.0205, pct * posBoost));
+        }
 
         let bias = 0;
         if (meanLum >= 244) {
-            pct *= 0.68;
-            bias = -0.22;
+            // ⬜ Quasi-bianco: riduci ampiezza e spingi verso il basso per non saturare
+            pct *= synthetic ? 0.78 : 0.68;
+            bias = synthetic ? -0.18 : -0.22;
         } else if (meanLum <= 14) {
-            pct *= 0.68;
-            bias = 0.22;
+            // ⬛ Quasi-nero: riduci e spingi verso l'alto
+            pct *= synthetic ? 0.78 : 0.68;
+            bias = synthetic ? 0.18 : 0.22;
         }
 
         return { pct, bias };
@@ -764,7 +803,8 @@
                     const stdDev = Math.sqrt(variance);
                     const meanGrad = gradCount > 0 ? (gradSum / gradCount) : 0;
 
-                    const { pct, bias } = resolveStrategicTileParams(meanLum, stdDev, meanGrad, bx, by, w, h);
+                    const tileMode = _isImageAsset ? 'photo' : 'synthetic';
+                    const { pct, bias } = resolveStrategicTileParams(meanLum, stdDev, meanGrad, bx, by, w, h, tileMode);
                     const blockAmp = 255.0 * pct;
 
                     for (let dy = 0; dy < bh; dy++) {
@@ -833,8 +873,11 @@
             }
 
             ctx.drawImage(imgEl, 0, 0, width, height);
-            // 🧬 Passaggio sale profilo al watermark.
-            await bakeForensicWatermark(canvas, true, deviceSalt);
+            // 🧬 SVG e formati vettoriali rasterizzati → profilo synthetic (zone piatte più leggibili).
+            // Foto/raster fotografici → profilo photo (discreto).
+            const mimeLow = String(mimeType || '').toLowerCase();
+            const isSyntheticRaster = mimeLow.includes('svg') || mimeLow.includes('xml');
+            await bakeForensicWatermark(canvas, !isSyntheticRaster, deviceSalt);
 
             const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
             if (!pngBlob) {
