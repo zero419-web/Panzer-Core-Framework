@@ -296,6 +296,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         './PA_PWA.webmanifest',
         './icon.png',
         './Res-PA-manifest.json',
+        './LICENSE',
         
         // pdf.js
         './js/pdf_min.js',
