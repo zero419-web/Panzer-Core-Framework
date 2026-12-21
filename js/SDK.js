@@ -751,7 +751,7 @@ export class PanzerVaultManager {
      * Attende attivamente che il controller sia attivo (fondamentale al 1° avvio).
      * @param {Function} callback - 📞 Callback di risposta che riceve lo stato ({ configured: boolean, unlocked: boolean }).
      */
-    async checkStatus(callback) {
+    async checkStatus(callback, timeoutMs = 2000) {
         if (!('serviceWorker' in navigator)) return;
 
         await navigator.serviceWorker.ready;
@@ -773,6 +773,9 @@ export class PanzerVaultManager {
         }
 
         const epoch = this._lockEpoch;
+        const requestId = crypto.randomUUID();
+const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) ? timeoutMs : 2000;
+
         let resolved = false;
         const timeoutId = setTimeout(() => {
             if (!resolved) {
@@ -780,10 +783,10 @@ export class PanzerVaultManager {
                 navigator.serviceWorker.removeEventListener('message', listener);
                 callback({ configured: false, unlocked: false, timedOut: true });
             }
-        }, 2000);
+        }, effectiveTimeout);
 
         const listener = (e) => {
-            if (e.data && e.data.type === 'VAULT_STATUS_RESULT') {
+            if (e.data?.type === 'VAULT_STATUS_RESULT' && e.data.requestId === requestId) {
                 if (!resolved) {
                     resolved = true;
                     clearTimeout(timeoutId);
@@ -805,7 +808,8 @@ export class PanzerVaultManager {
         };
 
         navigator.serviceWorker.addEventListener('message', listener);
-        navigator.serviceWorker.controller.postMessage({ type: 'CHECK_VAULT_STATUS' });
+        navigator.serviceWorker.controller.postMessage({ type: 'CHECK_VAULT_STATUS', requestId });
+        
     }
 
     /**
