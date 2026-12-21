@@ -1481,14 +1481,14 @@
      * @returns {Promise<ArrayBuffer[]|null>} Array di ArrayBuffer PNG per ciascuna pagina.
      */
     const rasterizePdf = async (data) => {
-        if (pdfWorker) {
-            try { pdfWorker.terminate(); } catch (_) {}
-            pdfWorker = null;
-        }
         if (root) {
             runTrustedDomMutation(() => {
                 root.textContent = '⏳📄 Elaborazione isolata...';
             });
+        }
+        if (pdfWorker) {
+            try { pdfWorker.terminate(); } catch (_) {}
+            pdfWorker = null;
         }
         const lib = await import(toModuleUrl(data.libSource));
         // Chromium rifiuta i worker "module" a origine opaca: si crea un worker classico adattando la coda ESM in memoria.
