@@ -949,6 +949,130 @@
     };
 
     /**
+     * 🏷️🛡️ Renderizza un buffer senza estensione / licenza (o fallback binario) su canvas PNG marchiato,
+     * con intestazione in grassetto per i documenti tipo LICENZE / LICENSE.
+     * @param {ArrayBuffer} arrayBuffer - Buffer del file.
+     * @param {string} mimeType - MIME originale o normalizzato.
+     * @param {string|Object} [deviceSalt=''] - Sale profilo / DEV-ID.
+     * @param {string} [boldTitle='LICENZE'] - Titolo in grassetto da stampare in testa.
+     * @returns {Promise<Blob>} PNG marchiato.
+     */
+    const renderRasterFallbackWithWatermark = async (arrayBuffer, mimeType, deviceSalt = '', boldTitle = 'LICENZE') => {
+        let decoded = '';
+        let printableRatio = 0;
+        try {
+            const bytes = new Uint8Array(arrayBuffer);
+            const sampleLen = Math.min(bytes.length, 4096);
+            let printable = 0;
+            for (let i = 0; i < sampleLen; i++) {
+                const b = bytes[i];
+                if ((b >= 32 && b <= 126) || b === 9 || b === 10 || b === 13 || b >= 160) printable++;
+            }
+            printableRatio = sampleLen > 0 ? printable / sampleLen : 0;
+            if (printableRatio >= 0.72) {
+                decoded = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuffer);
+            } else {
+                const hexLines = [];
+                const limit = Math.min(bytes.length, 2048);
+                for (let off = 0; off < limit; off += 16) {
+                    const chunk = bytes.subarray(off, Math.min(limit, off + 16));
+                    const hex = Array.from(chunk, (v) => v.toString(16).padStart(2, '0')).join(' ');
+                    const ascii = Array.from(chunk, (v) => (v >= 32 && v <= 126) ? String.fromCharCode(v) : '.').join('');
+                    hexLines.push(`${off.toString(16).padStart(8, '0')}  ${hex.padEnd(47, ' ')}  |${ascii}|`);
+                }
+                if (bytes.length > limit) {
+                    hexLines.push(`... [${bytes.length - limit} byte aggiuntivi omessi]`);
+                }
+                decoded = hexLines.join('\n');
+            }
+        } catch (_) {
+            decoded = '[Contenuto non decodificabile]';
+        }
+
+        const MAX_CHARS = 120000;
+        const MAX_CANVAS_HEIGHT = 16000;
+        if (decoded.length > MAX_CHARS) {
+            decoded = decoded.slice(0, MAX_CHARS) + '\n\n… [contenuto troncato]';
+        }
+
+        const padX = 28;
+        const padY = 24;
+        const titleFontSize = 20;
+        const titleGap = 18;
+        const fontSize = 14;
+        const lineHeight = Math.round(fontSize * 1.45);
+        const fontFamily = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+        const contentWidth = 900;
+        const canvasWidth = contentWidth + padX * 2;
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Canvas2DUnavailable');
+
+        ctx.font = `${fontSize}px ${fontFamily}`;
+        const wrapLine = (line, maxW) => {
+            if (!line) return [''];
+            const words = line.split(/(\s+)/);
+            const out = [];
+            let cur = '';
+            for (const w of words) {
+                const test = cur + w;
+                if (cur && ctx.measureText(test).width > maxW) {
+                    out.push(cur);
+                    cur = w.trimStart();
+                } else {
+                    cur = test;
+                }
+            }
+            if (cur) out.push(cur);
+            return out.length ? out : [''];
+        };
+
+        const paragraphs = String(decoded).replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+        const lines = [];
+        for (const p of paragraphs) {
+            const wrapped = wrapLine(p, contentWidth);
+            for (const wl of wrapped) lines.push(wl);
+        }
+
+        const headerHeight = titleFontSize + titleGap;
+        let canvasHeight = padY * 2 + headerHeight + lines.length * lineHeight;
+        if (canvasHeight > MAX_CANVAS_HEIGHT) {
+            const maxLines = Math.floor((MAX_CANVAS_HEIGHT - padY * 2 - headerHeight) / lineHeight);
+            lines.length = Math.max(1, maxLines);
+            lines[lines.length - 1] = (lines[lines.length - 1] || '') + ' …';
+            canvasHeight = padY * 2 + headerHeight + lines.length * lineHeight;
+        }
+
+        canvas.width = canvasWidth;
+        canvas.height = canvasHeight;
+
+        ctx.fillStyle = '#f7f7f5';
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#111111';
+        ctx.font = `700 ${titleFontSize}px ${fontFamily}`;
+        const headingText = `${boldTitle || 'LICENZE'}${mimeType ? ` (${mimeType})` : ''}`;
+        ctx.fillText(headingText, padX, padY);
+
+        ctx.fillStyle = '#1a1a1a';
+        ctx.font = `${fontSize}px ${fontFamily}`;
+        const bodyStartY = padY + headerHeight;
+        for (let i = 0; i < lines.length; i++) {
+            ctx.fillText(lines[i], padX, bodyStartY + i * lineHeight);
+        }
+
+        await bakeForensicWatermark(canvas, false, deviceSalt);
+
+        const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        canvas.width = 0;
+        canvas.height = 0;
+        if (!pngBlob) throw new Error('PngEncodeError');
+        return pngBlob;
+    };
+
+    /**
      * 📐 Stima l'altezza di una singola pagina PDF in pixel in base alla larghezza disponibile e allo zoom corrente.
      * @param {Object} entry - Descrittore di pagina PDF.
      * @returns {number} Altezza stimata in pixel.
@@ -1779,26 +1903,45 @@
                     });
                     return;
                 } else if (data.buffer instanceof ArrayBuffer) {
-                    // 📦 Fallback generico retrocompatibile (<object>).
-                    const gBlob = new Blob([data.buffer], { type: mime });
-                    const gUrl = URL.createObjectURL(gBlob);
-                    currentUrls.push(gUrl);
+                    // 🖼️🛡️ Qualsiasi file senza estensione / formato non-PDF viene rasterizzato su canvas + watermark (in grassetto).
+                    const titleLabel = (typeof data.title === 'string' && data.title.trim())
+                        ? data.title.trim()
+                        : 'LICENZE';
+                    renderRasterFallbackWithWatermark(data.buffer, mime, deviceSalt, titleLabel).then((watermarkedBlob) => {
+                        if (channelSealed || !root) return;
+                        const objUrl = URL.createObjectURL(watermarkedBlob);
+                        currentUrls.push(objUrl);
 
-                    runTrustedDomMutation(() => {
-                        const frag = document.createDocumentFragment();
-                        const stage = document.createElement('div');
-                        stage.className = 'generic-stage';
-                        const objEl = document.createElement('object');
-                        objEl.data = gUrl;
-                        objEl.type = mime;
-                        objEl.addEventListener('error', () => {
-                            revokeSingleUrl(gUrl);
-                        }, { once: true });
-                        stage.appendChild(objEl);
-                        frag.appendChild(stage);
-                        root.appendChild(frag);
+                        runTrustedDomMutation(() => {
+                            const frag = document.createDocumentFragment();
+                            const stage = document.createElement('div');
+                            stage.className = 'img-stage';
+                            const container = document.createElement('div');
+                            container.className = 'img-container';
+                            const img = document.createElement('img');
+                            img.src = objUrl;
+                            img.alt = titleLabel;
+                            img.addEventListener('error', () => {
+                                revokeSingleUrl(objUrl);
+                            }, { once: true });
+                            container.appendChild(img);
+                            stage.appendChild(container);
+                            frag.appendChild(stage);
+                            root.appendChild(frag);
+                        });
+
+                        applyZoomState(data.zoom !== undefined ? data.zoom : 1.0);
+                        postUpstream({
+                            type: 'PANZER_RENDER_ACK',
+                            count: 1
+                        });
+                    }).catch((fbErr) => {
+                        postUpstream({
+                            type: 'PANZER_VIEWER_ERR',
+                            msg: fbErr && fbErr.message ? String(fbErr.message) : 'RasterFallbackError'
+                        });
                     });
-                    mountedCount = 1;
+                    return;
                 }
 
                 applyZoomState(data.zoom !== undefined ? data.zoom : 1.0);
