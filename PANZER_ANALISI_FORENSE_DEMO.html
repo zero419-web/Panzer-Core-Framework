@@ -1705,13 +1705,52 @@
       };
 
       /**
+       * ✅📦 Un hit forense è valido solo se payload e geometria sono completi.
+       * Evita falsi positivi di percorsi fallback che impostano un oggetto senza
+       * campi decodificati (ente/DEV-ID/SID undefined, scale NaN).
+       * @param {?Object} hit Candidato restituito dai decoder.
+       * @returns {boolean} True solo se il record è pubblicabile in tabella/log.
+       */
+      const isCompleteForensicHit = (hit) => {
+        if (!hit || typeof hit !== 'object') return false;
+        const ente = hit.ente != null ? String(hit.ente).trim() : '';
+        const dt = hit.dt != null ? String(hit.dt).trim() : '';
+        const summary = hit.summary != null ? String(hit.summary).trim() : '';
+        const devId = hit.devId != null ? String(hit.devId).trim().toUpperCase() : '';
+        const sid = hit.sid != null ? String(hit.sid).trim().toUpperCase() : '';
+        const scale = Number(hit.scale);
+        if (!ente || ente === 'undefined' || ente === 'null') return false;
+        if (!dt || dt === 'undefined' || dt === 'null') return false;
+        if (!summary || summary === 'undefined' || summary === 'null') return false;
+        if (!/^[0-9A-F]{8}$/.test(devId)) return false;
+        if (!/^[0-9A-F]{6}$/.test(sid)) return false;
+        if (!Number.isFinite(scale) || scale <= 0) return false;
+        if (typeof hit.confidence === 'number' && !(hit.confidence > 0)) return false;
+        return true;
+      };
+
+      /**
+       * 🔭 Formatta il fattore di ingrandimento (1/scale) in modo sicuro (mai "NaN").
+       * @param {*} scale Valore scala del hit.
+       * @param {number} [digits=2] Cifre decimali.
+       * @returns {string} Testo leggibile oppure "—".
+       */
+      const formatZoom = (scale, digits = 2) => {
+        const sc = Number(scale);
+        if (!Number.isFinite(sc) || sc <= 0) return '—';
+        const z = 1 / sc;
+        if (!Number.isFinite(z)) return '—';
+        return z.toFixed(digits) + '×';
+      };
+
+      /**
        * 🧾✅ Aggiunge un nuovo rigo alla tabella forense con i dati estratti da un payload valido
        * e aggiorna il riferimento all'ultimo rigo più recente per la copia.
        * @param {{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine?: string}} item Record forense decodificato.
        * @returns {void}
        */
       const setFoundTable = (item) => {
-        if (!forensicTbody) return;
+        if (!forensicTbody || !isCompleteForensicHit(item)) return;
         const placeholder = forensicTbody.querySelector('tr[data-placeholder-row="true"]');
         if (placeholder) placeholder.remove();
         appendForensicRow({
@@ -6327,6 +6366,17 @@
           scanProgressRatio = 1;
           stopScanTimer(true);
 
+          // Scarta hit incompleti (falsi positivi di fallback senza payload/scala)
+          if (top && !isCompleteForensicHit(top)) {
+            if (typeof window.__paAppendAuditLog === 'function') {
+              window.__paAppendAuditLog(
+                `🚫 Hit scartato (incompleto) · region=${top.region || '?'} · stage=${top.stage || '?'} · scale=${top.scale} · ente=${top.ente} · DEV-ID=${top.devId} · SID=${top.sid}`,
+                false
+              );
+            }
+            top = null;
+          }
+
           if (!top) {
             ensurePlaceholderRow();
             setStatus('<span class="warn">⚠️ Esito:</span> nessun watermark forense con CRC32 valido (' + w + '×' + h + '). Suggerimento: inquadra meglio l\'immagine riducendo riflessi, moiré o inclinazione eccessiva.');
@@ -6336,10 +6386,12 @@
           } else {
             setFoundTable(top);
             const stageInfo = top.stage ? ' · 🧭 fase: ' + (STAGE_LABELS[top.stage] || top.stage) : '';
-            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${(1 / top.scale).toFixed(2)}×) `);
-            setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + (1 / top.scale).toFixed(3) + '× · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
+            const zoom2 = formatZoom(top.scale, 2);
+            const zoom3 = formatZoom(top.scale, 3);
+            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${zoom2}) `);
+            setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + zoom3 + ' · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
             if (typeof window.__paAppendAuditLog === 'function') {
-              window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (×${(1 / top.scale).toFixed(2)}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
+              window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (${zoom2}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
             }
           }
         } catch (err) {
