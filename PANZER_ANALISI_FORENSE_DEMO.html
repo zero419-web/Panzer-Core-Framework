@@ -2008,6 +2008,7 @@
       // v4.2.1-speed: decode solo le fasi top-K (prima: 1024 = tutte). Ranking resta completo.
       const FAST_PHASES = 80;
       const DEEP_PHASES = 12;
+      const SOFT_K = 20; // 🧮 bit meno affidabili tra cui ribaltare (fino a 3) nell'ultimo tentativo soft
       /**
        * 🖋️🔇 Ripiegamento pesato per documenti: ogni pixel conta in proporzione inversa all'energia
        * locale, così testo, linee e bordi non sommergono il segnale debole del watermark.
@@ -2112,6 +2113,33 @@
           }
           return margin;
         };
+        // 🧮 Decodifica soft (solo ultimo tentativo): ribalta fino a 3 bit tra i SOFT_K meno affidabili (voti già calcolati)
+        // e lascia all'ECC (1 byte) + CRC32 la validazione. Non altera nessun tentativo precedente.
+        const softFlipDecode = () => {
+          const idx = Array.from({ length: PAYLOAD_BITS }, (_, k) => k)
+            .sort((x, y) => Math.abs(votes[x]) - Math.abs(votes[y])).slice(0, SOFT_K);
+          const work = new Uint8Array(payload);
+          const flip = (k) => { work[k >> 3] ^= (0x80 >> (k & 7)); };
+          for (let a = 0; a < idx.length; a++) {
+            flip(idx[a]);
+            let r = parsePayload32(work, null);
+            if (r) return r;
+            for (let b = a + 1; b < idx.length; b++) {
+              flip(idx[b]);
+              r = parsePayload32(work, null);
+              if (r) return r;
+              for (let c = b + 1; c < idx.length; c++) {
+                flip(idx[c]);
+                r = parsePayload32(work, null);
+                if (r) return r;
+                flip(idx[c]);
+              }
+              flip(idx[b]);
+            }
+            flip(idx[a]);
+          }
+          return null;
+        };
         const decodePhase = (phase, deep) => {
           const margin = castVotes(phase);
           payload.fill(0);
@@ -2126,7 +2154,8 @@
               return { i, min };
             }).sort((a, b) => a.min - b.min).map((r) => r.i);
           }
-          const parsed = parsePayload32(payload, weak);
+          let parsed = parsePayload32(payload, weak);
+          if (!parsed && deep) parsed = softFlipDecode();
           if (!parsed) return;
           const conf = margin / PAYLOAD_BITS;
           if (!best || conf > best.confidence) {
