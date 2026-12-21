@@ -481,6 +481,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const pushSandboxHistoryState = () => {
         if (sandboxHistoryPushed) return;
         try {
+            if (window.history.state && window.history.state.panzerViewer) {
+                sandboxHistoryPushed = true;
+                return;
+            }
             window.history.pushState({ panzerViewer: true, ts: Date.now() }, '');
             sandboxHistoryPushed = true;
         } catch (_) {}
@@ -3462,11 +3466,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         postToSandboxFrame({ type: 'PANZER_CLEAR_VIEWER', nonce: activeSandboxNonce });
         closeSandboxPort();
         sandboxModal.classList.remove('active');
-        if (sandboxHistoryPushed && !closingFromPopstate) {
-            sandboxHistoryPushed = false;
+        const shouldPopHistory = sandboxHistoryPushed && !closingFromPopstate;
+        sandboxHistoryPushed = false;
+        if (shouldPopHistory) {
             try { window.history.back(); } catch (_) {}
-        } else {
-            sandboxHistoryPushed = false;
         }
         sandboxFrame.removeAttribute('srcdoc');
         sandboxFrame.src = 'about:blank';
@@ -3515,30 +3518,50 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             `   └─ Risorse e canali di sessione rilasciati`)
     };
 
+    /**
+     * ❌ Simula la pressione del tasto X del visore (stesso percorso di chiusura,
+     * riallineamento history e bonifica RAM per click, Esc e Indietro).
+     *
+     * @param {{fromPopstate?: boolean}} [options]
+     * @returns {void}
+     */
+    const triggerCloseSandboxFromX = (options = {}) => {
+        const fromPopstate = Boolean(options && options.fromPopstate);
+        if (!sandboxModal || !sandboxModal.classList.contains('active')) {
+            sandboxHistoryPushed = false;
+            return;
+        }
+        const prevFlag = closingFromPopstate;
+        if (fromPopstate) {
+            closingFromPopstate = true;
+            sandboxHistoryPushed = false;
+        }
+        try {
+            closeSandbox();
+        } finally {
+            closingFromPopstate = prevFlag;
+        }
+    };
+
     btnCloseSandbox.addEventListener('click', closeSandbox);
 
-    // ⌨️ Esc (desktop/tastiere esterne) e Indietro (Android / popstate): chiusura isolata e bonifica RAM
+    // ⌨️ Esc (desktop/tastiere esterne) e Indietro (Android / popstate): simula X del visore
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || e.isComposing) return;
         if (!sandboxModal || !sandboxModal.classList.contains('active')) return;
         const pinModal = document.getElementById('PA-pin-manager-modal');
         if (pinModal && pinModal.style.display && pinModal.style.display !== 'none') return;
         e.preventDefault();
-        closeSandbox();
-    });
+        e.stopPropagation();
+        triggerCloseSandboxFromX();
+    }, true);
 
     window.addEventListener('popstate', () => {
         if (!sandboxModal || !sandboxModal.classList.contains('active')) {
             sandboxHistoryPushed = false;
             return;
         }
-        closingFromPopstate = true;
-        sandboxHistoryPushed = false;
-        try {
-            closeSandbox();
-        } finally {
-            closingFromPopstate = false;
-        }
+        triggerCloseSandboxFromX({ fromPopstate: true });
     });
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
