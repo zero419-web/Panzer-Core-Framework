@@ -2783,7 +2783,7 @@ Object.freeze(handleIpcLockVault);
  * @param {Client|MessagePort|ServiceWorker|null} source - Client mittente della richiesta IPC.
  * @returns {Promise<void>}
  */
-const handleIpcCheckVaultStatus = async (source) => {
+const handleIpcCheckVaultStatus = async (source, requestId) => {
     // 🔑 Offline / primo fetch dopo kill SW: completa SEMPRE il restore (con retry) prima di rispondere.
     // Altrimenti app.js initVaultCheck vede unlocked:false e apre showPinModal anche se la sessione c'è.
     try {
@@ -2874,6 +2874,7 @@ const handleIpcCheckVaultStatus = async (source) => {
     try {
         source?.postMessage({
             type: 'VAULT_STATUS_RESULT',
+            requestId,
             unlocked: finalUnlocked,
             configured: isConfigured,
             sessionTtlMs: safeMaxIdleMs,
@@ -4275,7 +4276,7 @@ const dispatchIpcCommand = async (eventDataSnapshot, source) => {
             await handleIpcLockVault();
             return;
         case 'CHECK_VAULT_STATUS':
-            await handleIpcCheckVaultStatus(source);
+            await handleIpcCheckVaultStatus(source, eventDataSnapshot.requestId);
             return;
         case 'SUBMIT_PIN':
             await handleIpcSubmitPin(eventDataSnapshot, source);
@@ -6436,7 +6437,7 @@ const registerPinFailure = async (db) => {
  * @returns {Promise<CryptoKey|null|boolean|string>} L'istanza della chiave simmetrica non esportabile (extractable: false), oppure `"WIPED"` / `false` / `null`.
  */
 const getStoredKey = async (pinBytes = null) => {
-    if (encryptionKey !== null) return encryptionKey;
+    if (!pinBytes && encryptionKey !== null) return encryptionKey;
 
     if (!pinBytes) {
         const epochAtStart = vaultLockEpoch;
