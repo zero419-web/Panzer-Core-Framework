@@ -456,7 +456,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // 🔒 Modal Sandbox CSP & Zoom
     const sandboxModal = document.getElementById('PA-sandbox-modal');
-    const sandboxFrame = document.getElementById('PA-sandbox-frame');
+    let sandboxFrame = document.getElementById('PA-sandbox-frame');
     const sandboxTitle = document.getElementById('PA-sandbox-title');
     const btnCloseSandbox = document.getElementById('PA-btn-close-sandbox');
     const btnZoomIn = document.getElementById('PA-btn-zoom-in');
@@ -477,6 +477,32 @@ document.addEventListener('DOMContentLoaded', async () => {
     let activeSandboxPort = null; // 🔌 Porta dedicata MessageChannel verso l'iframe sandboxato
     let sandboxHistoryPushed = false;
     let closingFromPopstate = false;
+    let ignoreNextPopstate = false; // 🔙 popstate generato dal nostro history.back(), da non trattare come "Indietro"
+    let openSequence = 0;           // 🔢 Incrementato a ogni apertura/chiusura: annulla i caricamenti superati
+
+    // 🧹 Voce "visore" rimasta da prima di un ricaricamento: non è più valida.
+    try {
+        if (window.history.state && window.history.state.panzerViewer) window.history.replaceState(null, '');
+    } catch (_) {}
+
+    /**
+     * 🖼️ Sostituisce l'iframe del visore con uno nuovo (stessi id, classi e stili).
+     * Ricaricare lo stesso iframe aggiunge una voce alla cronologia del browser, e il tasto
+     * Indietro la consuma senza chiudere il visore. Il primo caricamento di un iframe nuovo no.
+     *
+     * @param {string|null} html - Documento srcdoc, oppure null per un frame vuoto.
+     * @returns {void}
+     */
+    const replaceSandboxFrame = (html) => {
+        if (!sandboxFrame) return;
+        const fresh = sandboxFrame.cloneNode(false);
+        fresh.removeAttribute('src');
+        fresh.removeAttribute('srcdoc');
+        fresh.setAttribute('sandbox', 'allow-scripts');
+        if (html !== null) fresh.srcdoc = html;
+        sandboxFrame.replaceWith(fresh);
+        sandboxFrame = fresh;
+    };
 
     const pushSandboxHistoryState = () => {
         if (sandboxHistoryPushed) return;
@@ -1085,7 +1111,8 @@ document.addEventListener('DOMContentLoaded', async () => {
      */
     const showSessionActivityPrompt = (secsLeft, reason = 'idle') => {
         if (document.visibilityState && document.visibilityState !== 'visible') return;
-        if (reason === 'ttl') return;
+        const isTtl = reason === 'ttl';
+        if (isTtl) return;
         const promptText = `Il caveau si blocca per inattività tra circa <strong>${secsLeft}s</strong>.<br><br>Premi <strong>Continua</strong> per restare nella sessione.`;
         const buttonText = '▶ Continua';
         const rendered = renderCardBlockerViaSdk({
@@ -2502,6 +2529,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                     if (res.ok) {
                         closeModalCleanly();
                         markSessionOpenNow();
+                        restoreDashboardAfterUnlock();
                         logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
             `   └─ Autenticazione biometrica/passkey completata`);
                         resumePendingOpen();
@@ -2608,7 +2636,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
             `   └─ 👨‍💻 Annotare nel registro IT per Audit Forense dei 📄📸`)
                             }
                             // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
-                            flushPendingManifestLoad();
+                            restoreDashboardAfterUnlock();
 
                             const canPrf = sdk.vaultManager && typeof sdk.vaultManager.canUsePrf === 'function'
                                 ? await sdk.vaultManager.canUsePrf()
@@ -2829,8 +2857,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                         logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato correttamente\n` +
             `   └─ Sessione operativa attiva`)
                         // 🔓 Se il caricamento del manifest era stato messo in coda durante il blocco iniziale, eseguilo ora a caveau sbloccato
-                        flushPendingManifestLoad();
-                        renderStorageTable();
+                        restoreDashboardAfterUnlock();
                         resumePendingOpen();
                     } else {
                         if (res && res.wiped) {
@@ -3019,7 +3046,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
  * @returns {Promise<boolean|undefined>} Esito del riscontro del visore o undefined in caso di interruzione.
  */
 const renderAndMountSandbox = async () => {
-    const targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
+    let targetWin = sandboxFrame ? sandboxFrame.contentWindow : null;
     if (!sandboxFrame || !targetWin) {
         logToTerminal('warn', `⚠️📦 [ SANDBOX ] Contesto sandbox non disponibile\n` +
             `   └─ Impossibile montare il visore isolato`)
@@ -3033,6 +3060,7 @@ const renderAndMountSandbox = async () => {
         ? crypto.randomUUID()
         : `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
+    const requestedNonce = activeSandboxNonce;
     const safeNonceAttr = JSON.stringify(activeSandboxNonce).replace(/"/g, '&quot;');
 
     // 🆕 📥 Lettura dello script del visore dal contesto principale (passa dal SW: funziona anche offline).
@@ -3040,6 +3068,7 @@ const renderAndMountSandbox = async () => {
     const viewerRes = await fetch('js/sandbox_viewer.js');
     if (!viewerRes.ok) throw new Error('sandbox_viewer.js non disponibile');
     const viewerSrc = await viewerRes.text();
+    if (activeSandboxNonce !== requestedNonce) return false; // Visore chiuso durante la lettura
     // 🆕 Incorporato come data: URL (già ammesso da 'script-src' nella CSP, indipendente dall'origine).
     const viewerDataUrl = 'data:text/javascript;charset=utf-8,' + encodeURIComponent(viewerSrc);
 
@@ -3103,12 +3132,12 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
 
         timer = setTimeout(finish, 1500);
         window.addEventListener('message', onReadyMsg);
-        sandboxFrame.addEventListener('load', onFrameLoad, { once: true });
 
-        sandboxFrame.removeAttribute('src');
-        sandboxFrame.setAttribute('sandbox', 'allow-scripts');
-        sandboxFrame.srcdoc = viewerHtml;
+        replaceSandboxFrame(viewerHtml);
+        targetWin = sandboxFrame.contentWindow;
+        sandboxFrame.addEventListener('load', onFrameLoad, { once: true });
     });
+    if (activeSandboxNonce !== currentNonce) return false; // Visore chiuso o riaperto nel frattempo
 
     // 🔌 Apertura e trasferimento della MessageChannel dedicata verso il frame isolato.
     const channel = new MessageChannel();
@@ -3119,6 +3148,7 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
     
     // 🧬 Recupero del DEV-ID forense deterministico (4 byte / 8 char hex) calcolato al setup
     const deviceSalt = await getOrCreateBrowserProfileSalt();
+    if (activeSandboxNonce !== currentNonce) return false;
 
     // 📦 Preparazione del payload binario (copia e trasferimento ArrayBuffer) in base al tipo MIME validato.
     let payload = null;
@@ -3307,6 +3337,8 @@ body { width:100%; min-height:100%; font-family:system-ui,sans-serif; color:#e2e
         }
 
         const openGeneration = fullLockGeneration;
+        const openId = ++openSequence;
+        const superseded = () => openId !== openSequence; // chiuso dall'utente o sostituito da un'altra apertura
         // 🛡️ Se nel frattempo è scattato un blocco totale, nulla di quanto caricato deve restare in memoria o a video.
         const abortedByLock = () => {
             if (openGeneration === fullLockGeneration) return false;
@@ -3366,11 +3398,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 </body>
 </html>`;
 
-            if (sandboxFrame) {
-                sandboxFrame.removeAttribute('src');
-                sandboxFrame.setAttribute('sandbox', 'allow-scripts');
-                sandboxFrame.srcdoc = loadingHtml;
-            }
+            replaceSandboxFrame(loadingHtml);
             if (sandboxModal) {
                 sandboxModal.classList.add('active');
                 pushSandboxHistoryState();
@@ -3378,11 +3406,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
             // 📥 Acquisizione della risorsa dalla cache/stiva locale e identificazione del tipo MIME.
             const response = await fetch(url);
-            if (abortedByLock()) return;
+            if (abortedByLock() || superseded()) return;
             // 🔐 Chiave scaduta nel SW: nessun documento senza PIN/Passkey. Si chiede ora e si riprova dopo lo sblocco.
             if (response && response.status === 403) {
                 pendingOpen = { url, fileName };
-                if (sandboxModal) sandboxModal.classList.remove('active');
+                closeSandbox(); // chiude, bonifica e rimuove anche la voce di cronologia
                 logToTerminal('warn', `🔒⏳ [ SESSIONE ] Sessione scaduta (HTTP 403)\n` +
             `   └─ Nuovo sblocco richiesto per aprire il documento`)
                 showPinModal('unlock', '🔒 Sessione scaduta. Inserisci il PIN o usa Passkey per aprire il documento:');
@@ -3395,6 +3423,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             if (openGeneration !== fullLockGeneration) {
                 new Uint8Array(buffer).fill(0);
                 abortedByLock();
+                return;
+            }
+            if (superseded()) {
+                new Uint8Array(buffer).fill(0);
                 return;
             }
             activeRawBuffer = buffer;
@@ -3419,7 +3451,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             // 🚀 Montaggio del visore isolato e trasmissione sicura del payload.
             if (abortedByLock()) return;
             const mounted = await renderAndMountSandbox();
-            if (abortedByLock()) return;
+            if (abortedByLock() || superseded()) return;
             if (mounted === false) return; // Visore chiuso dall'utente durante l'elaborazione.
             startViewerMaxSession(); // ⏳🛑 Il tetto assoluto parte solo qui, all'apertura del documento.
             armViewerTimer(true);
@@ -3441,7 +3473,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             logToTerminal('success', `🛡️📦 [ VISORE ] Documento aperto nel visore protetto\n` +
             `   └─ Consultazione attiva in sola lettura`)
         } catch (err) {
-            if (abortedByLock()) return;
+            if (abortedByLock() || superseded()) return;
             closeSandbox();
             logToTerminal('error', `❌👁️‍🗨️ [ VISORE ] Errore durante l'apertura del visore\n` +
             `   └─ Dettaglio: ${err.message}`)
@@ -3455,6 +3487,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
      * @returns {void}
      */
     const closeSandbox = () => {
+        openSequence++;
         clearTimeout(viewerIdleTimer);
         viewerIdleTimer = null;
         viewerSessionDeadline = 0;
@@ -3468,11 +3501,16 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         sandboxModal.classList.remove('active');
         const shouldPopHistory = sandboxHistoryPushed && !closingFromPopstate;
         sandboxHistoryPushed = false;
+        // Prima si scarta il frame (con le sue eventuali voci di cronologia), poi si torna indietro.
+        replaceSandboxFrame(null);
         if (shouldPopHistory) {
-            try { window.history.back(); } catch (_) {}
+            try {
+                if (window.history.state && window.history.state.panzerViewer) {
+                    ignoreNextPopstate = true;
+                    window.history.back();
+                }
+            } catch (_) { ignoreNextPopstate = false; }
         }
-        sandboxFrame.removeAttribute('srcdoc');
-        sandboxFrame.src = 'about:blank';
 
         // 🧹 Revoca di tutti gli Object URL attivi e reset dei riferimenti di sessione.
         if (activeObjectUrl) {
@@ -3557,6 +3595,15 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     }, true);
 
     window.addEventListener('popstate', () => {
+        if (ignoreNextPopstate) {
+            ignoreNextPopstate = false;
+            // Se nel frattempo è stato riaperto un documento, ripristina la sua voce "Indietro".
+            if (sandboxModal && sandboxModal.classList.contains('active')) {
+                sandboxHistoryPushed = false;
+                pushSandboxHistoryState();
+            }
+            return;
+        }
         if (!sandboxModal || !sandboxModal.classList.contains('active')) {
             sandboxHistoryPushed = false;
             return;
@@ -3565,7 +3612,11 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     });
     
     // 🧹 Chiusura/ricarica scheda: il visore e i buffer vengono bonificati.
-    window.addEventListener('pagehide', () => { clearViewerMaxSession(); closeSandbox(); });
+    window.addEventListener('pagehide', () => {
+        clearViewerMaxSession();
+        sandboxHistoryPushed = false; // in uscita dalla pagina non si tocca la cronologia
+        closeSandbox();
+    });
     
     // 👁️🛑 Controllo del tetto massimo al rientro: se già scaduto chiude subito anche dopo un rientro da background.
     document.addEventListener('visibilitychange', () => {
@@ -3858,6 +3909,21 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         });
     };
 
+    /**
+     * 📊 Dopo uno sblocco (PIN, Passkey, setup, sessione ripristinata) garantisce che manifesto
+     * e tabella risorse siano presenti, anche se il primo caricamento è fallito o è stato rimandato.
+     *
+     * @returns {void}
+     */
+    const restoreDashboardAfterUnlock = () => {
+        pendingManifestLoad = false;
+        if (manifestCache) {
+            renderStorageTable();
+        } else if (typeof runProtectedManifestLoader === 'function') {
+            runProtectedManifestLoader();
+        }
+    };
+
     // 🔓 Richiama questo helper appena il caveau viene sbloccato con PIN o Passkey
     /**
      * 🔓 Esegue l'eventuale caricamento del manifest accodato dopo lo sblocco del caveau.
@@ -3908,7 +3974,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             logToTerminal('success', `🟢🛡️ [ CAVEAU ] Caveau sbloccato e operativo\n` +
             `   └─ Stiva pronta per la consultazione`);
         }
-        flushPendingManifestLoad();
+        restoreDashboardAfterUnlock();
     };
 
     /**
@@ -4300,7 +4366,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
      *
      * @returns {Promise<void>}
      */
+    let storageRenderSequence = 0;
     const renderStorageTable = async () => {
+        const renderId = ++storageRenderSequence;
         const showCore = toggleCoreAssets ? toggleCoreAssets.checked : true;
 
         const coreAssetObjects = showCore ? getDefinedCoreAssets().map((url) => ({
@@ -4331,8 +4399,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             return url.includes(filterQuery) || type.includes(filterQuery) || category.includes(filterQuery);
         });
 
-        storageTbody.replaceChildren();
         if (filteredAssets.length === 0) {
+            storageTbody.replaceChildren();
             const emptyFrag = document.createDocumentFragment();
             const emptyTr = document.createElement('tr');
             const emptyTd = document.createElement('td');
@@ -4351,6 +4419,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 return { asset, location };
             })
         );
+
+        if (renderId !== storageRenderSequence) return; // superato da un aggiornamento più recente
 
         const fragment = document.createDocumentFragment();
         let countBunker = 0;
@@ -4442,7 +4512,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             fragment.appendChild(tr);
         }
 
-        storageTbody.appendChild(fragment);
+        storageTbody.replaceChildren(fragment);
         logToTerminal('vault', `🔎🗄️ [ STIVA ] Ispezione aggiornata (Bunker + Magazzino)\n` +
             `   ├─ Visualizzate: ${filteredAssets.length}\n` +
             `   ├─ 🟢 Bunker: ${countBunker}\n` +
@@ -4451,7 +4521,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     // 📦 Carica il manifesto protetto solo quando il caveau non è bloccato in fase di riapertura
+    let manifestLoadInFlight = false;
     loadProtectedManifestSafe(() => {
+        if (manifestLoadInFlight) return;
+        manifestLoadInFlight = true;
         // 🔄 Esegue una funzione asincrona interna per mantenere intatto l'await sul fetch del manifesto
         (async () => {
             try {
@@ -4485,6 +4558,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             `   ├─ File: ${getDefined_Manifest_Assets}\n` +
             `   └─ Dettaglio: ${err.message}`)
                 setStatusBadge('🚨📜🛒 Errore Manifesto', 'badge-error');
+            } finally {
+                manifestLoadInFlight = false;
             }
         })();
     });
