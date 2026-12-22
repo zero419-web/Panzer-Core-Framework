@@ -5298,7 +5298,7 @@ const routeFetchRequest = async (event, url, cleanPath) => {
         Array.isArray(CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY) &&
         CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY.includes(reqExt);
 
-    if (finalStrategy === 'NetworkFirst' || (isCoreAsset && !cached) || isNewInstallation || isVaultClosedCodeOnlineOnly) {
+    if (finalStrategy === 'NetworkFirst' || !cached || isNewInstallation || isVaultClosedCodeOnlineOnly) {
         const netRes = await fetchAndRevalidateFromNetwork(event, ctx, true);
         if (netRes !== null) {
             return netRes;
@@ -5358,6 +5358,19 @@ self.addEventListener('fetch', (event) => {
         }
     } catch (_) {
         return; // 🛑 Blocco difensivo in caso di URL telematico corrotto o non parsabile
+    }
+
+    // 🧰🌐 Pagina di servizio: SOLO RETE, mai letta né scritta in cache
+    if (url.pathname.includes('PANZER_BREAK_GLASS_VAULT_EXTRACTOR')) {
+        event.respondWith(
+            fetch(event.request, { cache: 'no-store' })
+                .then(injectSecurityHeaders)
+                .catch(() => new Response('Pagina di servizio disponibile solo online.', {
+                    status: 503,
+                    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+                }))
+        );
+        return;
     }
 
     event.respondWith(routeFetchRequest(event, url, cleanPath));
