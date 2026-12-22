@@ -357,8 +357,7 @@ export class PanzerVaultManager {
         const now = Date.now();
         // 🪟 Debounce più ampio: su mobile visibility+pageshow+focus arrivano a cascata.
         // Evita doppio handleVisibilityResume → doppio modale PIN.
-        const debounceMs = source === 'pageshow' ? 1500 : 800;
-        if (typeof this._lastResumeHandledAt === 'number' && (now - this._lastResumeHandledAt < debounceMs)) {
+        if (typeof this._lastResumeHandledAt === 'number' && (now - this._lastResumeHandledAt < 800)) {
             return;
         }
         this._lastResumeHandledAt = now;
@@ -1670,6 +1669,7 @@ export class PanzerSDK {
             // PWA
             './',
             './index.html',
+        './PANZER_BREAK_GLASS_VAULT_EXTRACTOR.html',
             './Panzer-Core-Framework_Logo_PA.svg',
             './js/app.js',
             './js/SDK.js',
@@ -2248,11 +2248,9 @@ export class PanzerSDK {
     _initCacheWatchdog() {
         this._watchdogFailures = 0;
 
-        let watchdogInFlight = false;
         const runWatchdogCheck = async (isImmediate = false) => {
             // 🛡️🐺 Salta il controllo se è in corso sync, purga, cambio PIN o se il wipe è già confermato
-            if (watchdogInFlight || !('caches' in window) || this._isSyncing || this._isPurging || this._wipeConfirmed || this._isChangingPin || this.vaultManager?._isChangingPin) return;
-            watchdogInFlight = true;
+            if (!('caches' in window) || this._isSyncing || this._isPurging || this._wipeConfirmed || this._isChangingPin || this.vaultManager?._isChangingPin) return;
 
             try {
                 const everSynced = localStorage.getItem('panzer_has_ever_synced') === 'true';
@@ -2264,7 +2262,6 @@ export class PanzerSDK {
                 });
 
                 if (!db) {
-                    watchdogInFlight = false;
                     if (everSynced) throw new Error("Database IndexedDB distrutto.");
                     return;
                 }
@@ -2283,7 +2280,6 @@ export class PanzerSDK {
 
                 // 🛡️ Se non c'è il caveau MA l'app era già stata sincronizzata in passato, è un WIPE!
                 if (!hasVault) {
-                    watchdogInFlight = false;
                     if (everSynced || this._isVaultArmed) {
                         throw new Error("Caveau IndexedDB svuotato o rimosso dopo la sincronizzazione.");
                     }
@@ -2291,7 +2287,6 @@ export class PanzerSDK {
                 }
                 
                 if (!this._sessionSynced && !everSynced) {
-                    watchdogInFlight = false;
                     return;
                 }
 
@@ -2314,10 +2309,8 @@ export class PanzerSDK {
                 }
 
                 this._watchdogFailures = 0;
-                watchdogInFlight = false;
 
             } catch (e) {
-                watchdogInFlight = false;
                 // 🛡️ TOCTOU: un check già in volo non deve scattare durante purga volontaria / wipe già confermato
                 if (this._isPurging || this._wipeConfirmed || this._isSyncing || this._isChangingPin || this.vaultManager?._isChangingPin) {
                     return;
@@ -2701,7 +2694,9 @@ export class PanzerSDK {
 
         if (!installEventTriggered) {
             if (!PWAisInstall) {
-                if (!window.matchMedia('(display-mode: standalone)').matches) {
+                const isInstalledPwa = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay']
+                    .some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches);
+                if (!isInstalledPwa) {
                     // 🔄 Alla riapertura scheda/PWA su Chrome mobile beforeinstallprompt può mancare senza essere in Incognito
                     // 🛠️ FIX: prima 'panzer_last_alive_v1' non veniva mai scritto → prevAlive sempre 0 → bypass SEMPRE attivo
                     // e il blocker Incognito non compariva mai. Ora un contesto di "riapertura" richiede che la stiva sia già
