@@ -3037,6 +3037,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                 activeSandboxPort.postMessage(msg);
                 return true;
             }
+            // Origine opaca (iframe sandbox senza allow-same-origin): '*' è l'unico target recapito.
             sandboxFrame.contentWindow.postMessage(msg, '*');
             return true;
         } catch (_) {
