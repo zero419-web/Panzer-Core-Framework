@@ -1925,6 +1925,17 @@ export class PanzerSDK {
         const targetId = cfg.blockerID || cfg.ID;
         if (!targetId || document.getElementById(targetId)) return;
 
+        // 🛡️ Evita sovrapposizione di blocker critici (purga volontaria vs wipe forzato vs incognito):
+        // se ne esiste già uno, non aprirne un secondo con ID diverso.
+        const criticalIds = [
+            this.incognitoBlocker && this.incognitoBlocker.ID,
+            this.cacheWipeBlocker && this.cacheWipeBlocker.ID,
+            this.purgeSuccessBlocker && this.purgeSuccessBlocker.ID
+        ].filter(Boolean);
+        if (criticalIds.some((id) => id !== targetId && document.getElementById(id))) {
+            return;
+        }
+
         document.body.style.overflow = 'hidden';
         if (document.documentElement) document.documentElement.style.overflow = 'hidden';
 
@@ -2298,7 +2309,10 @@ export class PanzerSDK {
                 this._watchdogFailures = 0;
 
             } catch (e) {
-                if (this._isSyncing || this._isChangingPin || this.vaultManager?._isChangingPin) return;
+                // 🛡️ TOCTOU: un check già in volo non deve scattare durante purga volontaria / wipe già confermato
+                if (this._isPurging || this._wipeConfirmed || this._isSyncing || this._isChangingPin || this.vaultManager?._isChangingPin) {
+                    return;
+                }
 
                 this._watchdogFailures++;
                 this.onLogMessage('warn', `⚠️🐺 SDK: Anomalia Cache ⚠️🗄️ Retry (${this._watchdogFailures}/3) -> [${e.message}]`);
@@ -2306,6 +2320,8 @@ export class PanzerSDK {
                 // 🛡️ Scatta solo se riceviamo l'input immediato OPPURE se si raggiungono esattamente 3 fallimenti consecutivi.
                 if (isImmediate || this._watchdogFailures >= 3) {
                     // 🛑🐺 Blocca ulteriori cicli del Watchdog una volta confermato il wipe
+                    // (ri-check immediato: evita doppio popup se la purga manuale è partita nel frattempo)
+                    if (this._isPurging || this._wipeConfirmed) return;
                     this._wipeConfirmed = true;
                     if (this._watchdogInterval) {
                         clearInterval(this._watchdogInterval);
@@ -2313,10 +2329,17 @@ export class PanzerSDK {
                     }
                     this.onLogMessage('error', `🚨🐺 SDK: Cancellazione stiva confermata -> [${e.message}]`);
                     
-                    sessionStorage.removeItem('panzer_active_session');
+                    // 🧹 Allineato alla purga volontaria: azzera TUTTI i flag di sessione subito,
+                    // non solo al click del blocker (evita race con initVaultCheck / modale PIN).
                     this._sessionSynced = false;
+                    this._isVaultArmed = false;
                     this._isSyncing = false;
                     this._watchdogFailures = 0;
+                    try {
+                        sessionStorage.removeItem('panzer_active_session');
+                        localStorage.removeItem('panzer_has_ever_synced');
+                        localStorage.removeItem('panzer_vault_synced');
+                    } catch (_) {}
                     
                     try {
                         await new Promise((res) => {
@@ -2325,9 +2348,18 @@ export class PanzerSDK {
                             req.onerror = () => res();
                         });
                     } catch (err) {}
+
+                    // 🔒 SW: azzera Master Key in RAM (prima mancava nel path forzato → chiave stale fino a reload)
+                    try {
+                        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                            navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
+                        }
+                    } catch (_) {}
                     
                     // 🧹🛡️ Chiude eventuali modali subordinati prima di mostrare il blocker di wipe
                     this._dismissSubordinateModals();
+                    // 🛡️ Ultimo guard: se nel frattempo è partita la purga manuale, non sovrapporre i popup
+                    if (this._isPurging) return;
                     this._showCacheWipeBlocker();
                 }
             }
@@ -2548,8 +2580,10 @@ export class PanzerSDK {
     async purgeVault() {
         if (!('caches' in window)) return;
         try {
-            // 🧹🛡️ Attiva il flag di purga e ferma il Watchdog per evitare falsi allarmi o sovrapposizioni
+            // 🧹🛡️ Attiva i flag di purga/wipe e ferma il Watchdog SUBITO (sincrono)
+            // per neutralizzare qualsiasi check già in volo e impedire il popup di wipe forzato.
             this._isPurging = true;
+            this._wipeConfirmed = true;
             if (this._watchdogInterval) {
                 clearInterval(this._watchdogInterval);
                 this._watchdogInterval = null;
@@ -2559,9 +2593,20 @@ export class PanzerSDK {
             
             this._sessionSynced = false;
             this._isVaultArmed = false;
-            sessionStorage.removeItem('panzer_active_session');
-            localStorage.removeItem('panzer_has_ever_synced');
-            localStorage.removeItem('panzer_vault_synced');
+            this._isSyncing = false;
+            try {
+                sessionStorage.removeItem('panzer_active_session');
+                localStorage.removeItem('panzer_has_ever_synced');
+                localStorage.removeItem('panzer_vault_synced');
+            } catch (_) {}
+
+            // 🔒 Prima LOCK_VAULT (Master Key + session key IDB ancora leggibili dal SW),
+            // poi distruzione storage client-side. Evita chiave stale in RAM e race con VAULT_LOCKED.
+            try {
+                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
+                }
+            } catch (_) {}
             
             // 🧹 Elimina tutte le cache
             const keys = await caches.keys();
@@ -2573,20 +2618,17 @@ export class PanzerSDK {
                 req.onsuccess = () => res();
                 req.onerror = () => res();
             });
-
-            // 🧹 Avvisa il Service Worker di azzerare la Master Key in RAM (sfrutta il comando esistente)
-            if (navigator.serviceWorker && navigator.serviceWorker.controller) {
-                navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
-            }
         } catch (err) {
-            // 🔄 Ripristina il flag solo se la purga fallisce prima del completamento
+            // 🔄 Ripristina i flag solo se la purga fallisce prima del completamento
             this._isPurging = false;
+            this._wipeConfirmed = false;
             this.onLogMessage('error', `❌🗑️ SDK: Errore durante la purga: ${err.message}`);
             return;
         }
         this.onLogMessage('success', '✅🗑️ SDK: Purga volontaria completata con successo.');
         
-        // 🛡️ Mantiene puliti i modali subordinati e mostra il blocker finale di purga
+        // 🛡️ Mantiene puliti i modali subordinati e mostra SOLO il blocker di purga volontaria
+        // (_wipeConfirmed resta true così il path forzato non può aprire il secondo popup)
         this._dismissSubordinateModals();
         this._showPurgeSuccessBlocker();
         this.onPurgeComplete();
