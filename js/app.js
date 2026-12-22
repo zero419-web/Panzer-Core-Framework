@@ -4458,7 +4458,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     const formatStorageStatus = (loc) => {
         if (loc.inBunker && loc.inUser) {
             return {
-                label: '🟣 Bunker + Magazzino',
+                label: '🟣🗄📦️ Bunker + Magazzino',
                 color: 'var(--accent-purple)',
                 title: 'Presente sia nel Bunker cifrato sia nel Magazzino in chiaro'
             };
@@ -4466,14 +4466,14 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         if (loc.inBunker) {
             const enc = loc.encryptedHeader === 'true' || loc.encryptedHeader === '1';
             return {
-                label: enc || loc.encryptedHeader == null ? '🟢 Bunker (cifrato)' : '🟢 Bunker',
+                label: enc || loc.encryptedHeader == null ? '🟢🗄️ Bunker' : '🟢 Bunker',
                 color: 'var(--accent-green)',
                 title: 'Presente nella cache principale cifrata (Bunker)'
             };
         }
         if (loc.inUser) {
             return {
-                label: '🔵 Magazzino (chiaro)',
+                label: '🔵📦 Magazzino',
                 color: 'var(--accent-blue)',
                 title: 'Presente solo nella cache utente in chiaro (Magazzino)'
             };
