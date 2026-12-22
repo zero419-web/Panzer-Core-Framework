@@ -304,13 +304,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             clearRetryTimer();
             retryTimer = setTimeout(() => {
                 if (disposed) return;
-                const sep = baseSrc.includes('?') ? '&' : '?';
-                mascot.src = `${baseSrc}${sep}_svg_retry=${cycle}_${Date.now()}`;
+                // Modifica 1: primo retry sull'URL pulito (allineato a precache/Cache-First); cache-busting solo dal 2° giro
+                mascot.src = cycle === 1
+                    ? baseSrc
+                    : `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}_svg_retry=${cycle}_${Date.now()}`;
             }, delay);
         };
 
         const onLoad = () => {
-            if (mascot.naturalWidth > 0) {
+            if (mascot.naturalWidth > 0 || mascot.complete) {
                 showMascot();
             } else {
                 scheduleOrFail();
@@ -325,8 +327,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (disposed) return;
             retryCount = 0;
             clearRetryTimer();
-            const sep = baseSrc.includes('?') ? '&' : '?';
-            mascot.src = `${baseSrc}${sep}_sw=${Date.now()}`;
+            // Modifica 2: riallinea alla chiave pulita del precache e ripristina se già valida
+            if (mascot.complete && mascot.naturalWidth > 0) {
+                showMascot();
+                return;
+            }
+            if (mascot.getAttribute('src') !== baseSrc) {
+                mascot.src = baseSrc;
+            } else {
+                mascot.load?.();
+            }
         };
 
         const cleanup = () => {
@@ -349,7 +359,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
         }
 
-        // Controllo iniziale: se già caricata ok, mostra subito; se già in errore, avvia i 3 cicli
         if (mascot.complete) {
             if (mascot.naturalWidth > 0) {
                 showMascot();
