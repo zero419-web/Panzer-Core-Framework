@@ -383,6 +383,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // PWA
         './',
         './index.html',
+        './PANZER_BREAK_GLASS_VAULT_EXTRACTOR.html',
         './Panzer-Core-Framework_Logo_PA.svg',
         './js/app.js',
         './js/SDK.js',
