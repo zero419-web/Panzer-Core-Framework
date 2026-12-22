@@ -3907,17 +3907,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             const vm = sdk && sdk.vaultManager;
             if (!vm) return;
 
-            // 🌐 Solo online: senza rete non si blocca nulla e non si apre nulla.
-            if (!navigator.onLine) {
-                renderUniversalNotice({
-                    kind: 'break_offline',
-                    priority: 'warning',
-                    detailText: '🧰📴 La pagina di servizio è disponibile solo online.'
-                });
-                logToTerminal('warn', '🧰📴 [ SERVIZIO ] Accesso negato: dispositivo offline');
-                return;
-            }
-
             pendingServiceUrl = btnBreak.href;
             pendingOpen = null;
             closeSandbox();
