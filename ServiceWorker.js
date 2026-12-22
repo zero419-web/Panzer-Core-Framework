@@ -6943,11 +6943,12 @@ const cleanUserCache = async (forceAll = false) => {
 };
 Object.freeze(cleanUserCache);
 
-/** v2.5
+/** v2.6
  * 🖥️🚨 INTERFACCIA DI CORTESIA: Generatore Statico Fallback Digitale (503).
  * Personalizzabile da app → SDK → SW (`UI_THEME.error` / SET_UI_THEME).
  * Colori bordo/SVG/testi/bottoni tematici + textarea segnalazione e mailto con nonce monouso.
- * @param {Blob|string|null} logoBlob - Blob del logo Ente; se null usa SVG di emergenza tematico.
+ * Include doppio fallback (SW + browser onerror) sull'SVG di emergenza.
+ * @param {Blob|string|null} logoBlob - Blob del logo Ente; se null o corrotto usa SVG di emergenza tematico.
  * @param {string} failedPath - URI della risorsa che ha generato il blocco.
  * @returns {Promise<Response>} HTML di cortesia con header di sicurezza.
  */
@@ -6958,28 +6959,41 @@ const generateErrorPage = async (logoBlob, failedPath) => {
     const borderCol = colors.boxBorder || '#ff4444';
     const headingCol = colors.heading || borderCol;
     const mutedCol = colors.textMuted || '#aaaaaa';
-    const svgStroke = colors.svgStroke || borderCol;
+    const rawSvgStroke = typeof colors.svgStroke === 'string' ? colors.svgStroke.trim() : '';
+    const svgStroke = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(rawSvgStroke)
+        ? rawSvgStroke
+        : (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(borderCol) ? borderCol : '#ff4444');
     const inputBg = colors.inputBg || '#111111';
     const inputBorder = colors.inputBorder || '#333333';
     const inputText = colors.inputText || '#ffffff';
     const btnBg = colors.btnBg || '#2563eb';
     const btnText = colors.btnText || '#ffffff';
 
-    const svgNewLogo = 'data:image/svg+xml;base64,' + btoa(
+    const svgRaw =
         '<svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="' + svgStroke +
         '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">' +
-        '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
-    );
+        '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+
+    let svgNewLogo;
+    try {
+        svgNewLogo = 'data:image/svg+xml;base64,' + btoa(svgRaw);
+    } catch (_) {
+        svgNewLogo = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgRaw);
+    }
+
     let imgContent = svgNewLogo;
 
-    if (typeof Blob !== 'undefined' && logoBlob instanceof Blob) {
+    if (typeof Blob !== 'undefined' && logoBlob instanceof Blob && logoBlob.size > 0) {
         try {
-            imgContent = await new Promise((res, rej) => {
+            const candidate = await new Promise((res, rej) => {
                 const r = new FileReader();
-                r.onloadend = () => (typeof r.result === 'string' && r.result ? res(r.result) : rej(new Error('EmptyDataUrl')));
+                r.onloadend = () => (typeof r.result === 'string' && r.result.startsWith('data:image/')
+                    ? res(r.result)
+                    : rej(new Error('InvalidImageDataUrl')));
                 r.onerror = () => rej(new Error('ReadFailed'));
                 r.readAsDataURL(logoBlob);
             });
+            imgContent = candidate;
         } catch (e) {
             if (typeof createCleanError === 'function') {
                 console.warn('⚠️ SW: ErrorPage B64 Not Blob...', createCleanError('AssetLoadingError', 'Fallimento decodifica risorsa grafica di fallback'));
@@ -6997,11 +7011,6 @@ const generateErrorPage = async (logoBlob, failedPath) => {
     try { decodedPath = decodeURIComponent(failedPath || '???').slice(0, maxPathLen); }
     catch (e) { decodedPath = 'URI non valido'; }
 
-    /**
-     * 🛡️🔤 Escape HTML per markup della pagina 503.
-     * @param {*} str
-     * @returns {string}
-     */
     const fallbackEscapeHtml = (str) => String(str)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -7021,13 +7030,21 @@ const generateErrorPage = async (logoBlob, failedPath) => {
     nonceBytes.fill(0);
 
     const scriptBody = (
-        '(function(){var used=false,btn=document.getElementById("rbtn"),ta=document.getElementById("rta");' +
+        '(function(){' +
+        'var img=document.getElementById("err-logo"),fb=' + JSON.stringify(svgNewLogo) + ';' +
+        'if(img){' +
+        'var applyFb=function(){if(img.src!==fb){img.onerror=null;img.src=fb;}};' +
+        'img.addEventListener("error",applyFb,{once:true});' +
+        'if(img.complete&&img.naturalWidth===0){applyFb();}' +
+        '}' +
+        'var used=false,btn=document.getElementById("rbtn"),ta=document.getElementById("rta");' +
         'if(!btn||!ta)return;var n=' + JSON.stringify(reportNonce) + ',subj=' + JSON.stringify(emailSubject) +
         ',to=' + JSON.stringify(emailTo) + ',path=' + JSON.stringify(decodedPath) + ';' +
         'btn.addEventListener("click",function(){if(used)return;used=true;btn.disabled=true;' +
         'var body=encodeURIComponent("Nonce: "+n+"\\nPath: "+path+"\\nUA: "+(navigator.userAgent||"")+"\\n\\n"+(ta.value||"").slice(0,2000));' +
         'try{location.href="mailto:"+encodeURIComponent(to)+"?subject="+encodeURIComponent(subj)+"&body="+body;}catch(_){}' +
-        'setTimeout(function(){used=false;btn.disabled=false;},1500);});})();'
+        'setTimeout(function(){used=false;btn.disabled=false;},1500);});' +
+        '})();'
     ).replace(/</g, '\\u003c');
 
     const html = '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">' +
@@ -7049,7 +7066,7 @@ const generateErrorPage = async (logoBlob, failedPath) => {
         ';color:' + inputText + ';border-radius:8px;padding:10px;font-family:inherit;font-size:0.9rem}' +
         'button{margin-top:10px;width:100%;padding:12px;border:none;border-radius:8px;background:' + btnBg +
         ';color:' + btnText + ';font-weight:700;font-size:0.95rem;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}' +
-        '</style></head><body><div class="box"><img src="' + imgContent + '" alt="Icona avviso">' +
+        '</style></head><body><div class="box"><img id="err-logo" src="' + imgContent + '" alt="Icona avviso">' +
         '<h2>' + headingIt + '</h2><h2>' + headingEn + '</h2><small>📄❌ ' + safePath + '</small>' +
         '<div class="report"><label for="rta">' + reportLabel + '</label>' +
         '<textarea id="rta" maxlength="2000" placeholder="' + reportPlaceholder + '"></textarea>' +
