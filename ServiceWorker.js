@@ -2,7 +2,7 @@
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
  * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
- * Fix: 699
+ * Fix: 666
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -2097,33 +2097,6 @@ const isValidBlob = async (input, contentType, expectedSize = 0, isEncrypted = f
 };
 Object.freeze(isValidBlob);
 
-/**
- * Combina due AbortSignal con fallback compatibile per WebView/browser datati
- * privi di AbortSignal.any().
- * @param {AbortSignal|null|undefined} sigA - Primo segnale di interruzione.
- * @param {AbortSignal|null|undefined} sigB - Secondo segnale di interruzione.
- * @returns {AbortSignal|null|undefined} Segnale combinato.
- */
-const combineSignals = (sigA, sigB) => {
-    if (!sigA) return sigB;
-    if (!sigB) return sigA;
-    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
-        return combineSignals(sigA, sigB);
-    }
-    const ctrl = new AbortController();
-    const onAbort = () => {
-        try { ctrl.abort(); } catch (_) {}
-    };
-    if (sigA.aborted || sigB.aborted) {
-        onAbort();
-    } else {
-        sigA.addEventListener('abort', onAbort, { once: true });
-        sigB.addEventListener('abort', onAbort, { once: true });
-    }
-    return ctrl.signal;
-};
-Object.freeze(combineSignals);
-
 /** v2.5
  * 🧲 SONDA TECNICA HEAD: Pre-ispezione preventiva delle risorse (Anti-MIME Sniffing).
  * Interroga l'endpoint remoto tramite metodo HEAD leggero per estrarre la dimensione nominale (Content-Length) ed il tipo MIME dichiarato dal server.
@@ -2163,7 +2136,7 @@ const performProbe = async (url, rules) => {
             cache: 'no-cache',
             mode: 'cors',
 			signal: syncAbortController ?
-					combineSignals(syncAbortController.signal, controller.signal) :
+					AbortSignal.any([syncAbortController.signal, controller.signal]) :
 					controller.signal
         });
         clearTimeout(timeoutId);
@@ -2308,7 +2281,7 @@ const smartDownload = async (url, cache, isCore = false, version = '', probeSize
             const timeoutId = setTimeout(() => controller.abort(), dynamicTimeout);
             try {
 				const fetchSignal = syncAbortController
-                ? combineSignals(syncAbortController?.signal, controller?.signal)
+                ? AbortSignal.any([syncAbortController?.signal, controller?.signal])
                 : controller?.signal;
                 const head = await fetch(url, {
 					method: 'HEAD',
@@ -2372,7 +2345,7 @@ const smartDownload = async (url, cache, isCore = false, version = '', probeSize
 			const timeoutId = setTimeout(() => controller.abort(), dynamicTimeout);
 
             const fetchSignal = syncAbortController
-                ? combineSignals(syncAbortController?.signal, controller?.signal)
+                ? AbortSignal.any([syncAbortController?.signal, controller?.signal])
                 : controller?.signal;
             try {
                 if (attempt > 0) await sleep(timeWaitSec * 1000);
@@ -2590,7 +2563,7 @@ const checkRealOnline = async (mode = 'fetch') => {
             method: 'HEAD',
             cache: 'no-store',
             mode: 'no-cors',signal: syncAbortController ?
-            combineSignals(syncAbortController?.signal, controller?.signal) :
+            AbortSignal.any([syncAbortController?.signal, controller?.signal]) :
             controller?.signal
         });
 
@@ -3809,7 +3782,7 @@ const runUniversalAssetScanner = async (
                 try {
                     const timeoutSignal = AbortSignal.timeout(2500);
                     const combinedSignal = syncAbortController ?
-                        combineSignals(syncAbortController.signal, timeoutSignal) :
+                        AbortSignal.any([syncAbortController.signal, timeoutSignal]) :
                         timeoutSignal;
                     const probe = await fetch(url, {
                         method: 'HEAD',
@@ -3870,7 +3843,7 @@ const handleIpcInitDb = async (payload) => {
 
     const localController = new AbortController();
     const combinedSignal = globalAbortController?.signal
-        ? combineSignals(globalAbortController.signal, localController.signal)
+        ? AbortSignal.any([globalAbortController.signal, localController.signal])
         : localController.signal;
     const localSyncController = {
         signal: combinedSignal,
@@ -4136,20 +4109,12 @@ const handleIpcInitDb = async (payload) => {
 
         let limit = getNetworkProfile(self.navigator).limit;
         List_File_Download = uniqueList.length;
-        let Ccheckonline = true;
-        let lastOnlineCheckTs = 0;
-        const ONLINE_RECHECK_TTL_MS = 2500;
+        const Ccheckonline = await checkRealOnline('sync');
 
         for (let i = 0; i < List_File_Download; i += limit) {
             if (syncAbortController?.signal.aborted) {
                 clearSyncKey();
                 return;
-            }
-
-            const nowCheckTs = Date.now();
-            if (i === 0 || (nowCheckTs - lastOnlineCheckTs) >= ONLINE_RECHECK_TTL_MS) {
-                Ccheckonline = await checkRealOnline('sync');
-                lastOnlineCheckTs = nowCheckTs;
             }
 
             if (!Ccheckonline || (limit === CONFIG.networkResilient.profiles['Verylow'].limit)) {
@@ -4705,7 +4670,7 @@ const fetchAndRevalidateFromNetwork = async (event, ctx, requireValid = false) =
         const controller = new AbortController();
         tId = setTimeout(() => controller.abort(), TIMEOUT_MS);
         const fetchSignal = globalAbortController
-            ? combineSignals(globalAbortController?.signal, controller?.signal)
+            ? AbortSignal.any([globalAbortController?.signal, controller?.signal])
             : controller?.signal;
 
         const networkResponse = await fetch(event.request, {
@@ -5803,7 +5768,7 @@ let failedPinAttempts = 0;
  * 🔑🗝️ DERIVAZIONE CHIAVE KEK (Key Encryption Key) :
  * Deriva una chiave crittografica simmetrica sicura a 256 bit dai byte grezzi del PIN utente
  * combinandoli con un Salt casuale tramite l'algoritmo standard industriale PBKDF2
- * (numero di iterazioni configurabile tramite CONFIG.PBKDF2_PIN_Interations, default 900000, SHA-256).
+ * (numero di iterazioni configurabile tramite CONFIG.PBKDF2_PIN_Interations, default 4500.000, SHA-256).
  * @param {Uint8Array} pinBytes - Array binario contenente i byte del PIN inserito dall'operatore.
  * @param {Uint8Array} salt - Vettore di salt crittografico casuale (16 byte) recuperato dal database.
  * @returns {Promise<CryptoKey>} L'istanza della chiave derivata utilizzata esclusivamente per il Key Wrapping.
@@ -6455,16 +6420,17 @@ const registerPinFailure = async (db) => {
     if (currentAttempts >= 3) {
         console.error("🚨 SW: 3 tentativi PIN falliti! Tabula Rasa totale di sicurezza.");
         encryptionKey = null;
-        vaultLockEpoch++;
-        try {
-            await Destroy_ALL_Caches("PIN_BRUTE_FORCE_DETECTED");
-            await new Promise((res) => {
-                const req = indexedDB.deleteDatabase("PWA_Vault");
-                req.onsuccess = () => res();
-                req.onerror = () => res();
-                req.onblocked = () => res();
-            });
-        } catch (_) {}
+        (async () => {
+            try {
+                await Destroy_ALL_Caches("PIN_BRUTE_FORCE_DETECTED");
+                await new Promise((res) => {
+                    const req = indexedDB.deleteDatabase("PWA_Vault");
+                    req.onsuccess = () => res();
+                    req.onerror = () => res();
+                    req.onblocked = () => res();
+                });
+            } catch (_) {}
+        })();
     }
     return currentAttempts;
 };
@@ -7136,6 +7102,19 @@ const generateUnlockPage = () => {
         prfLockedWarning: th.prfLockedWarning || '🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.'
     });
 
+    /**
+     * 🛡️🔤 Sanitizza una stringa destinata al template HTML della schermata di sblocco caveau
+     * codificando i caratteri speciali HTML per prevenire injection nel markup.
+     * @param {*} str - Valore testuale da codificare.
+     * @returns {string} Stringa con entità HTML sicure.
+     */
+    const escapeHtml = (str) => String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
     const stringsJson = JSON.stringify(UI_STRINGS).replace(/</g, '\\u003c');
 
     const script = `
@@ -7263,7 +7242,7 @@ const generateUnlockPage = () => {
   askStatus();
   ask();
   // 🔄 Se sessione valida → VAULT_STATUS_RESULT unlocked e reload immediato (niente form).
-  // Finestra estesa (50 x 60ms = 3000ms) per assorbire il cold-start/restore IDB su mobile.
+  // Finestra estesa (30 x 60ms = 1800ms) per assorbire il cold-start/restore IDB su mobile.
   var polls=0;
   var POLL_MAX=50;
   var POLL_MS=60;
