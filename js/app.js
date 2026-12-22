@@ -252,7 +252,7 @@ const buildUiThemePayload = () => Object.freeze({
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
 
-    // 🖼️ Fallback mascotte (CSP-safe): 3 cicli di verifica/retry prima di mostrare le emoji, con ripristino su load
+    // 🖼️ Fallback mascotte (CSP-safe): retry su path precache, successo solo se naturalWidth > 0
     (() => {
         const mascot = document.getElementById('PA-header-mascot');
         const fallback = document.getElementById('PA-header-mascot-fallback');
@@ -260,11 +260,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const MAX_RETRY_CYCLES = 3;
         const RETRY_DELAYS_MS = [400, 900, 1500];
+        // Chiave allineata al precache Cache-First: mai query-string di bust
         const baseSrc = (mascot.getAttribute('src') || './Panzer-Core-Framework_Logo_PA.svg').split('?')[0];
 
         let retryCount = 0;
         let retryTimer = null;
         let disposed = false;
+        let loadGen = 0; // ignora load/error di un src superato
 
         const clearRetryTimer = () => {
             if (retryTimer !== null) {
@@ -272,6 +274,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 retryTimer = null;
             }
         };
+
+        /** Successo solo se l'immagine ha pixel reali (mai fidarsi di complete da solo). */
+        const isMascotValid = () =>
+            mascot.complete && mascot.naturalWidth > 0 && mascot.naturalHeight > 0;
 
         const showMascot = () => {
             if (disposed) return;
@@ -284,42 +290,52 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const showFallback = () => {
             if (disposed) return;
+            clearRetryTimer();
             mascot.style.display = 'none';
             fallback.classList.add('visible');
             fallback.removeAttribute('aria-hidden');
         };
 
+        /** Riassegna sempre il path precache pulito (forza nuovo fetch se serve). */
+        const forceBaseSrc = () => {
+            loadGen += 1;
+            // remove + set: evita che alcuni browser ignorino lo stesso src
+            mascot.removeAttribute('src');
+            mascot.src = baseSrc;
+        };
+
         const scheduleOrFail = () => {
             if (disposed) return;
             if (retryCount >= MAX_RETRY_CYCLES) {
-                clearRetryTimer();
                 showFallback();
                 return;
             }
 
             const delay = RETRY_DELAYS_MS[retryCount] ?? 1500;
-            const cycle = retryCount + 1;
-            retryCount = cycle;
+            retryCount += 1;
 
             clearRetryTimer();
             retryTimer = setTimeout(() => {
                 if (disposed) return;
-                // Modifica 1: primo retry sull'URL pulito (allineato a precache/Cache-First); cache-busting solo dal 2° giro
-                mascot.src = cycle === 1
-                    ? baseSrc
-                    : `${baseSrc}${baseSrc.includes('?') ? '&' : '?'}_svg_retry=${cycle}_${Date.now()}`;
+                // Sempre baseSrc: niente ?_svg_retry (rompe Cache-First / precache)
+                forceBaseSrc();
             }, delay);
         };
 
         const onLoad = () => {
-            if (mascot.naturalWidth > 0 || mascot.complete) {
+            if (disposed) return;
+            // Evento load di un ciclo precedente: ignora
+            // (loadGen non è legato all'evento; validiamo solo lo stato attuale)
+            if (isMascotValid()) {
                 showMascot();
             } else {
+                // complete ma senza pixel → trattalo come fallimento
                 scheduleOrFail();
             }
         };
 
         const onError = () => {
+            if (disposed) return;
             scheduleOrFail();
         };
 
@@ -327,16 +343,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (disposed) return;
             retryCount = 0;
             clearRetryTimer();
-            // Modifica 2: riallinea alla chiave pulita del precache e ripristina se già valida
-            if (mascot.complete && mascot.naturalWidth > 0) {
+            if (isMascotValid()) {
                 showMascot();
                 return;
             }
-            if (mascot.getAttribute('src') !== baseSrc) {
-                mascot.src = baseSrc;
-            } else {
-                mascot.load?.();
-            }
+            // SW ha preso controllo / precache aggiornato: riallinea alla chiave pulita
+            forceBaseSrc();
         };
 
         const cleanup = () => {
@@ -359,13 +371,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
         }
 
+        // Stato iniziale: già in cache / già fallita / ancora in volo
         if (mascot.complete) {
-            if (mascot.naturalWidth > 0) {
+            if (isMascotValid()) {
                 showMascot();
             } else {
                 scheduleOrFail();
             }
         }
+        // se !complete: aspetta load o error dagli listener
     })();
 
     window.addEventListener('beforeunload', () => { });
