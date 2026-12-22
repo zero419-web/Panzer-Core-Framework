@@ -5,6 +5,7 @@
  * Perito Informatico / Idoneo ASMEL 2025
  * 
  * * 📜 License: EUPL-1.2
+ * 🔗 Parity: index_2.html (data-panzer-sdk="SDK_2.js")
  */
 
 /**

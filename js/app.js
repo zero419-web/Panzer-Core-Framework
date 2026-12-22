@@ -3673,34 +3673,26 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         closeSandbox();
     });
     
-    // 👁️🛑 Controllo del tetto massimo al rientro: se già scaduto chiude subito anche dopo un rientro da background.
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') checkViewerMaxOnResume();
-    });
+    // 👁️🛑📡 Rientro in primo piano unificato: verifica tetto massimo visore e riallineamento Caveau.
+    const handleForegroundResume = () => {
+        if (document.visibilityState !== 'visible') return;
+        checkViewerMaxOnResume();
+        handleForegroundVaultResume();
+    };
+    document.addEventListener('visibilitychange', handleForegroundResume);
     window.addEventListener('pageshow', checkViewerMaxOnResume);
-
-    /**
-     * 👁️📡 Listener di visibilità della scheda / PWA.
-     * Al ritorno in primo piano verifica se il Caveau era stato chiuso in background
-     * per mostrare il log di bonifica RAM e aprire il modale PIN o Passkey.
-     */
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            // 🔓 Riallinea stato, log e modale di sblocco al rientro in primo piano
-            handleForegroundVaultResume();
-        }
-    });
 
     // 👆 Attività nella cornice del visore (zoom, chiudi): riarma il timer di pulizia.
     sandboxModal.addEventListener('pointerdown', () => armViewerTimer(true), { passive: true });
 
-    // 💓 Attività dentro l'iframe opaco (segnalata da sandbox_viewer.js): riarma timer visore e blocco interfaccia.
+    // 💓 Fallback su window solo se la porta MessageChannel dedicata non è attiva.
     window.addEventListener('message', (event) => {
+        if (activeSandboxPort) return;
         if (!sandboxFrame || event.source !== sandboxFrame.contentWindow) return;
         const d = event.data;
         if (!d || typeof d !== 'object' || d.type !== 'PANZER_ACTIVITY') return;
         if (!activeSandboxNonce || d.nonce !== activeSandboxNonce) return;
-        armViewerTimer(true); // attività reale nel visore: la scadenza del visore è a inattività, quindi si sposta
+        armViewerTimer(true);
         if (sdk && sdk.vaultManager) sdk.vaultManager.resetInactivityTimer();
     });
 
