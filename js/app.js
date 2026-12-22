@@ -891,6 +891,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let sessionStatusAt = 0;
     let sessionUnlocked = false;
     let sessionStatusKnown = false; // true dopo la prima risposta valida del SW (evita il falso "Caveau chiuso" all'avvio)
+    let sessionStatusInFlight = false;
     // 🙈 Dopo blocco in background (60s): VIETATO mostrare "Caveau Chiuso". Solo PIN.
     // Si azzera solo dopo sblocco riuscito (markSessionOpenNow).
     let blockCaveauChiusoAfterBackground = false;
@@ -1239,12 +1240,33 @@ document.addEventListener('DOMContentLoaded', async () => {
      * @param {string} cardId - Identificativo DOM della card.
      * @returns {void}
      */
+    const hasActiveBlockingOverlay = () => {
+        const ids = [
+            UNIVERSAL_NOTICE_BLOCKER_ID,
+            VAULT_LOCKED_NOTICE_ID,
+            VAULT_CLOSED_CARD_ID,
+            SESSION_ACTIVITY_CARD_ID,
+            INCOGNITO_MODAL_THEME.blockerID,
+            CACHE_WIPE_MODAL_THEME.blockerID,
+            PURGE_SUCCESS_MODAL_THEME.blockerID
+        ];
+        if (ids.some((id) => Boolean(document.getElementById(id)))) return true;
+        const pinModal = document.getElementById('PA-pin-manager-modal');
+        return Boolean(pinModal && pinModal.style.display && pinModal.style.display !== 'none');
+    };
+
+    const restoreScrollIfUnlocked = () => {
+        if (!hasActiveBlockingOverlay()) {
+            document.body.style.overflow = '';
+            document.documentElement.style.overflow = '';
+        }
+    };
+
     const dismissCard = (cardId) => {
         const card = document.getElementById(cardId);
         if (!card) return;
         card.remove();
-        document.body.style.overflow = '';
-        document.documentElement.style.overflow = '';
+        restoreScrollIfUnlocked();
     };
 
     /**
@@ -1254,9 +1276,12 @@ document.addEventListener('DOMContentLoaded', async () => {
      * @returns {void}
      */
     const refreshSessionStatus = (vm) => {
+        if (sessionStatusInFlight) return;
+        sessionStatusInFlight = true;
         sessionStatusAt = Date.now();
         vm.checkStatus((status) => {
-            if (!status || status.timedOut) return; // nessuna risposta: stato ignoto, si riprova
+            sessionStatusInFlight = false;
+            if (!status || status.timedOut) { sessionStatusInFlight = false; return; } // nessuna risposta: stato ignoto, si riprova
             const unlocked = !!status.unlocked;
             sessionStatusKnown = true;
             // 🛡️🧹 Evita di mostrare "Caveau Chiuso" durante purga/wipe, blocco in background
@@ -1927,8 +1952,10 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
             });
             if (sdk && sdk.vaultManager) {
                 sdk.vaultManager._isChangingPin = false;
+                sdk.vaultManager._isUnlockPromptActive = false;
             }
             pinModal.style.display = 'none';
+            restoreScrollIfUnlocked();
         };
 
 
@@ -3559,7 +3586,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         sandboxHistoryPushed = false;
         // Prima si scarta il frame (con le sue eventuali voci di cronologia), poi si torna indietro.
         replaceSandboxFrame(null);
-        if (shouldPopHistory) {
+        if (shouldPopHistory && (!document.visibilityState || document.visibilityState === 'visible')) {
             try {
                 if (window.history.state && window.history.state.panzerViewer) {
                     ignoreNextPopstate = true;
@@ -4005,6 +4032,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         modal.style.display = 'none';
         modal.replaceChildren();
         delete modal.dataset.mode;
+        restoreScrollIfUnlocked();
         return true;
     };
 
@@ -4080,12 +4108,17 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
      *    poi modale di sblocco con auto-chiusura se la sessione rientra.
      */
     let vaultCheckRunning = false;
+    let vaultCheckStartedAt = 0;
     let startupRecheckCycles = 0;
     const initVaultCheck = () => {
-        if (vaultCheckRunning || !sdk || !sdk.vaultManager || typeof sdk.vaultManager.checkStatus !== 'function') {
+        if (vaultCheckRunning && (Date.now() - vaultCheckStartedAt) < 25000) {
+            return;
+        }
+        if (!sdk || !sdk.vaultManager || typeof sdk.vaultManager.checkStatus !== 'function') {
             return;
         }
         vaultCheckRunning = true;
+        vaultCheckStartedAt = Date.now();
         // 🛡️🚫 Non aprire il modale PIN se è già presente un blocker critico (Wipe o Purga)
         const hasCriticalBlocker = Boolean(
             document.getElementById('PA_popup_CacheWipe') ||
@@ -4195,8 +4228,12 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     initVaultCheck();
     
     window.addEventListener('pageshow', (event) => {
-        if (event.persisted) {
-            initVaultCheck();
+        if (event.persisted && !vaultCheckRunning) {
+            const modal = document.getElementById('PA-pin-manager-modal');
+            const modalOpen = Boolean(modal && modal.style.display && modal.style.display !== 'none');
+            if (!modalOpen && !sessionUnlocked) {
+                initVaultCheck();
+            }
         }
     });
 
