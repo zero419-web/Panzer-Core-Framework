@@ -1,5 +1,5 @@
 {
-  "background_color": "#050505",
+  "background_color": "#003366",
   "dir": "auto",
   "display": "standalone",
   "name": "Panzer PA PoC - Resilienza e Sicurezza",
@@ -8,7 +8,7 @@
   "orientation": "portrait",
   "start_url": "./index.html",
   "scope": "./",
-  "theme_color": "#d4af37",
+  "theme_color": "#0066CC",
   "lang": "it",
   "id": "PANZER_PA_ENGINE_POC",
   "categories": [
