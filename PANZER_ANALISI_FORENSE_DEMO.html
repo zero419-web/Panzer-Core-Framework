@@ -1527,7 +1527,7 @@
           const secs = readUint32BE(block28, TS_OFFSET);
           const d = new Date(Date.UTC(2020, 0, 1, 0, 0, 0) + secs * 1000);
           const dt = pad2(d.getUTCDate()) + '/' + pad2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear() +
-            ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
+            ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds()) + ' UTC';
           const summary = OS_LABELS[osIdx] + ' ' + (touch ? 'Touch' : 'Desktop') + ' ' + (cores > 0 ? cores + 'c' : 'na-c');
           return {
             ente,
@@ -6874,10 +6874,9 @@ window.addEventListener('DOMContentLoaded', () => {
         if (mCell && /^[0-9A-F]{8}$/.test(mCell[1].toUpperCase())) {
             return mCell[1].toUpperCase();
         }
-        if (latestRow) return '';
-        const mBody = (document.body ? document.body.textContent || '' : '').match(/\bDEV-ID[:\s]*([0-9A-Fa-f]{8})\b/i);
-        const candidate = mBody ? mBody[1].toUpperCase() : '';
-        return /^[0-9A-F]{8}$/.test(candidate) ? candidate : '';
+        // Nessun fallback sul testo della pagina (registro di audit incluso): dopo una bonifica
+        // non deve restare alcun DEV-ID "estratto" con cui confrontare il calcolo Break-Glass.
+        return '';
     };
 
     let hasComputedDevId = false;
@@ -7071,7 +7070,16 @@ window.addEventListener('DOMContentLoaded', () => {
             updateVerifyBtnState();
             return;
         }
-        const expected = await computeExpectedDevId(pinVal);
+        let expected;
+        try {
+            if (!(window.crypto && window.crypto.subtle)) throw new Error('Web Crypto non disponibile (serve https:// o file://)');
+            expected = await computeExpectedDevId(pinVal);
+        } catch (err) {
+            wipePin();
+            resultBox.textContent = '❌ Calcolo non riuscito: ' + String(err && err.message ? err.message : err);
+            resultBox.style.borderColor = '#f87171';
+            return;
+        }
         wipePin();
         resultBox.dataset.expectedDevId = expected;
         syncAuditWithExtracted(expected);

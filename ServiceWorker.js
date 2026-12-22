@@ -6040,7 +6040,14 @@ Object.freeze(ensureSessionRestored);
  * @returns {Promise<boolean>}
  */
 const ensureUnlockedOrRestoreSession = async () => {
-    if (encryptionKey !== null) return true;
+    if (encryptionKey !== null) {
+        // null = scaduta; false = errore I/O, tengo la chiave
+        if (await sessionKeyStore.get() !== null) return true;
+        encryptionKey = null;
+        lastVaultCheck = 0;
+        sessionRestorePromise = null;
+        return false;
+    }
     try { await ensureSessionRestored(); } catch (_) {}
     if (encryptionKey !== null) return true;
     try {
