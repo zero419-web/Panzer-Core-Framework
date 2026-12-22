@@ -383,7 +383,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         // PWA
         './',
         './index.html',
-        './PANZER_BREAK_GLASS_VAULT_EXTRACTOR.html',
         './Panzer-Core-Framework_Logo_PA.svg',
         './js/app.js',
         './js/SDK.js',
@@ -3907,6 +3906,17 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             e.preventDefault();
             const vm = sdk && sdk.vaultManager;
             if (!vm) return;
+
+            // 🌐 Solo online: senza rete non si blocca nulla e non si apre nulla.
+            if (!navigator.onLine) {
+                renderUniversalNotice({
+                    kind: 'break_offline',
+                    priority: 'warning',
+                    detailText: '🧰📴 La pagina di servizio è disponibile solo online.'
+                });
+                logToTerminal('warn', '🧰📴 [ SERVIZIO ] Accesso negato: dispositivo offline');
+                return;
+            }
 
             pendingServiceUrl = btnBreak.href;
             pendingOpen = null;
