@@ -2262,53 +2262,130 @@ export class PanzerSDK {
         }
     }
     
-    /** v4.4
+    /** v4.5
      * 🐺 Watchdog Wipe Cache.
+     * - Timeout su IndexedDB (mobile: open può restare appeso → busy forever).
+     * - Al rientro in primo piano: check IMMEDIATO (1 fallimento basta), non solo poll 3×5s.
+     * - Flag in-memory _isVaultArmed / _sessionSynced restano validi anche se localStorage è azzerato a caldo.
      * @private
      */
     _initCacheWatchdog() {
         this._watchdogFailures = 0;
+
+        /**
+         * 🔎 Apre PWA_Vault con timeout; distingue "assente" da "bloccato/timeout".
+         * @returns {Promise<{db: IDBDatabase|null, missing: boolean, timedOut: boolean}>}
+         */
+        const openVaultDbProbe = () => new Promise((resolve) => {
+            let settled = false;
+            let upgradeSeen = false;
+            const finish = (result) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(result);
+            };
+            const timer = setTimeout(() => {
+                finish({ db: null, missing: false, timedOut: true });
+            }, 2500);
+
+            try {
+                const req = indexedDB.open('PWA_Vault', 1);
+                req.onupgradeneeded = () => {
+                    upgradeSeen = true;
+                    try { req.transaction.abort(); } catch (_) {}
+                };
+                req.onsuccess = () => {
+                    const db = req.result;
+                    if (upgradeSeen) {
+                        try { db.close(); } catch (_) {}
+                        // 🛡️ DB non esisteva: abort dell'upgrade → trattalo come missing
+                        finish({ db: null, missing: true, timedOut: false });
+                        return;
+                    }
+                    finish({ db, missing: false, timedOut: false });
+                };
+                req.onerror = () => {
+                    finish({ db: null, missing: upgradeSeen, timedOut: false });
+                };
+                req.onblocked = () => {
+                    // 📱 Su mobile un'altra scheda può bloccare: non è wipe, ma non bloccare il watchdog
+                    finish({ db: null, missing: false, timedOut: true });
+                };
+            } catch (_) {
+                finish({ db: null, missing: false, timedOut: true });
+            }
+        });
+
+        /**
+         * 🔑 Verifica presenza wrapped_master_key (timeout breve).
+         * @param {IDBDatabase} db
+         * @returns {Promise<boolean>}
+         */
+        const hasWrappedKey = (db) => new Promise((resolve) => {
+            let done = false;
+            const doneOnce = (v) => {
+                if (done) return;
+                done = true;
+                clearTimeout(t);
+                try { db.close(); } catch (_) {}
+                resolve(v);
+            };
+            const t = setTimeout(() => doneOnce(false), 2000);
+            try {
+                const tx = db.transaction('keys', 'readonly');
+                const store = tx.objectStore('keys');
+                const req = store.get('wrapped_master_key');
+                req.onsuccess = () => doneOnce(!!req.result);
+                req.onerror = () => doneOnce(false);
+                tx.onabort = () => doneOnce(false);
+            } catch (_) {
+                doneOnce(false);
+            }
+        });
 
         const runWatchdogCheck = async (isImmediate = false) => {
             // 🛡️🐺 Salta il controllo se è in corso sync, purga, cambio PIN o se il wipe è già confermato
             if (!('caches' in window) || this._isSyncing || this._isPurging || this._wipeConfirmed || this._isChangingPin || this.vaultManager?._isChangingPin) return;
 
             try {
-                const everSynced = localStorage.getItem('panzer_has_ever_synced') === 'true';
+                let everSynced = false;
+                try {
+                    everSynced = localStorage.getItem('panzer_has_ever_synced') === 'true';
+                } catch (_) {
+                    everSynced = false;
+                }
+                // 🧠 In-memory: dopo un clear "a caldo" di localStorage la sessione sa ancora di essere armata
+                const wasArmed = everSynced || this._isVaultArmed || this._sessionSynced;
 
-                const db = await new Promise((res) => {
-                    const req = indexedDB.open("PWA_Vault", 1);
-                    req.onupgradeneeded = () => req.transaction.abort();
-                    req.onsuccess = () => res(req.result);
-                    req.onerror = () => res(null);
-                });
+                const probe = await openVaultDbProbe();
 
-                if (!db) {
-                    if (everSynced) throw new Error("Database IndexedDB distrutto.");
+                if (probe.timedOut) {
+                    // 📱 Timeout/blocked: non è prova di wipe; al prossimo ciclo si riprova
+                    if (wasArmed && isImmediate) {
+                        this.onLogMessage('warn', '⚠️🐺 SDK: Probe IndexedDB in timeout/blocked al rientro — ritento al prossimo ciclo.');
+                    }
                     return;
                 }
-                
-                let hasVault = false;
-                await new Promise((res) => {
-                    try {
-                        const tx = db.transaction("keys", "readonly");
-                        const store = tx.objectStore("keys");
-                        const req = store.get("wrapped_master_key");
-                        req.onsuccess = () => { hasVault = !!req.result; res(); };
-                        req.onerror = () => res();
-                    } catch (_) { res(); }
-                    finally { try { db.close(); } catch(_){} }
-                });
+
+                if (probe.missing || !probe.db) {
+                    if (wasArmed) {
+                        throw new Error('Database IndexedDB distrutto o assente dopo sincronizzazione.');
+                    }
+                    return;
+                }
+
+                const hasVault = await hasWrappedKey(probe.db);
 
                 // 🛡️ Se non c'è il caveau MA l'app era già stata sincronizzata in passato, è un WIPE!
                 if (!hasVault) {
-                    if (everSynced || this._isVaultArmed) {
-                        throw new Error("Caveau IndexedDB svuotato o rimosso dopo la sincronizzazione.");
+                    if (wasArmed) {
+                        throw new Error('Caveau IndexedDB svuotato o rimosso dopo la sincronizzazione.');
                     }
                     return; // Altrimenti è davvero il setup iniziale
                 }
-                
-                if (!this._sessionSynced && !everSynced) {
+
+                if (!wasArmed) {
                     return;
                 }
 
@@ -2320,14 +2397,14 @@ export class PanzerSDK {
                 }
 
                 if (!targetCacheName) {
-                    throw new Error("Stiva Cache rimossa dal browser.");
+                    throw new Error('Stiva Cache rimossa dal browser.');
                 }
 
                 const cache = await caches.open(targetCacheName);
                 const cacheKeys = await cache.keys();
 
                 if (cacheKeys.length === 0) {
-                    throw new Error("Stiva_vuota.");
+                    throw new Error('Stiva_vuota.');
                 }
 
                 this._watchdogFailures = 0;
@@ -2341,7 +2418,8 @@ export class PanzerSDK {
                 this._watchdogFailures++;
                 this.onLogMessage('warn', `⚠️🐺 SDK: Anomalia Cache ⚠️🗄️ Retry (${this._watchdogFailures}/3) -> [${e.message}]`);
 
-                // 🛡️ Scatta solo se riceviamo l'input immediato OPPURE se si raggiungono esattamente 3 fallimenti consecutivi.
+                // 🛡️ Scatta se: check immediato (foreground/pageshow) OPPURE 3 fallimenti consecutivi sul poll.
+                // Su mobile i timer in background sono congelati: senza isImmediate il popup non compariva.
                 if (isImmediate || this._watchdogFailures >= 3) {
                     // 🛑🐺 Blocca ulteriori cicli del Watchdog una volta confermato il wipe
                     // (ri-check immediato: evita doppio popup se la purga manuale è partita nel frattempo)
@@ -2352,7 +2430,7 @@ export class PanzerSDK {
                         this._watchdogInterval = null;
                     }
                     this.onLogMessage('error', `🚨🐺 SDK: Cancellazione stiva confermata -> [${e.message}]`);
-                    
+
                     // 🧹 Allineato alla purga volontaria: azzera TUTTI i flag di sessione subito,
                     // non solo al click del blocker (evita race con initVaultCheck / modale PIN).
                     this._sessionSynced = false;
@@ -2364,10 +2442,10 @@ export class PanzerSDK {
                         localStorage.removeItem('panzer_has_ever_synced');
                         localStorage.removeItem('panzer_vault_synced');
                     } catch (_) {}
-                    
+
                     try {
                         await new Promise((res) => {
-                            const req = indexedDB.deleteDatabase("PWA_Vault");
+                            const req = indexedDB.deleteDatabase('PWA_Vault');
                             req.onsuccess = () => res();
                             req.onerror = () => res();
                             req.onblocked = () => res();
@@ -2380,7 +2458,7 @@ export class PanzerSDK {
                             navigator.serviceWorker.controller.postMessage({ type: 'LOCK_VAULT' });
                         }
                     } catch (_) {}
-                    
+
                     // 🧹🛡️ Chiude eventuali modali subordinati prima di mostrare il blocker di wipe
                     this._dismissSubordinateModals();
                     // 🛡️ Ultimo guard: se nel frattempo è partita la purga manuale, non sovrapporre i popup
@@ -2391,21 +2469,44 @@ export class PanzerSDK {
         };
 
         let busy = false;
-        const runOnce = async () => {
-            if (busy) return;
+        let busySince = 0;
+        const BUSY_STALE_MS = 8000; // 📱 se un check resta appeso, sblocca il watchdog
+
+        const runOnce = async (immediate = false) => {
+            const now = Date.now();
+            if (busy) {
+                if (busySince && (now - busySince) > BUSY_STALE_MS) {
+                    busy = false;
+                    busySince = 0;
+                } else {
+                    return;
+                }
+            }
             busy = true;
-            try { await runWatchdogCheck(false); } finally { busy = false; }
+            busySince = now;
+            try {
+                await runWatchdogCheck(immediate);
+            } finally {
+                busy = false;
+                busySince = 0;
+            }
         };
 
-        // Avvio intervallo a 5 secondi
-        this._watchdogInterval = setInterval(runOnce, 5000);
+        // Avvio intervallo a 5 secondi (poll soft: 3 fallimenti)
+        this._watchdogInterval = setInterval(() => { runOnce(false); }, 5000);
+
+        // 📱 Desktop+mobile: al rientro in primo piano verifica SUBITO (1 anomalia → blocker)
+        const onForegroundProbe = (source) => {
+            if (document.visibilityState && document.visibilityState !== 'visible') return;
+            this.onLogMessage('info', `👁️ SDK: PWA attiva (${source}). Verifica stiva immediata...`);
+            runOnce(true);
+        };
 
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                this.onLogMessage('info', '👁️ SDK: PWA attiva. Verifica stiva...');
-                runOnce();
-            }
+            if (document.visibilityState === 'visible') onForegroundProbe('visibilitychange');
         });
+        window.addEventListener('pageshow', () => onForegroundProbe('pageshow'));
+        window.addEventListener('focus', () => onForegroundProbe('focus'));
     }
 
     /**

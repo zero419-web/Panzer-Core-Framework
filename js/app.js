@@ -474,6 +474,94 @@ document.addEventListener('DOMContentLoaded', async () => {
     const terminalOutput = document.getElementById('PA-terminal-output');
     const storageTbody = document.getElementById('PA-storage-tbody');
     const storageSearch = document.getElementById('PA-storage-search');
+
+    // 📖 Legenda stati storage (Bunker / Magazzino) — collassabile 🔺/🔻
+    (() => {
+        if (!storageTbody) return;
+        const table = storageTbody.closest('table') || storageTbody.parentElement;
+        const host = table ? table.parentElement : storageTbody.parentElement;
+        if (!host || document.getElementById('PA-storage-legend')) return;
+
+        const legend = document.createElement('div');
+        legend.id = 'PA-storage-legend';
+        legend.style.cssText = 'margin: 8px 0 12px; font-size: 0.85rem; color: var(--text-muted, #94a3b8); user-select: none;';
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.id = 'PA-storage-legend-toggle';
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        toggleBtn.setAttribute('aria-controls', 'PA-storage-legend-body');
+        toggleBtn.style.cssText = [
+            'display: inline-flex',
+            'align-items: center',
+            'gap: 6px',
+            'background: transparent',
+            'border: 1px solid var(--border-subtle, #475569)',
+            'border-radius: 8px',
+            'color: var(--text-secondary, #cbd5e1)',
+            'padding: 6px 10px',
+            'cursor: pointer',
+            'font: inherit',
+            'font-size: 0.85rem',
+            'touch-action: manipulation'
+        ].join(';');
+
+        const iconSpan = document.createElement('span');
+        iconSpan.id = 'PA-storage-legend-icon';
+        iconSpan.textContent = '🔻';
+        iconSpan.setAttribute('aria-hidden', 'true');
+
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = 'Legenda stati storage';
+
+        toggleBtn.appendChild(iconSpan);
+        toggleBtn.appendChild(labelSpan);
+
+        const body = document.createElement('div');
+        body.id = 'PA-storage-legend-body';
+        body.hidden = true;
+        body.style.cssText = 'margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: rgba(15, 23, 42, 0.55); border: 1px solid var(--border-subtle, #334155); line-height: 1.55;';
+
+        const lines = [
+            ['🟢', 'Bunker (cifrato) = stiva protetta'],
+            ['🔵', 'Magazzino (chiaro) = cache pubblica'],
+            ['🟣', 'Bunker + Magazzino'],
+            ['🔴', 'Assente = non in cache']
+        ];
+        lines.forEach(([emoji, textLine]) => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display: flex; gap: 8px; align-items: flex-start;';
+            const em = document.createElement('span');
+            em.textContent = emoji;
+            em.style.cssText = 'flex: 0 0 auto;';
+            const tx = document.createElement('span');
+            tx.textContent = textLine;
+            row.appendChild(em);
+            row.appendChild(tx);
+            body.appendChild(row);
+        });
+
+        let expanded = false;
+        const setExpanded = (next) => {
+            expanded = next;
+            body.hidden = !expanded;
+            iconSpan.textContent = expanded ? '🔺' : '🔻';
+            toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        };
+        toggleBtn.addEventListener('click', () => setExpanded(!expanded));
+
+        legend.appendChild(toggleBtn);
+        legend.appendChild(body);
+
+        if (table && table.parentElement === host) {
+            host.insertBefore(legend, table);
+        } else if (storageSearch && storageSearch.parentElement) {
+            storageSearch.parentElement.insertBefore(legend, storageSearch.nextSibling);
+        } else {
+            host.insertBefore(legend, host.firstChild);
+        }
+    })();
+
     const toggleCoreAssets = document.getElementById('PA-toggle-core-assets');
     const btnRefreshCoreTable = document.getElementById('PA-btn-refresh-core-table');
 
