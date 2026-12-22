@@ -874,6 +874,7 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
     async _verifyVaultIntegrity() {
         const dbExists = await new Promise((res) => {
             const req = indexedDB.open("PWA_Vault", 1);
+            req.onupgradeneeded = () => req.transaction.abort();
             req.onsuccess = () => {
                 const db = req.result;
                 let hasStore = db.objectStoreNames.contains("keys");
@@ -1789,6 +1790,22 @@ export class PanzerSDK {
         });
         this._setupMessageBridge();
         this._setupNetworkListeners();
+        this._boundStorage = (e) => {
+            if (e.key !== 'panzer_purge_at_v1' || !e.newValue || this._isPurging) return;
+            this._isPurging = true;
+            this._wipeConfirmed = true;
+            this._sessionSynced = false;
+            this._isVaultArmed = false;
+            clearInterval(this._watchdogInterval);
+            this._watchdogInterval = null;
+            // un eventuale blocker "wipe" comparso nel frattempo lascia il posto a quello di purga
+            document.getElementById(this.cacheWipeBlocker.ID)?.remove();
+            this._dismissSubordinateModals();
+            this.onVaultLocked('purged');
+            this._showPurgeSuccessBlocker();
+            this.onPurgeComplete();
+        };
+        window.addEventListener('storage', this._boundStorage);
         this.initPwaEnvironmentCheck(this.checkTimeout); // legge prevAlive in modo sincrono prima dell'heartbeat
         this._startAliveHeartbeat();
         this._initCacheWatchdog();
@@ -1840,6 +1857,10 @@ export class PanzerSDK {
             this.vaultManager = null;
         }
 
+        if (this._boundStorage) {
+            window.removeEventListener('storage', this._boundStorage);
+            this._boundStorage = null;
+        }
         if (this._boundOnline) {
             window.removeEventListener('online', this._boundOnline);
             this._boundOnline = null;
@@ -1880,6 +1901,7 @@ export class PanzerSDK {
             if (pinModal) {
                 pinModal.style.display = 'none';
             }
+            document.getElementById('PA-session-activity-blocker')?.remove();
             // 🔒 Rimuove l'eventuale card "Caveau Chiuso" e ripristina lo scroll
             const caveauCard = document.getElementById('PA-caveau-chiuso-blocker');
             if (caveauCard) {
@@ -2256,6 +2278,7 @@ export class PanzerSDK {
 
                 const db = await new Promise((res) => {
                     const req = indexedDB.open("PWA_Vault", 1);
+                    req.onupgradeneeded = () => req.transaction.abort();
                     req.onsuccess = () => res(req.result);
                     req.onerror = () => res(null);
                 });
@@ -2347,6 +2370,7 @@ export class PanzerSDK {
                             const req = indexedDB.deleteDatabase("PWA_Vault");
                             req.onsuccess = () => res();
                             req.onerror = () => res();
+                            req.onblocked = () => res();
                         });
                     } catch (err) {}
 
@@ -2366,14 +2390,20 @@ export class PanzerSDK {
             }
         };
 
+        let busy = false;
+        const runOnce = async () => {
+            if (busy) return;
+            busy = true;
+            try { await runWatchdogCheck(false); } finally { busy = false; }
+        };
+
         // Avvio intervallo a 5 secondi
-        this._watchdogInterval = setInterval(() => runWatchdogCheck(false), 5000);
+        this._watchdogInterval = setInterval(runOnce, 5000);
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
                 this.onLogMessage('info', '👁️ SDK: PWA attiva. Verifica stiva...');
-                runWatchdogCheck(false);
-            // runWatchdogCheck(true);
+                runOnce();
             }
         });
     }
@@ -2446,6 +2476,8 @@ export class PanzerSDK {
         this._boundMessage = (event) => {
             const data = event.data;
             if (!data || typeof data !== 'object') return;
+            // 🛡️ Messaggi di sync in ritardo: non devono "resuscitare" i flag dopo purga/wipe
+            if ((this._isPurging || this._wipeConfirmed) && String(data.type).startsWith('SYNC_')) return;
 
             switch (data.type) {
                 case 'SYNC_START':
@@ -2507,6 +2539,7 @@ export class PanzerSDK {
                             localStorage.removeItem('panzer_has_ever_synced');
                             localStorage.removeItem('panzer_vault_synced');
                             this._isVaultArmed = false;
+                            this._wipeConfirmed = true; // il reload è già programmato
                             this.onError(new Error("Vault compromesso - Tabula rasa eseguita"));
                         }
                         setTimeout(function() {
@@ -2529,6 +2562,7 @@ export class PanzerSDK {
      * @param {string[]|null} [overrideCoreAssets=null] - 📦 Asset core sovrascritti
      */
     async initDB(version, manifestData, overrideCoreAssets = null) {
+        if (this._isPurging || this._wipeConfirmed) return;
         this.onLogMessage('sync', `🚀 SDK: Invio comando INIT_DB al 🪖 Service-Worker ( Versione: ${version} )...`);
         const effectiveCoreAssets = (overrideCoreAssets && Array.isArray(overrideCoreAssets))
             ? Object.freeze(overrideCoreAssets)
@@ -2589,6 +2623,7 @@ export class PanzerSDK {
                 clearInterval(this._watchdogInterval);
                 this._watchdogInterval = null;
             }
+            try { localStorage.setItem('panzer_purge_at_v1', String(Date.now())); } catch (_) {}
             this._dismissSubordinateModals();
             this.onLogMessage('warn', '🚨🗑️ SDK: Avvio purga volontaria e pulizia Cache & Caveau... 🗄️');
             
@@ -2618,6 +2653,7 @@ export class PanzerSDK {
                 const req = indexedDB.deleteDatabase("PWA_Vault");
                 req.onsuccess = () => res();
                 req.onerror = () => res();
+                req.onblocked = () => res();
             });
         } catch (err) {
             // 🔄 Ripristina i flag solo se la purga fallisce prima del completamento

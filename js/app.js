@@ -939,8 +939,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (resumePending && pendingServiceUrl) {
             const url = pendingServiceUrl;
             pendingServiceUrl = null;
-            window.location.assign(url); // stessa finestra: resta dentro la PWA
-            return;
+            if (navigator.onLine) {
+                window.location.assign(url); // stessa finestra: resta dentro la PWA
+                return;
+            }
+            logToTerminal('warn', '🧰📴 [ SERVIZIO ] Rete persa: pagina non aperta');
         }
         if (resumePending && typeof resumePendingOpen === 'function') {
             resumePendingOpen();
@@ -1051,6 +1054,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (blockCaveauChiusoAfterBackground) return;
         if (document.visibilityState !== 'visible') return;
         if (vm && (vm._silentLock || vm._lockedWhileHidden)) return;
+        const openPin = document.getElementById('PA-pin-manager-modal');
+        if (openPin && openPin.style.display !== 'none') return; // il PIN è già a video
 
         if (isVaultClosedSuppressed()) {
             logToTerminal('vault', `🔕🔒 [ CAVEAU ] Avviso Caveau Chiuso silenziato\n` +
@@ -1715,6 +1720,10 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
     const showPinModal = (mode = 'unlock', messageText = PIN_MODAL_THEME.defaults.unlockMessage) => {
         // 🕵️🚫 Se il blocker Incognito è attivo, nessun modale PIN/Creazione Caveau deve ricomparire sotto o sopra di esso
         if (document.getElementById(INCOGNITO_MODAL_THEME.blockerID)) return;
+        // 🗑️🚨 Stesso discorso durante purga o wipe (anche se un controllo asincrono arriva in ritardo)
+        if (document.getElementById(CACHE_WIPE_MODAL_THEME.blockerID) ||
+            document.getElementById(PURGE_SUCCESS_MODAL_THEME.blockerID) ||
+            sdk?._isPurging || sdk?._wipeConfirmed) return;
         const themeColors = PIN_MODAL_THEME.colors;
         const themeIcons = PIN_MODAL_THEME.icons;
         const themeTitles = PIN_MODAL_THEME.titles;
@@ -1741,7 +1750,12 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
         }
 
         // 🔏 Unlock già a video: non ricostruire il modale (evita doppio PIN / reset campi).
-        if (mode === 'unlock' && pinModal.style.display !== 'none' && pinModal.style.display !== '' && document.getElementById('pa-pin-1')) {
+        if (mode === 'unlock') {
+            dismissVaultClosedCard();
+            dismissSessionActivityPrompt();
+        }
+        if (mode === 'unlock' && pinModal.style.display !== 'none' && pinModal.style.display !== '' && document.getElementById('pa-pin-1')
+            && !['change', 'register-prf'].includes(pinModal.dataset.mode)) {
             return;
         }
         // 🔓 Sessione già sbloccata: non richiedere di nuovo il PIN.
@@ -4047,6 +4061,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         modal.style.display = 'none';
         modal.replaceChildren();
         delete modal.dataset.mode;
+        pendingServiceUrl = null; // modale chiuso senza PIN: niente apertura a sorpresa più tardi
         return true;
     };
 
