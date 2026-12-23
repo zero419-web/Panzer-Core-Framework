@@ -1,11 +1,11 @@
 {
-  "background_color": "#003366",
+  "background_color": "#0d1117",
   "dir": "auto",
   "display": "standalone",
   "name": "Panzer PA PoC - Resilienza e Sicurezza",
   "short_name": "PanzerPA",
   "description": "Proof of Concept di architettura Zero-Trust e resilienza PWA per la Pubblica Amministrazione",
-  "orientation": "portrait",
+  "orientation": "any",
   "start_url": "./index.html",
   "scope": "./",
   "theme_color": "#0066CC",
