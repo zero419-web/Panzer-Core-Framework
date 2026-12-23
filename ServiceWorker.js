@@ -5298,7 +5298,11 @@ const routeFetchRequest = async (event, url, cleanPath) => {
         Array.isArray(CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY) &&
         CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY.includes(reqExt);
 
-    if (finalStrategy === 'NetworkFirst' || !cached || isNewInstallation || isVaultClosedCodeOnlineOnly) {
+    // 🏷️ Logo e icona dell'app sono pubblici: a caveau chiuso non sono decifrabili (403), quindi prima la rete
+    const isVaultClosedPublicBrand = !encryptionKey &&
+        ['Panzer-Core-Framework_Logo_PA.svg', 'icon.png'].some(name => cleanReqPath === normalize(name).toLowerCase());
+
+    if (finalStrategy === 'NetworkFirst' || !cached || isNewInstallation || isVaultClosedCodeOnlineOnly || isVaultClosedPublicBrand) {
         const netRes = await fetchAndRevalidateFromNetwork(event, ctx, true);
         if (netRes !== null) {
             return netRes;
