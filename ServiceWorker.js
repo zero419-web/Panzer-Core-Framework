@@ -4494,11 +4494,13 @@ const handleVaultCloseBeacon = async (event) => {
         return new Response(null, { status: 204 });
     }
 
-    // 🧹 Azzera la chiave di cifratura volatile in RAM e forza un nuovo controllo caveau
+    // 🧹 Allineato a handleIpcLockVault: chiave, placeholder e sessione IDB
     encryptionKey = null;
     lastVaultCheck = 0;
+    try { globalPlaceholderBlob = null; } catch (_) {}
+    try { globalPlaceholderPromise = null; } catch (_) {}
+    try { sessionRestorePromise = null; } catch (_) {}
 
-    // 🗄️ Svuota la chiave di sessione persistita per impedire il riutilizzo dopo la chiusura
     try {
         await purgeSessionKey();
     } catch (_) {}
@@ -4834,6 +4836,32 @@ const serveEncryptedFromBunker = async (event, ctx) => {
             // Solo se TTL scaduto / sessione assente → pagina PIN SW
             if (ctx.isHTML && event.request.mode === 'navigate') {
                 return generateUnlockPage();
+            }
+            // 🖼️ Caveau chiuso: MAI testo 403 su richieste immagine (rompe mascotte/logo → riquadro nero).
+            // Preferisci placeholder; in ultima istanza PNG 1x1 trasparente.
+            if (ctx.isImageRequest || /\.(svg|png|jpe?g|webp|gif|ico|avif)(?:$|\?)/i.test(String(ctx.finalPath || ''))) {
+                try {
+                    if (typeof servePlaceholderFallback === 'function') {
+                        const ph = await servePlaceholderFallback(ctx, null);
+                        if (ph) return ph;
+                    }
+                } catch (_) {}
+                // PNG 1x1 trasparente (89 bytes)
+                const transparentPng = Uint8Array.from([
+                    0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,
+                    0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,0x08,0x06,0x00,0x00,0x00,0x1F,0x15,0xC4,
+                    0x89,0x00,0x00,0x00,0x0A,0x49,0x44,0x41,0x54,0x78,0x9C,0x63,0x00,0x01,0x00,0x00,
+                    0x05,0x00,0x01,0x0D,0x0A,0x2D,0xB4,0x00,0x00,0x00,0x00,0x49,0x45,0x4E,0x44,0xAE,
+                    0x42,0x60,0x82
+                ]);
+                return new Response(transparentPng, {
+                    status: 200,
+                    headers: {
+                        'Content-Type': 'image/png',
+                        'Cache-Control': 'no-store, private',
+                        'X-PWA-Source': 'Vault-Locked-Placeholder'
+                    }
+                });
             }
             return new Response("⚠️🛡️Security Violation: 🗄️🚫 Vault Error...", { status: 403 });
         }
@@ -7194,9 +7222,13 @@ const generateUnlockPage = () => {
           done();
           return;
         }
-        // Desktop+mobile: non rivelare il form al primo unlocked:false.
-        // Su Android il restore IDB può completarsi dopo il primo CHECK_VAULT_STATUS.
-        // Il form appare solo a fine poll se la sessione resta realmente bloccata.
+        // unlocked:false definitivo (configured noto): non restare su schermo nero/spinner.
+        // Dopo 2 risposte locked consecutive rivela il form (IDB restore ha avuto tempo).
+        window.__pzLockedHits=(window.__pzLockedHits||0)+1;
+        if(window.__pzLockedHits>=2 && d.configured===true){
+          try{if(pollId){clearInterval(pollId);pollId=null;}}catch(_){}
+          revealForm();
+        }
       } else if(d.type==='PIN_RESULT'){
         if(d.success){done();}
         else if(d.wiped){
@@ -7274,8 +7306,8 @@ const generateUnlockPage = () => {
   // 🔄 Se sessione valida → VAULT_STATUS_RESULT unlocked e reload immediato (niente form).
   // Finestra estesa (30 x 60ms = 1800ms) per assorbire il cold-start/restore IDB su mobile.
   var polls=0;
-  var POLL_MAX=50;
-  var POLL_MS=60;
+  var POLL_MAX=30;
+  var POLL_MS=50;
   var pollId=setInterval(function(){
     if(formRevealed){
       clearInterval(pollId);
