@@ -4851,3 +4851,52 @@ if (btnPurge) {
         });
     }
 });
+
+/**
+ * 📲 PWA: pulsante di installazione e richiesta di storage persistente.
+ * Registrato a livello di modulo per non perdere `beforeinstallprompt`.
+ * Nessun effetto sui browser che non supportano queste API.
+ */
+(() => {
+    const btnInstall = document.getElementById('PA-btn-install');
+    let installEvent = null;
+
+    const toggle = (show) => {
+        if (btnInstall) btnInstall.style.display = show ? '' : 'none';
+    };
+
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        installEvent = event;
+        toggle(true);
+    });
+
+    btnInstall?.addEventListener('click', async () => {
+        if (!installEvent) return;
+        const promptEvent = installEvent;
+        installEvent = null; // prompt() è utilizzabile una sola volta per evento
+        toggle(false);
+        try {
+            await promptEvent.prompt();
+        } catch (err) {
+            console.warn('PWA: installazione non avviata', err);
+        }
+    });
+
+    window.addEventListener('appinstalled', () => {
+        installEvent = null;
+        toggle(false);
+        // Chiave già letta dal controllo Incognito dell'SDK
+        try { localStorage.setItem('pwa_app_Isinstall', 'true'); } catch (_) {}
+    });
+
+    // 🗄️ Chiede al browser di non sfrattare caveau e cache se lo spazio scarseggia
+    document.getElementById('PA-btn-sync')?.addEventListener('click', async () => {
+        try {
+            if (!navigator.storage?.persist) return;
+            if (await navigator.storage.persisted()) return;
+            const granted = await navigator.storage.persist();
+            console.info(`PWA: storage persistente ${granted ? 'concesso' : 'non concesso'}`);
+        } catch (_) {}
+    });
+})();
