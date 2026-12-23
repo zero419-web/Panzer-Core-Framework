@@ -252,7 +252,9 @@ const buildUiThemePayload = () => Object.freeze({
 document.addEventListener('DOMContentLoaded', async () => {
     'use strict';
 
-    // 🖼️ Fallback mascotte (CSP-safe): retry su path precache, successo solo se naturalWidth > 0
+    // 🖼️ Fallback mascotte (CSP-safe): retry su path precache, successo solo se naturalWidth > 0.
+    // Fix: non "disposed" permanente su pagehide (rompe bfcache / rientro PWA → riquadro nero).
+    // Fix: su caveau bloccato mostra subito il fallback emoji (logo cifrato non decifrabile).
     (() => {
         const mascot = document.getElementById('PA-header-mascot');
         const fallback = document.getElementById('PA-header-mascot-fallback');
@@ -260,13 +262,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const MAX_RETRY_CYCLES = 3;
         const RETRY_DELAYS_MS = [400, 900, 1500];
-        // Chiave allineata al precache Cache-First: mai query-string di bust
         const baseSrc = (mascot.getAttribute('src') || './Panzer-Core-Framework_Logo_PA.svg').split('?')[0];
 
         let retryCount = 0;
         let retryTimer = null;
         let disposed = false;
-        let loadGen = 0; // ignora load/error di un src superato
+        let loadGen = 0;
+        let vaultLocked = false;
 
         const clearRetryTimer = () => {
             if (retryTimer !== null) {
@@ -275,7 +277,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         };
 
-        /** Successo solo se l'immagine ha pixel reali (mai fidarsi di complete da solo). */
         const isMascotValid = () =>
             mascot.complete && mascot.naturalWidth > 0 && mascot.naturalHeight > 0;
 
@@ -292,44 +293,53 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (disposed) return;
             clearRetryTimer();
             mascot.style.display = 'none';
+            // Evita riquadro nero del browser su <img> rotta
+            try { mascot.removeAttribute('src'); } catch (_) {}
             fallback.classList.add('visible');
             fallback.removeAttribute('aria-hidden');
         };
 
-        /** Riassegna sempre il path precache pulito (forza nuovo fetch se serve). */
         const forceBaseSrc = () => {
+            if (vaultLocked) {
+                showFallback();
+                return;
+            }
             loadGen += 1;
-            // remove + set: evita che alcuni browser ignorino lo stesso src
             mascot.removeAttribute('src');
             mascot.src = baseSrc;
         };
 
         const scheduleOrFail = () => {
             if (disposed) return;
+            if (vaultLocked) {
+                showFallback();
+                return;
+            }
             if (retryCount >= MAX_RETRY_CYCLES) {
                 showFallback();
                 return;
             }
-
             const delay = RETRY_DELAYS_MS[retryCount] ?? 1500;
             retryCount += 1;
-
             clearRetryTimer();
             retryTimer = setTimeout(() => {
-                if (disposed) return;
-                // Sempre baseSrc: niente ?_svg_retry (rompe Cache-First / precache)
+                if (disposed || vaultLocked) {
+                    showFallback();
+                    return;
+                }
                 forceBaseSrc();
             }, delay);
         };
 
         const onLoad = () => {
             if (disposed) return;
-            // Evento load di un ciclo precedente: ignora
-            // (loadGen non è legato all'evento; validiamo solo lo stato attuale)
+            if (vaultLocked) {
+                showFallback();
+                return;
+            }
             if (isMascotValid()) {
                 showMascot();
             } else {
-                // complete ma senza pixel → trattalo come fallimento
                 scheduleOrFail();
             }
         };
@@ -341,48 +351,79 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const onControllerChange = () => {
             if (disposed) return;
+            if (vaultLocked) {
+                showFallback();
+                return;
+            }
             retryCount = 0;
             clearRetryTimer();
             if (isMascotValid()) {
                 showMascot();
                 return;
             }
-            // SW ha preso controllo / precache aggiornato: riallinea alla chiave pulita
             forceBaseSrc();
         };
 
-        const cleanup = () => {
-            disposed = true;
+        const bind = () => {
+            mascot.addEventListener('load', onLoad);
+            mascot.addEventListener('error', onError);
+            if ('serviceWorker' in navigator && navigator.serviceWorker) {
+                navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+            }
+        };
+
+        const unbind = () => {
             clearRetryTimer();
             mascot.removeEventListener('load', onLoad);
             mascot.removeEventListener('error', onError);
-            window.removeEventListener('pagehide', cleanup);
-            window.removeEventListener('beforeunload', cleanup);
             if ('serviceWorker' in navigator && navigator.serviceWorker) {
                 navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
             }
         };
 
-        mascot.addEventListener('load', onLoad);
-        mascot.addEventListener('error', onError);
-        window.addEventListener('pagehide', cleanup, { once: true });
-        window.addEventListener('beforeunload', cleanup, { once: true });
-        if ('serviceWorker' in navigator && navigator.serviceWorker) {
-            navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-        }
-
-        // Stato iniziale: già in cache / già fallita / ancora in volo
-        if (mascot.complete) {
-            if (isMascotValid()) {
-                showMascot();
-            } else {
-                scheduleOrFail();
+        // Soft dispose solo su unload reale; su pageshow (bfcache) si riattacca
+        const onPageHide = (ev) => {
+            // Non marcare disposed se il browser mette in bfcache: pageshow lo ripristina
+            if (ev && ev.persisted) {
+                unbind();
+                return;
             }
+            disposed = true;
+            unbind();
+        };
+
+        const onPageShow = (ev) => {
+            if (ev && ev.persisted) {
+                disposed = false;
+                vaultLocked = false;
+                retryCount = 0;
+                bind();
+                if (isMascotValid()) showMascot();
+                else forceBaseSrc();
+            }
+        };
+
+        // Caveau bloccato → fallback immediato (niente retry su asset cifrato)
+        window.addEventListener('panzer-vault-locked', () => {
+            vaultLocked = true;
+            showFallback();
+        });
+        window.addEventListener('panzer-vault-unlocked', () => {
+            vaultLocked = false;
+            retryCount = 0;
+            forceBaseSrc();
+        });
+
+        bind();
+        window.addEventListener('pagehide', onPageHide);
+        window.addEventListener('pageshow', onPageShow);
+
+        if (mascot.complete) {
+            if (isMascotValid()) showMascot();
+            else scheduleOrFail();
         }
-        // se !complete: aspetta load o error dagli listener
     })();
 
-    window.addEventListener('beforeunload', () => { });
     
     // 🌍 Calcolo automatico della base URL e dello scope in base a dove è installata la PWA
     const currentPath = window.location.pathname;
@@ -1010,6 +1051,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // ✅ Sblocco riuscito: si può di nuovo mostrare "Caveau Chiuso" in primo piano.
         blockCaveauChiusoAfterBackground = false;
         vaultLockingInProgress = false;
+        try { window.dispatchEvent(new CustomEvent('panzer-vault-unlocked')); } catch (_) {}
     };
 
     /**
@@ -3947,6 +3989,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             sessionUnlocked = false;
             sessionStatusKnown = true;
             dismissSessionActivityPrompt();
+            // 🖼️ Mascotte: passa al fallback emoji (logo bunker non più decifrabile)
+            try { window.dispatchEvent(new CustomEvent('panzer-vault-locked', { detail: { reason } })); } catch (_) {}
 
             // 🧹🛡️ Se è attiva una purga o un wipe confermato, chiude solo il visore e non apre "Caveau Chiuso"
             const sdkInst = getSdkInstance();

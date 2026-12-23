@@ -454,6 +454,49 @@ export class PanzerVaultManager {
             this._handleForegroundResume('focus');
         });
 
+        // 🛑🔒 Chiusura reale scheda/PWA: beacon keepalive + LOCK_VAULT.
+        // visibilitychange (cambio tab) NON basta: senza questo, alla chiusura
+        // la Master Key resta in RAM nel SW e al riaprire si vede schermo nero
+        // / risorse cifrate 403 finché non scade il TTL o non si preme Termina Sessione.
+        const sendCloseVaultBeacon = () => {
+            try {
+                this._setPersistedLockFlag(true);
+                this._silentLock = true;
+                this._sessionDeadline = 0;
+            } catch (_) {}
+            try {
+                this.lockSession();
+            } catch (_) {}
+            try {
+                const closeUrl = new URL('__panzer_close_vault__', window.location.href).href;
+                if (typeof navigator.sendBeacon === 'function') {
+                    navigator.sendBeacon(closeUrl, new Blob([], { type: 'application/octet-stream' }));
+                } else {
+                    fetch(closeUrl, {
+                        method: 'POST',
+                        keepalive: true,
+                        credentials: 'same-origin',
+                        cache: 'no-store'
+                    }).catch(() => {});
+                }
+            } catch (_) {}
+        };
+        this._boundCloseVaultPageHide = (event) => {
+            // pagehide: chiusura tab, navigazione, kill PWA, ingresso in bfcache.
+            // Non confondere con simple visibility hidden (altro handler + timer 60s).
+            try {
+                const now = Date.now();
+                this._wentHiddenInSession = true;
+                this._hiddenAt = now;
+                this._lastHiddenAt = now;
+                this._writeHiddenAt(now);
+            } catch (_) {}
+            sendCloseVaultBeacon();
+        };
+        window.addEventListener('pagehide', this._boundCloseVaultPageHide);
+        // Safari / alcuni WebView: pagehide può mancare; beforeunload come rete di sicurezza.
+        window.addEventListener('beforeunload', sendCloseVaultBeacon);
+
         // 📩 Ascolta gli eventi di blocco inviati dal Service Worker
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.addEventListener('message', (event) => {
