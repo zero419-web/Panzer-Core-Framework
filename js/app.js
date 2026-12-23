@@ -4059,6 +4059,16 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         });
     }
 
+    // 🔬🧬 Forense (Magazzino): link pubblico in chiaro — nessun PIN, nessun preventDefault.
+    // Resta fuori dal Bunker e dai Core Assets cifrati; navigazione nativa del browser.
+    const btnForensic = document.getElementById('PA-btn-forensic');
+    if (btnForensic) {
+        btnForensic.addEventListener('click', () => {
+            logToTerminal('vault', `🔬🧬 [ FORENSE ] Apertura Analisi Forense da Magazzino (cache pubblica)\n` +
+                `   └─ Nessun sblocco PIN richiesto — risorsa in chiaro`);
+        });
+    }
+
     // 🔄🔑 Tasto esplicito cambia PIN.
     const btnChangePin = document.getElementById('PA-btn-change-pin');
     if (btnChangePin) {
