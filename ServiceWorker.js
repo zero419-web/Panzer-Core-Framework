@@ -130,8 +130,9 @@ const CONFIG = {
     ],
     // 🗓️ Durata massima (in giorni) di permanenza dei file nel Magazzino in chiaro (userCache) prima della purga automatica
     userCacheTTL: 7,
-    // 🚪🔓 Estensioni ammesse nel Magazzino in chiaro (userCache). Tutto il resto NON viene mai salvato.
-    userCacheAllowedExt: [
+    // 🖼️📦 Estensioni media/documenti base ammesse nel Magazzino (in chiaro).
+    // L'elenco completo è il getter `userCacheAllowedExt` (= media + codice a caveau chiuso).
+    userCacheMediaExt: [
         'jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'svg', 'ico',
         'pdf', 'woff', 'woff2', 'ttf', 'otf', 'mp3', 'mp4', 'webm'
     ],
@@ -344,6 +345,16 @@ const CONFIG = {
     VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY: [
         'html', 'htm', 'js', 'mjs', 'css', 'json', 'webmanifest'
     ],
+
+    // 🚪🔓 Whitelist Magazzino: media/documenti + stesso set codice usato a caveau chiuso (una sola fonte).
+    // Getter → niente duplicazione; se aggiungi un'estensione a VAULT_CLOSED_CODE_… entra anche in Magazzino.
+    get userCacheAllowedExt() {
+        const media = Array.isArray(this.userCacheMediaExt) ? this.userCacheMediaExt : [];
+        const code = Array.isArray(this.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY)
+            ? this.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY
+            : [];
+        return [...new Set([...media, ...code])];
+    },
 
     // 🔎 Espressione regolare dinamica generata dalle estensioni configurate in `CONFIG.extensions`
     get syncRegex() {
