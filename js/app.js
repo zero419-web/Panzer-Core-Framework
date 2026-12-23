@@ -574,6 +574,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     })();
 
     const toggleCoreAssets = document.getElementById('PA-toggle-core-assets');
+
+    // 🗂️ Filtro per tipo di cache, inserito accanto al campo di ricerca
+    const cacheFilter = document.createElement('select');
+    cacheFilter.id = 'PA-storage-cache-filter';
+    cacheFilter.className = 'search-input';
+    cacheFilter.setAttribute('aria-label', 'Filtra per tipo di cache');
+    cacheFilter.style.cssText = 'width: auto; flex: 0 1 auto; cursor: pointer;';
+    [
+        ['all', '🗂️ Tutte le cache'],
+        ['bunker', '🟢 Bunker (cifrato)'],
+        ['user', '🔵 Magazzino (pubblico)'],
+        ['both', '🟣 In entrambe'],
+        ['absent', '🔴 Assenti']
+    ].forEach(([value, label]) => cacheFilter.add(new Option(label, value)));
+    storageSearch?.after(cacheFilter);
     const btnRefreshCoreTable = document.getElementById('PA-btn-refresh-core-table');
 
     // 🔒 Modal Sandbox CSP & Zoom
@@ -4595,6 +4610,35 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     /**
+     * 🔵📦 Elenca le risorse realmente presenti nel Magazzino in chiaro,
+     * anche se non dichiarate nel manifesto né tra i Core Assets.
+     *
+     * @returns {Promise<Array<{url:string,type:string,category:string,size:number}>>}
+     */
+    const listPublicCacheAssets = async () => {
+        const found = [];
+        if (!('caches' in window)) return found;
+        try {
+            const names = (await caches.keys()).filter(
+                (n) => n.startsWith('user_') && n.includes('PA_PANZER')
+            );
+            const rootUrl = new URL('./', window.location.href).href;
+            for (const name of names) {
+                const cache = await caches.open(name);
+                for (const request of await cache.keys()) {
+                    const full = request.url.split(/[?#]/)[0];
+                    const url = full.startsWith(rootUrl) ? `./${full.slice(rootUrl.length)}` : full;
+                    found.push({ url, type: guessMimeFromUrl(url), category: 'Magazzino (pubblico)', size: 0 });
+                }
+            }
+        } catch (err) {
+            logToTerminal('warn', `⚠️📦 [ MAGAZZINO ] Lettura della cache pubblica non riuscita\n` +
+            `   └─ Dettaglio: ${err.message}`);
+        }
+        return found;
+    };
+
+    /**
      * 📊 Aggiorna e renderizza la tabella di ispezione delle risorse in cache e nel manifest.
      * Distingue Bunker cifrato vs Magazzino in chiaro vs Assente (con alias URL).
      *
@@ -4621,6 +4665,23 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
         });
 
+        // 🔵 Aggiunge ciò che sta nel Magazzino ma non è ancora in elenco (confronto sul percorso assoluto)
+        const pathOf = (u) => new URL(u, window.location.href).href.split(/[?#]/)[0];
+        const listed = new Set([...assetMap.keys()].map(pathOf));
+        // Con "Mostra File Core" spento, i Core restano nascosti anche se presenti nel Magazzino
+        if (!showCore) getDefinedCoreAssets().forEach((u) => listed.add(pathOf(u)));
+
+        const publicAssets = await listPublicCacheAssets();
+        if (renderId !== storageRenderSequence) return; // superato da un aggiornamento più recente
+
+        for (const item of publicAssets) {
+            const path = pathOf(item.url);
+            if (!listed.has(path)) {
+                listed.add(path);
+                assetMap.set(item.url, item);
+            }
+        }
+
         const allAssets = Array.from(assetMap.values());
 
         const rawQuery = storageSearch.value || '';
@@ -4633,20 +4694,6 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             return url.includes(filterQuery) || type.includes(filterQuery) || category.includes(filterQuery);
         });
 
-        if (filteredAssets.length === 0) {
-            storageTbody.replaceChildren();
-            const emptyFrag = document.createDocumentFragment();
-            const emptyTr = document.createElement('tr');
-            const emptyTd = document.createElement('td');
-            emptyTd.colSpan = 5;
-            emptyTd.style.cssText = 'text-align: center; color: var(--text-muted);';
-            emptyTd.textContent = 'Nessuna risorsa trovata per il filtro applicato.';
-            emptyTr.appendChild(emptyTd);
-            emptyFrag.appendChild(emptyTr);
-            storageTbody.appendChild(emptyFrag);
-            return;
-        }
-
         const assetsWithCacheState = await Promise.all(
             filteredAssets.map(async (asset) => {
                 const location = await locateAssetInCaches(asset.url);
@@ -4656,12 +4703,32 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
         if (renderId !== storageRenderSequence) return; // superato da un aggiornamento più recente
 
+        const matchesCache = {
+            all: () => true,
+            bunker: (l) => l.inBunker,
+            user: (l) => l.inUser,
+            both: (l) => l.inBunker && l.inUser,
+            absent: (l) => !l.inBunker && !l.inUser
+        }[cacheFilter.value] || (() => true);
+        const visibleAssets = assetsWithCacheState.filter(({ location }) => matchesCache(location));
+
+        if (visibleAssets.length === 0) {
+            const emptyTr = document.createElement('tr');
+            const emptyTd = document.createElement('td');
+            emptyTd.colSpan = 5;
+            emptyTd.style.cssText = 'text-align: center; color: var(--text-muted);';
+            emptyTd.textContent = 'Nessuna risorsa trovata per il filtro applicato.';
+            emptyTr.appendChild(emptyTd);
+            storageTbody.replaceChildren(emptyTr);
+            return;
+        }
+
         const fragment = document.createDocumentFragment();
         let countBunker = 0;
         let countUser = 0;
         let countAbsent = 0;
 
-        for (const { asset, location } of assetsWithCacheState) {
+        for (const { asset, location } of visibleAssets) {
             if (location.inBunker) countBunker += 1;
             if (location.inUser) countUser += 1;
             if (!location.inBunker && !location.inUser) countAbsent += 1;
@@ -4748,7 +4815,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
         storageTbody.replaceChildren(fragment);
         logToTerminal('vault', `🔎🗄️ [ STIVA ] Ispezione aggiornata (Bunker + Magazzino)\n` +
-            `   ├─ Visualizzate: ${filteredAssets.length}\n` +
+            `   ├─ Visualizzate: ${visibleAssets.length}\n` +
             `   ├─ 🟢 Bunker: ${countBunker}\n` +
             `   ├─ 🔵 Magazzino: ${countUser}\n` +
             `   └─ 🔴 Assenti: ${countAbsent}`);
@@ -4845,6 +4912,10 @@ if (btnPurge) {
     });
 
     btnRefreshStorage.addEventListener('click', () => {
+        renderStorageTable();
+    });
+
+    cacheFilter.addEventListener('change', () => {
         renderStorageTable();
     });
 
