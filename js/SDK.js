@@ -685,11 +685,11 @@ export class PanzerVaultManager {
         }
 
         this._lastBgPinPromptAt = nowTs;
-        this._isUnlockPromptActive = true;
+        // ⚠️ NON impostare qui _isUnlockPromptActive: lo gestisce _promptUnlockIfLocked(),
+        // che altrimenti si crede già attivo ed esce senza mostrare il PIN.
         if (typeof this.onPromptPinCallback === 'function') {
             this.onPromptPinCallback('unlock', '🔒 Sessione terminata in background. Inserisci il PIN o usa Passkey:');
         }
-        // _isUnlockPromptActive resta true fino a sblocco riuscito (submitPin / PRF).
         return true;
     }
 
