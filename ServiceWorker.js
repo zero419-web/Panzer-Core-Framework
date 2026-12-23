@@ -322,7 +322,7 @@ const CONFIG = {
         parentSpecials: {}
     },
     // 🖼️ Percorso opzionale del logo/immagine segnaposto di emergenza per fallback offline
-	defPlaceHolderLogo: ``,
+	defPlaceHolderLogo: `./icon.png`,
     // 🏷️ Estensione predefinita usata nella risoluzione automatica delle varianti immagine
     defaultExt: '.webp',
     // 📂 Estensioni scansionate automaticamente dal crawler ricorsivo e dal recovery varianti
