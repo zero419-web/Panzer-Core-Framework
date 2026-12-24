@@ -589,16 +589,24 @@
                     <span>🎮 Comandi Stiva PA</span>
                 </div>
                 <button id="PA-btn-sync" class="btn btn-primary">
-                    🔄 Avvia Download & 🔐 Cifratura
+                    🔄 Download & Cifratura
                 </button>
+                <!-- 🔄 Preferenza auto-sync allo sblocco PIN/Passkey (flag: panzer_autosync_on_unlock_v1) -->
+                <label id="PA-toggle-autosync-unlock" class="btn" for="PA-autosync-on-unlock"
+                       title="Sincronizza la stiva automaticamente a ogni sblocco PIN o Passkey"
+                       style="justify-content: flex-start; gap: 8px; border-color: var(--accent-green); color: var(--text-main); background: rgba(46, 160, 67, 0.12); cursor: pointer; font-size: 0.82rem; padding: 8px 12px;">
+                    <input type="checkbox" id="PA-autosync-on-unlock" checked
+                           style="width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent-green); flex-shrink: 0;">
+                    <span>🔄 Auto-sync allo sblocco</span>
+                </label>
                 <button id="PA-btn-purge" class="btn btn-danger">
-                    🚨🗑️ Purga Totale...
+                    🚨🗑️ Purga Totale
                 </button>
                 <button id="PA-btn-lock-session" class="btn" style="border-color: var(--accent-orange); color: var(--accent-orange);">
-                    🔒 Termina Sessione Manualmente.
+                    🔒 Termina Sessione
                 </button>
                 <button id="PA-btn-change-pin" class="btn btn-secondary" style="border-color: var(--accent-purple); color: var(--accent-purple); cursor: pointer;">
-                    🔄🔑🗄️ Cambia PIN Caveau.
+                    🔄🔑 Cambia PIN
                 </button>
                 <button id="PA-btn-install" type="button" class="btn" style="display: none; border-color: var(--accent-green); color: var(--accent-green);">
                     📲 Installa App
@@ -607,7 +615,7 @@
                     🔐🧬 Associa Passkey
                 </button>
                 <a id="PA-btn-break" href="./PANZER_BREAK_GLASS_VAULT_EXTRACTOR.html" class="btn" style="border-color: var(--accent-blue); color: var(--accent-blue);">
-                    🧰 Break Caveau 🗄️
+                    🧰 Break Caveau
                 </a>
                 <a id="PA-btn-forensic" href="./PANZER_ANALISI_FORENSE_DEMO.html" class="btn" style="border-color: var(--accent-blue); color: var(--accent-blue);" title="Analisi Forense in Magazzino (cache pubblica, senza PIN)">
                     🔬🧬 Forense Tool
