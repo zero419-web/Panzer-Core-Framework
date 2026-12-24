@@ -1023,6 +1023,54 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Si azzera solo dopo sblocco riuscito (markSessionOpenNow).
     let blockCaveauChiusoAfterBackground = false;
 
+    // 🔄📡 Preferenza: auto-sync della stiva a ogni sblocco PIN / Passkey (non al restore sessione).
+    const AUTOSYNC_ON_UNLOCK_KEY = 'panzer_autosync_on_unlock_v1';
+    /**
+     * 📥 Legge il flag auto-sync allo sblocco (default: true).
+     * @returns {boolean}
+     */
+    const getAutosyncOnUnlock = () => {
+        try {
+            const raw = localStorage.getItem(AUTOSYNC_ON_UNLOCK_KEY);
+            if (raw === null || raw === undefined) return true;
+            return raw === '1' || raw === 'true';
+        } catch (_) {
+            return true;
+        }
+    };
+    /**
+     * 💾 Persiste il flag auto-sync allo sblocco.
+     * @param {boolean} enabled
+     * @returns {void}
+     */
+    const setAutosyncOnUnlock = (enabled) => {
+        try {
+            localStorage.setItem(AUTOSYNC_ON_UNLOCK_KEY, enabled ? '1' : '0');
+        } catch (_) {}
+    };
+    /**
+     * 🚀 Avvia un sync stiva se online, manifesto pronto e nessun sync già in corso.
+     * Usato solo dopo sblocco esplicito PIN/Passkey (non al restore sessione all'avvio).
+     * @returns {void}
+     */
+    const maybeTriggerAutosyncAfterUnlock = () => {
+        if (!getAutosyncOnUnlock()) return;
+        if (!navigator.onLine) {
+            logToTerminal('info', `🔄📴 [ AUTO-SYNC ] Sblocco online richiesto: rete assente, sync rimandato`);
+            return;
+        }
+        if (!manifestCache) {
+            logToTerminal('warn', `🔄📜 [ AUTO-SYNC ] Manifesto non ancora caricato: sync non avviato`);
+            return;
+        }
+        const sdkInst = getSdkInstance();
+        if (sdkInst && (sdkInst._isSyncing || sdkInst._isPurging || sdkInst._wipeConfirmed)) return;
+        if (!btnSync) return;
+        logToTerminal('sync', `🔄📡 [ AUTO-SYNC ] Sblocco → avvio sincronizzazione stiva\n` +
+            `   └─ Preferenza attiva (panzer_autosync_on_unlock_v1)`);
+        btnSync.click();
+    };
+
     /**
      * ✅ Segna subito il caveau come aperto dopo uno sblocco riuscito (PIN, Passkey, setup),
      * senza attendere il prossimo polling di stato.
@@ -1044,10 +1092,12 @@ document.addEventListener('DOMContentLoaded', async () => {
      *
      * @param {Object} [opts]
      * @param {boolean} [opts.resumePending=true] - Riapre eventuale documento 403 in coda.
+     * @param {boolean} [opts.fromUnlock=false] - True solo dopo PIN/Passkey/setup espliciti (auto-sync).
      * @returns {void}
      */
     const commitUiAfterUnlock = (opts = {}) => {
         const resumePending = opts.resumePending !== false;
+        const fromUnlock = opts.fromUnlock === true;
         try {
             const sdkInst = getSdkInstance();
             if (sdkInst && sdkInst.vaultManager && typeof sdkInst.vaultManager.acknowledgeUnlocked === 'function') {
@@ -1063,6 +1113,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             updateSessionChip(sdkInst && sdkInst.vaultManager ? sdkInst.vaultManager : null);
         } catch (_) {}
         restoreDashboardAfterUnlock();
+        // 🔄 Auto-sync solo su sblocco esplicito (PIN / Passkey / setup), non sul restore sessione.
+        if (fromUnlock) {
+            maybeTriggerAutosyncAfterUnlock();
+        }
         // 🧰 Pagina di servizio: si apre solo dopo PIN/Passkey inseriti (mai su sessione ripristinata).
         if (resumePending && pendingServiceUrl) {
             const url = pendingServiceUrl;
@@ -2736,7 +2790,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
 
                     if (res.ok) {
                         closeModalCleanly();
-                        commitUiAfterUnlock({ resumePending: true });
+                        commitUiAfterUnlock({ resumePending: true, fromUnlock: true });
                         logToTerminal('success', `🔓🧬 [ PASSKEY ] Caveau sbloccato tramite WebAuthn PRF\n` +
             `   └─ Autenticazione biometrica/passkey completata`);
                         return;
@@ -2842,7 +2896,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
             `   └─ 👨‍💻 Annotare nel registro IT per Audit Forense dei 📄📸`)
                             }
                             // 🔓 Commit unico post-setup: flag, chip, dashboard (nessun documento 403 in coda al primo setup)
-                            commitUiAfterUnlock({ resumePending: false });
+                            commitUiAfterUnlock({ resumePending: false, fromUnlock: true });
 
                             const canPrf = sdk.vaultManager && typeof sdk.vaultManager.canUsePrf === 'function'
                                 ? await sdk.vaultManager.canUsePrf()
@@ -3061,8 +3115,8 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                         closeModalCleanly();
                         logToTerminal('success', `🔓✅ [ CAVEAU ] Caveau sbloccato correttamente\n` +
             `   └─ Sessione operativa attiva`)
-                        // 🔓 Commit unico: flag, dashboard, chip, eventuale documento 403 in coda
-                        commitUiAfterUnlock({ resumePending: true });
+                        // 🔓 Commit unico: flag, dashboard, chip, eventuale documento 403 in coda + auto-sync
+                        commitUiAfterUnlock({ resumePending: true, fromUnlock: true });
                     } else {
                         if (res && res.wiped) {
                             setModalFeedback(themeMessages.vaultWiped, themeColors.error);
@@ -4884,6 +4938,20 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             sdk.initDB(manifestCache?.version, manifestCache, getDefinedCoreAssets());
         }, 666);
     });
+
+    // 🔄 Toggle auto-sync allo sblocco: preferenza in localStorage (panzer_autosync_on_unlock_v1).
+    // Markup in index.html (#PA-autosync-on-unlock); qui solo allineamento flag + change handler.
+    (() => {
+        const input = document.getElementById('PA-autosync-on-unlock');
+        if (!input) return;
+        input.checked = getAutosyncOnUnlock();
+        input.addEventListener('change', () => {
+            setAutosyncOnUnlock(input.checked);
+            logToTerminal('info', input.checked
+                ? `🔄✅ [ PREF ] Auto-sync allo sblocco: ATTIVO`
+                : `🔄⏹️ [ PREF ] Auto-sync allo sblocco: DISATTIVO`);
+        });
+    })();
 
 if (btnPurge) {
     btnPurge.addEventListener('click', async () => {
