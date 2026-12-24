@@ -280,6 +280,55 @@
 
         .btn-sm { padding: 4px 8px; font-size: 0.75rem; width: auto; }
 
+        /* Riga Sync + toggle auto-sync affiancati, responsive */
+        .sync-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: 8px;
+            width: 100%;
+        }
+        .sync-row .btn-primary {
+            flex: 1 1 140px;
+            min-width: 0;
+        }
+        .autosync-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex: 0 0 auto;
+            padding: 6px 10px;
+            border-radius: 6px;
+            border: 1px solid rgba(46, 160, 67, 0.45);
+            background: rgba(46, 160, 67, 0.1);
+            color: var(--text-main);
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+            min-height: 40px;
+            box-sizing: border-box;
+        }
+        .autosync-toggle:hover {
+            background: rgba(46, 160, 67, 0.18);
+            border-color: var(--accent-green);
+        }
+        .autosync-toggle input[type="checkbox"] {
+            width: 15px;
+            height: 15px;
+            margin: 0;
+            cursor: pointer;
+            accent-color: var(--accent-green);
+            flex-shrink: 0;
+        }
+        @media (max-width: 380px) {
+            .autosync-toggle {
+                flex: 1 1 100%;
+                justify-content: center;
+            }
+        }
+
         .progress-container {
             display: flex;
             flex-direction: column;
@@ -588,17 +637,17 @@
                 <div class="card-title">
                     <span>🎮 Comandi Stiva PA</span>
                 </div>
-                <button id="PA-btn-sync" class="btn btn-primary">
-                    🔄 Download & Cifratura
-                </button>
-                <!-- 🔄 Preferenza auto-sync allo sblocco PIN/Passkey (flag: panzer_autosync_on_unlock_v1) -->
-                <label id="PA-toggle-autosync-unlock" class="btn" for="PA-autosync-on-unlock"
-                       title="Sincronizza la stiva automaticamente a ogni sblocco PIN o Passkey"
-                       style="justify-content: flex-start; gap: 8px; border-color: var(--accent-green); color: var(--text-main); background: rgba(46, 160, 67, 0.12); cursor: pointer; font-size: 0.82rem; padding: 8px 12px;">
-                    <input type="checkbox" id="PA-autosync-on-unlock" checked
-                           style="width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent-green); flex-shrink: 0;">
-                    <span>🔄 Auto-sync allo sblocco</span>
-                </label>
+                <!-- Sync principale + toggle auto-sync affiancati (flag: panzer_autosync_on_unlock_v1) -->
+                <div class="sync-row">
+                    <button id="PA-btn-sync" type="button" class="btn btn-primary">
+                        🔄 Download &amp; Cifratura
+                    </button>
+                    <label id="PA-toggle-autosync-unlock" class="autosync-toggle" for="PA-autosync-on-unlock"
+                           title="Sincronizza la stiva automaticamente a ogni sblocco PIN o Passkey">
+                        <input type="checkbox" id="PA-autosync-on-unlock" checked>
+                        <span>🔄 Auto-sync</span>
+                    </label>
+                </div>
                 <button id="PA-btn-purge" class="btn btn-danger">
                     🚨🗑️ Purga Totale
                 </button>
