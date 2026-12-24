@@ -4693,6 +4693,49 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
     };
 
     /**
+     * 📥 Scarica una risorsa presente solo nel Magazzino in chiaro (cache pubblica).
+     * Legge direttamente dalle cache user_: funziona offline e non tocca il Bunker.
+     *
+     * @param {string} assetUrl - URL o percorso della risorsa.
+     * @returns {Promise<void>}
+     */
+    const downloadFromPublicCache = async (assetUrl) => {
+        try {
+            const names = (await caches.keys()).filter(
+                (n) => n.startsWith('user_') && n.includes('PA_PANZER')
+            );
+            for (const name of names) {
+                const cache = await caches.open(name);
+                for (const key of buildCacheKeyVariants(assetUrl)) {
+                    const res = await cache.match(key, { ignoreSearch: true, ignoreVary: true });
+                    if (!res) continue;
+
+                    const href = URL.createObjectURL(await res.blob());
+                    const last = String(assetUrl).split(/[?#]/)[0].split('/').pop();
+                    let fileName = last || 'index.html';
+                    try { fileName = decodeURIComponent(fileName); } catch (_) {}
+
+                    const link = document.createElement('a');
+                    link.href = href;
+                    link.download = fileName;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(href), 60 * 1000);
+                    logToTerminal('info', `📥📦 [ MAGAZZINO ] Download avviato\n` +
+                        `   └─ File: ${fileName}`);
+                    return;
+                }
+            }
+            logToTerminal('warn', `⚠️📥 [ MAGAZZINO ] Risorsa non trovata nella cache pubblica\n` +
+                `   └─ ${assetUrl}`);
+        } catch (err) {
+            logToTerminal('error', `❌📥 [ MAGAZZINO ] Download non riuscito\n` +
+                `   └─ Dettaglio: ${err.message}`);
+        }
+    };
+
+    /**
      * 📊 Aggiorna e renderizza la tabella di ispezione delle risorse in cache e nel manifest.
      * Distingue Bunker cifrato vs Magazzino in chiaro vs Assente (con alias URL).
      *
@@ -4849,6 +4892,23 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             btnSandbox.textContent = '🔒👁 Visore ❌💾';
 
             actionDiv.appendChild(btnSandbox);
+
+            // 📥 Download solo per ciò che è pubblico: mai per risorse presenti nel Bunker.
+            if (location.inUser && !location.inBunker) {
+                const btnDownload = document.createElement('button');
+                btnDownload.type = 'button';
+                btnDownload.className = 'btn btn-sm btn-download-trigger';
+                btnDownload.style.cssText = 'flex-direction: column; gap: 0; line-height: 1.2;';
+                btnDownload.title = 'Scarica dal Magazzino';
+                btnDownload.setAttribute('aria-label', `Scarica ${asset.url || ''}`);
+                const dlIcon = document.createElement('span');
+                dlIcon.textContent = '📥';
+                const dlLabel = document.createElement('small');
+                dlLabel.textContent = 'Download';
+                btnDownload.append(dlIcon, dlLabel);
+                btnDownload.addEventListener('click', () => downloadFromPublicCache(asset.url));
+                actionDiv.appendChild(btnDownload);
+            }
             tdAction.appendChild(actionDiv);
 
             tr.appendChild(tdInfo);
