@@ -1,6 +1,8 @@
 <!--
 ================================================================================
-  🔬🧬 PANZER ANALISI FORENSE DEMO - v4.3
+  🔬🧬 PANZER ANALISI FORENSE DEMO - v4.5 
+  ( Multi Web worker 6 profili contemporaneamente... 🧵🧵🧵 )
+  
   
   ⚠️ NOTA: funzionalità non garantita al 100%
 ================================================================================
@@ -21,6 +23,7 @@
      📸 Fotografica). Prima di ogni profilo, aggancio del reticolo 64×64:
      🧲 griglia (screenshot), 📐 foto (inclinazione, zoom, ottica, fino a 8K),
      🧱 tessere e mosaico (danni locali, riflessi, zone sfocate).
+     Prima ancora, 🟦 zone piatte (loghi complessi ingranditi).
   
   2. 🔬 Estrazione & Audit: payload 32 byte con recupero ECC su 28 byte
      e verifica CRC32 (ENTE, DATA/ORA, POSTAZIONE, DEV-ID, SID), residuo
@@ -35,743 +38,195 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; child-src 'none'; form-action 'none'; base-uri 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; font-src 'self' data:; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'self' blob:; child-src 'none'; form-action 'none'; base-uri 'none';">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v4.3 | Audit & Verifica Break-Glass</title>
+  <title>🔬🧬 PANZER ANALISI FORENSE DEMO v4.5 - 🧵 Multi_Web_Worker | Audit & Verifica Break-Glass</title>
   <meta name="description" content="Tool standalone per l'estrazione del watermark forense 64×64 con validazione CRC32 e audit Break-Glass del DEV-ID tramite HMAC-SHA256. Parte dell'ecosistema Panzer-Core-Framework ( EUPL v1.2 - Riuso PA AgID ).">
   <meta name="author" content="Valentino Aglianò — Panzer-Core-Framework">
-  <meta name="theme-color" content="#1f4e79">
+  <meta name="theme-color" content="#0d1117">
   <meta name="robots" content="noindex, nofollow">
   <style>
     :root {
-      --bg: #080c14;
-      --surface: #0f1623;
-      --surface-2: #162033;
-      --border: #23324c;
-      --text: #e8eef8;
-      --muted: #8ea1bf;
-      --accent: #0ea5e9;
-      --ok: #22c55e;
-      --warn: #eab308;
-      --err: #ef4444;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color-scheme: dark;
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #0d1117;
+      --border: #30363d;
+      --border-h: #8b949e;
+      --text: #c9d1d9;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-d: rgba(88,166,255,.15);
+      --ok: #2ea043;
+      --ok-d: rgba(46,160,67,.15);
+      --warn: #d29922;
+      --warn-d: rgba(210,153,34,.15);
+      --err: #f85149;
+      --err-d: rgba(248,81,73,.15);
+      --violet: #a371f7;
+      --term: #040d1a;
+      --r: 10px;
+      --rs: 7px;
+      --sh: 0 4px 24px rgba(0,0,0,.35);
+      --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     }
     *, *::before, *::after { box-sizing: border-box; }
-    #resCanvas.has-tag { cursor: pointer; }
-    .tag-modal {
-      position: fixed; inset: 0; z-index: 9999;
-      display: flex; align-items: center; justify-content: center;
-      padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
-      background: rgba(4, 7, 12, 0.78);
-      overflow-y: auto; overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
-    }
-    .tag-modal__box {
-      width: min(96vw, 620px);
-      max-height: min(94vh, 100%);
-      overflow: auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
-      margin: auto;
-    }
-    .tag-modal__head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
-      color: var(--text);
-      font: 600 14px/1.35 var(--sans);
-    }
-    .tag-modal__title {
-      min-width: 0;
-      flex: 1 1 auto;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-    }
-    .tag-modal__head-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex: none;
-    }
-    .tag-modal__toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: stretch;
-      gap: 8px;
-      margin: 0 0 12px;
-    }
-    .tag-modal__toolbar-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-    .tag-modal__toolbar-group--export {
-      flex: 1 1 220px;
-      justify-content: flex-end;
-    }
-    .tag-modal__btn {
-      flex: none;
-      cursor: pointer;
-      color: var(--text);
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
-      min-height: 38px;
-      font: 600 13px/1.2 var(--sans);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      white-space: nowrap;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .tag-modal__btn:hover:not(:disabled) { border-color: var(--accent); }
-    .tag-modal__btn:active:not(:disabled) { transform: scale(0.97); }
-    .tag-modal__btn:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
-    .tag-modal__btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .tag-modal__btn--primary {
-      background: #0b3a5c;
-      border-color: #0ea5e9;
-      color: #e0f2fe;
-    }
-    .tag-modal__btn--close {
-      padding: 6px 10px;
-      min-height: 34px;
-    }
-    /* alias legacy usato dal JS precedente */
-    .tag-modal__close { flex: none; cursor: pointer; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font: 600 13px var(--sans); }
-    .tag-modal__close:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
-    .tag-modal canvas {
-      display: block;
-      width: min(100%, 512px);
-      max-width: 100%;
-      height: auto;
-      aspect-ratio: 1;
-      margin: 0 auto;
-      border: 3px solid var(--ok);
-      border-radius: 4px;
-      image-rendering: pixelated;
-      background: #000;
-    }
-    .tag-modal__note {
-      margin-top: 10px;
-      color: var(--muted);
-      font: 12px/1.45 var(--sans);
-      overflow-wrap: anywhere;
-    }
-    .tag-modal__legend {
-      margin-top: 10px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: #0b111c;
-      border: 1px solid var(--border);
-    }
-    @media (max-width: 600px) {
-      .tag-modal {
-        align-items: flex-start;
-        padding: max(6px, env(safe-area-inset-top, 0px)) 6px max(6px, env(safe-area-inset-bottom, 0px));
-      }
-      .tag-modal__box {
-        width: 100%;
-        max-width: 100%;
-        max-height: none;
-        border-radius: 10px;
-        padding: 10px;
-      }
-      .tag-modal__head {
-        gap: 8px;
-        margin-bottom: 8px;
-        font-size: 13px;
-      }
-      .tag-modal__toolbar {
-        flex-direction: column;
-        gap: 8px;
-        margin-bottom: 10px;
-      }
-      .tag-modal__toolbar-group,
-      .tag-modal__toolbar-group--export {
-        flex: 1 1 auto;
-        width: 100%;
-        justify-content: stretch;
-      }
-      .tag-modal__toolbar-group > .tag-modal__btn,
-      .tag-modal__toolbar-group--export > .tag-modal__btn {
-        flex: 1 1 calc(50% - 4px);
-        min-width: 0;
-        white-space: normal;
-        text-align: center;
-        padding: 10px 8px;
-        font-size: 12px;
-      }
-      .tag-modal__toolbar-group--view > .tag-modal__btn {
-        flex: 1 1 100%;
-      }
-      .tag-modal canvas {
-        width: 100%;
-        border-width: 2px;
-      }
-      .tag-modal__note { font-size: 11.5px; }
-    }
-    @media (max-width: 380px) {
-      .tag-modal__toolbar-group--export > .tag-modal__btn {
-        flex: 1 1 100%;
-      }
-    }
     html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      overflow-x: hidden;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
-      font-size: 14px;
-      line-height: 1.4;
+      margin: 0; padding: 0; width: 100%; overflow-x: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: var(--sans); font-size: 14px; line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
-    .app {
-      width: 100%;
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 14px;
-      display: grid;
-      gap: 12px;
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -20%, rgba(88,166,255,.08), transparent 55%),
+        radial-gradient(ellipse 60% 40% at 100% 100%, rgba(46,160,67,.04), transparent 50%);
     }
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-      min-width: 0;
-    }
-    .hdr {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    .hdr-title {
-      margin: 0;
-      font-size: 1.04rem;
-      font-weight: 700;
-    }
-    .hdr-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex: none;
-    }
-    .btn-hdr-alert {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 30px;
-      padding: 4px 9px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-size: 0.85rem;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .btn-hdr-alert:hover { border-color: var(--warn); }
+    .app { position: relative; z-index: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 16px 18px 28px; display: grid; gap: 14px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 16px 18px; min-width: 0; box-shadow: var(--sh); transition: border-color .2s ease; }
+    .panel:hover { border-color: rgba(88,166,255,.22); }
+    .hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+    .hdr-title { margin: 0; font-size: 1.08rem; font-weight: 700; color: var(--accent); letter-spacing: -0.01em; line-height: 1.35; }
+    .hdr-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+    .btn-hdr-alert { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 0.82rem; line-height: 1; cursor: pointer; transition: border-color .15s, background .15s; }
+    .btn-hdr-alert:hover { border-color: var(--warn); background: var(--warn-d); }
     .btn-hdr-alert:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
-    .controls {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 10px;
-      margin-top: 12px;
-    }
-    .field label {
-      display: block;
-      font-size: 0.75rem;
-      color: var(--muted);
-      margin-bottom: 4px;
-      font-weight: 600;
-    }
-    select {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-family: var(--mono);
-      font-size: 0.82rem;
-    }
-    select:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    .sr-file {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-      pointer-events: none;
-    }
-    .media-box {
-      margin-top: 10px;
-      padding: 16px 14px;
-      border: 1.5px dashed #33476b;
-      border-radius: 9px;
-      background: rgba(22, 32, 51, 0.45);
-      color: var(--muted);
-      font-size: 0.82rem;
-      text-align: center;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    .media-box:hover,
-    .media-box.dragover {
-      border-color: var(--accent);
-      color: var(--text);
-      background: rgba(14, 165, 233, 0.14);
-    }
-    .media-box.is-locked,
-    .media-box.is-locked:hover,
-    .media-box.is-locked.dragover {
-      opacity: 0.55;
-      cursor: not-allowed;
-      border-color: var(--border);
-      background: rgba(22, 32, 51, 0.25);
-      color: var(--muted);
-    }
-    .drop-main {
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-    }
-    .drop-title {
-      font-weight: 500;
-    }
-    .btn-browse {
-      min-height: 32px;
-      padding: 6px 12px;
-      font-size: 0.78rem;
-      background: #1a2840;
-      border-color: #34517a;
-    }
-    .btn-browse.is-disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-      pointer-events: none;
-    }
-    .media-file-name {
-      margin-top: 8px;
-      font-family: var(--mono);
-      font-size: 0.76rem;
-      color: var(--text);
-      word-break: break-all;
-    }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 12px;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      text-decoration: none;
-      appearance: none;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      border-radius: 7px;
-      padding: 9px 14px;
-      font-size: 0.84rem;
-      font-weight: 600;
-      cursor: pointer;
-      min-height: 38px;
-    }
-    .btn { transition: background-color .15s ease, border-color .15s ease, transform .08s ease, opacity .15s ease; }
-    .btn:hover:not(:disabled), .btn-table-toggle:hover { border-color: var(--accent); }
-    .btn:active:not(:disabled), .btn-table-toggle:active { transform: scale(0.97); }
+    .controls { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+    .field label { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 5px; font-weight: 650; letter-spacing: .02em; }
+    select { width: 100%; padding: 9px 12px; border-radius: var(--rs); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: 0.82rem; transition: border-color .15s, box-shadow .15s; }
+    select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(88,166,255,.15); }
+    select:disabled { opacity: 0.5; cursor: not-allowed; }
+    .sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .media-box { margin-top: 12px; padding: 28px 16px; border: 2px dashed var(--border); border-radius: var(--r); background: var(--surface-2); color: var(--muted); font-size: 0.85rem; text-align: center; cursor: pointer; transition: border-color .2s, background .2s, color .2s; }
+    .media-box:hover, .media-box.dragover { border-color: rgba(88,166,255,.55); color: var(--accent); background: var(--accent-d); }
+    .media-box.is-locked, .media-box.is-locked:hover, .media-box.is-locked.dragover { opacity: 0.55; cursor: not-allowed; border-color: var(--border); background: var(--surface-2); color: var(--muted); }
+    .drop-main { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
+    .drop-title { font-weight: 550; }
+    .btn-browse { min-height: 32px; padding: 6px 12px; font-size: 0.78rem; background: rgba(88,166,255,.08); border-color: rgba(88,166,255,.35); color: var(--accent); }
+    .btn-browse.is-disabled { opacity: 0.5; cursor: not-allowed; pointer-events: none; }
+    .media-file-name { margin-top: 10px; font-family: var(--mono); font-size: 0.76rem; color: var(--text); word-break: break-all; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: var(--rs); padding: 9px 14px; font-size: 0.82rem; font-weight: 600; font-family: inherit; cursor: pointer; min-height: 38px; gap: 6px; transition: background-color .15s, border-color .15s, transform .1s, opacity .15s, box-shadow .15s; }
+    .btn:hover:not(:disabled), .btn-table-toggle:hover { border-color: var(--accent); background: rgba(88,166,255,.06); }
+    .btn:active:not(:disabled), .btn-table-toggle:active { transform: scale(0.98); }
     .btn:focus-visible, .btn-table-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-primary {
-      background: #0284c7;
-      border-color: #0ea5e9;
-      color: #fff;
-    }
-    .timer-bar {
-      margin-top: 10px;
-      padding: 8px 11px;
-      border-radius: 7px;
-      background: #0b111c;
-      border: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--muted);
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      justify-content: space-between;
-    }
-    .timer-item strong {
-      color: var(--text);
-      font-weight: 600;
-    }
-    /* Barra di avanzamento: usa solo transform/opacity, quindi continua a muoversi anche durante i calcoli pesanti */
-    .scan-progress { position: relative; height: 5px; margin-top: 8px; border-radius: 4px; background: #0b111c; border: 1px solid var(--border); overflow: hidden; opacity: 0; transition: opacity .25s ease; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .btn-primary { background: linear-gradient(135deg, #1158c7, #1f6feb); border-color: #388bfd; color: #fff; box-shadow: 0 2px 12px rgba(31,111,235,.25); }
+    .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #1f6feb, #388bfd); border-color: #58a6ff; }
+    .timer-bar { margin-top: 12px; padding: 10px 12px; border-radius: var(--rs); background: var(--term); border: 1px solid var(--border); font-family: var(--mono); font-size: 0.76rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+    .timer-item strong { color: var(--text); font-weight: 600; display: inline-block; min-width: 4.5ch; font-variant-numeric: tabular-nums; }
+    .scan-progress { position: relative; height: 5px; margin-top: 10px; border-radius: 999px; background: var(--border); overflow: hidden; opacity: 0; transition: opacity .25s ease; }
     .is-scanning .scan-progress { opacity: 1; }
-    .scan-progress .bar { position: absolute; inset: 0; background: #0ea5e9; transform: scaleX(0); transform-origin: left center; transition: transform .35s ease-out; will-change: transform; }
-    .scan-progress .glow { position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); transform: translateX(-100%); will-change: transform; }
+    .scan-progress .bar { position: absolute; inset: 0; background: linear-gradient(90deg, var(--accent), var(--ok)); transform: scaleX(0); transform-origin: left center; transition: transform .35s ease-out; will-change: transform; border-radius: 999px; }
+    .scan-progress .glow { position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.4), transparent); transform: translateX(-100%); will-change: transform; }
     .is-scanning .scan-progress .glow { animation: scanSweep 1.2s linear infinite; }
     @keyframes scanSweep { to { transform: translateX(300%); } }
-    .is-scanning .telemetry::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .5em; vertical-align: -0.1em; border-radius: 50%; border: 2px solid var(--muted); border-top-color: #0ea5e9; animation: scanSpin .8s linear infinite; }
+    .telemetry { min-height: 4.6em; margin-top: 10px; padding: 11px 13px; border-radius: var(--rs); background: var(--term); border: 1px solid var(--border); font-family: var(--mono); font-size: 0.78rem; word-break: break-word; color: #9db0c7; line-height: 1.55; }
+    .is-scanning .telemetry::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .5em; vertical-align: -0.1em; border-radius: 50%; border: 2px solid var(--muted); border-top-color: var(--accent); animation: scanSpin .8s linear infinite; }
     @keyframes scanSpin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
       .is-scanning .scan-progress .glow, .is-scanning .telemetry::before { animation: none; }
-      .btn, .scan-progress .bar { transition: none; }
-    }
-    .timer-item strong { display: inline-block; min-width: 4.5ch; font-variant-numeric: tabular-nums; }
-    .telemetry { min-height: 4.6em; }
-    .telemetry {
-      margin-top: 8px;
-      padding: 9px 11px;
-      border-radius: 7px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 0.8rem;
-      word-break: break-word;
+      .btn, .scan-progress .bar, .panel { transition: none; }
     }
     .ok { color: var(--ok); font-weight: 700; }
     .warn { color: var(--warn); font-weight: 700; }
     .err { color: var(--err); font-weight: 700; }
-    .table-wrap {
-      width: 100%;
-      overflow-x: auto;
-      margin-top: 8px;
+    .table-wrap { width: 100%; overflow-x: auto; margin-top: 10px; border-radius: var(--rs); }
+    .table-wrap.is-expanded { padding-bottom: 40px; }
+    table { width: 100%; min-width: 720px; border-collapse: collapse; font-family: var(--mono); font-size: 0.8rem; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { color: var(--muted); font-weight: 700; font-size: 0.68rem; text-transform: uppercase; letter-spacing: .04em; background: #0d1117; position: sticky; top: 0; }
+    td.val-cell { font-weight: 600; color: var(--text); }
+    tr:hover td { background: rgba(88,166,255,.03); }
+    .views { margin-top: 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .view-box { min-width: 0; background: var(--term); border: 1px solid var(--border); border-radius: var(--rs); padding: 10px; }
+    .view-hdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 40px; padding: 2px 0; margin-bottom: 8px; }
+    .view-cap { font-family: var(--mono); font-size: 0.82rem; line-height: 1.3; color: var(--muted); margin-bottom: 0; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+    .view-body { display: block; }
+    .view-box.is-collapsed .view-hdr { margin-bottom: 0; }
+    .view-box.is-collapsed .view-body { display: none; }
+    .view-box img, .view-box canvas { display: block; max-width: 100%; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--border); }
+    body.pa-modal-open { overflow: hidden !important; touch-action: none; }
+    .table-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .table-hdr strong { color: var(--text); font-size: 0.92rem; }
+    .btn-table-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 5px 10px; min-height: 28px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: 0.74rem; font-weight: 700; cursor: pointer; line-height: 1; transition: border-color .15s, background .15s; }
+    .btn-table-toggle:hover { border-color: var(--accent); background: var(--accent-d); }
+    #resCanvas.has-tag { cursor: pointer; }
+
+    .tag-modal { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: max(10px, env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) max(10px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); background: rgba(1, 4, 9, 0.82); backdrop-filter: blur(8px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    .tag-modal__box { width: min(96vw, 620px); max-height: min(94vh, 100%); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.55); margin: auto; }
+    .tag-modal__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; color: var(--text); font: 600 14px/1.35 var(--sans); }
+    .tag-modal__title { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; word-break: break-word; color: var(--accent); }
+    .tag-modal__head-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+    .tag-modal__toolbar { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0 0 12px; }
+    .tag-modal__toolbar-group { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; min-width: 0; }
+    .tag-modal__toolbar-group--export { flex: 1 1 220px; justify-content: flex-end; }
+    .tag-modal__btn { flex: none; cursor: pointer; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--rs); padding: 8px 12px; min-height: 38px; font: 600 13px/1.2 var(--sans); display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; -webkit-tap-highlight-color: transparent; transition: border-color .15s, background .15s; }
+    .tag-modal__btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-d); }
+    .tag-modal__btn:active:not(:disabled) { transform: scale(0.98); }
+    .tag-modal__btn:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+    .tag-modal__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tag-modal__btn--primary { background: rgba(88,166,255,.12); border-color: rgba(88,166,255,.45); color: #e0f2fe; }
+    .tag-modal__btn--close { padding: 6px 10px; min-height: 34px; }
+    .tag-modal__close { flex: none; cursor: pointer; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--rs); padding: 4px 10px; font: 600 13px var(--sans); }
+    .tag-modal__close:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+    .tag-modal canvas { display: block; width: min(100%, 512px); max-width: 100%; height: auto; aspect-ratio: 1; margin: 0 auto; border: 2px solid var(--ok); border-radius: 6px; image-rendering: pixelated; background: #000; }
+    .tag-modal__note { margin-top: 10px; color: var(--muted); font: 12px/1.45 var(--sans); overflow-wrap: anywhere; }
+    .tag-modal__legend { margin-top: 10px; padding: 10px 12px; border-radius: var(--rs); background: var(--term); border: 1px solid var(--border); }
+    @media (max-width: 600px) {
+      .tag-modal { align-items: flex-start; padding: max(6px, env(safe-area-inset-top, 0px)) 6px max(6px, env(safe-area-inset-bottom, 0px)); }
+      .tag-modal__box { width: 100%; max-width: 100%; max-height: none; border-radius: 10px; padding: 12px; }
+      .tag-modal__head { gap: 8px; margin-bottom: 8px; font-size: 13px; }
+      .tag-modal__toolbar { flex-direction: column; gap: 8px; margin-bottom: 10px; }
+      .tag-modal__toolbar-group, .tag-modal__toolbar-group--export { flex: 1 1 auto; width: 100%; justify-content: stretch; }
+      .tag-modal__toolbar-group > .tag-modal__btn, .tag-modal__toolbar-group--export > .tag-modal__btn { flex: 1 1 calc(50% - 4px); min-width: 0; white-space: normal; text-align: center; padding: 10px 8px; font-size: 12px; }
+      .tag-modal__toolbar-group--view > .tag-modal__btn { flex: 1 1 100%; }
+      .tag-modal canvas { width: 100%; border-width: 2px; }
+      .tag-modal__note { font-size: 11.5px; }
     }
-    table {
-      width: 100%;
-      min-width: 720px;
-      border-collapse: collapse;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-    }
-    th, td {
-      padding: 9px 10px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      white-space: nowrap;
-    }
-    th {
-      color: var(--text);
-      font-weight: 700;
-      background: var(--surface-2);
-    }
-    td.val-cell { font-weight: 600; }
-    .views {
-      margin-top: 12px;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .view-box {
-      min-width: 0;
-      background: #070b12;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px;
-    }
-    .view-hdr {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 8px;
-      min-height: 44px;
-      padding: 2px 0;
-      margin-bottom: 8px;
-    }
-    .view-cap {
-      font-family: var(--mono);
-      font-size: 0.88rem;
-      line-height: 1.3;
-      color: var(--muted);
-      margin-bottom: 0;
-      min-width: 0;
-      flex: 1 1 auto;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-      white-space: normal;
-    }
-    .view-body {
-      display: block;
-    }
-    .view-box.is-collapsed .view-hdr {
-      margin-bottom: 0;
-    }
-    .view-box.is-collapsed .view-body {
-      display: none;
-    }
-    .view-box img, .view-box canvas {
-      display: block;
-      max-width: 100%;
-      width: 100%;
-      height: auto;
-      border-radius: 4px;
-    }
-    body.pa-modal-open {
-      overflow: hidden !important;
-      touch-action: none;
-    }
-    .table-hdr {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .btn-table-toggle {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 4px 9px;
-      min-height: 28px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      font-weight: 700;
-      cursor: pointer;
-      line-height: 1;
-    }
-    .btn-table-toggle:hover {
-      border-color: var(--accent);
-    }
-    .table-wrap {
-      transition: padding-bottom 0.2s ease;
-    }
-    .table-wrap.is-expanded {
-      padding-bottom: 40px;
-    }
-    #pa-audit-modal-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
-      z-index: 9999;
-      background: rgba(2, 6, 23, 0.82);
-      padding: 14px;
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      align-items: center;
-      justify-content: center;
-    }
-    #pa-audit-modal-backdrop.is-open {
-      display: flex;
-    }
-    #pa-audit-breakglass-panel {
-      width: 100%;
-      max-width: 980px;
-      margin: auto;
-      padding: 18px 20px;
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      color: #e2e8f0;
-      font-family: system-ui, sans-serif;
-      position: relative;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
-    }
-    .pa-audit-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 14px;
-      border-bottom: 1px solid #1e293b;
-      padding-bottom: 10px;
-      padding-right: 40px;
-    }
-    .pa-audit-title {
-      margin: 0;
-      font-size: 1.05rem;
-      line-height: 1.35;
-      color: #38bdf8;
-      font-weight: 700;
-    }
-    .pa-audit-sub1 {
-      display: inline-block;
-      padding-left: 1.2em;
-      font-size: 0.96rem;
-      font-weight: 600;
-      color: #38bdf8;
-    }
-    .pa-audit-sub2 {
-      display: inline-block;
-      padding-left: 2.4em;
-      font-size: 0.92rem;
-      font-weight: 500;
-      color: #cbd5e1;
-    }
-    #pa-audit-close-btn {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      background: #1e293b;
-      border: 1px solid #475569;
-      border-radius: 6px;
-      padding: 4px 8px;
-      font-size: 0.95rem;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .pa-audit-pin-wrap {
-      margin-bottom: 14px;
-    }
-    .pa-audit-pin-label {
-      display: block;
-      font-size: 0.82rem;
-      color: #94a3b8;
-      margin-bottom: 6px;
-    }
-    .pa-audit-pin-row {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .pa-audit-pin-input {
-      width: 100%;
-      padding: 10px 12px;
-      background: #090d16;
-      border: 1px solid #475569;
-      border-radius: 6px;
-      color: #f8fafc;
-      font-size: 0.95rem;
-    }
-    .pa-audit-pin-actions {
-      display: flex;
-      gap: 8px;
-      align-items: stretch;
-      width: 100%;
-    }
-    .pa-audit-pin-actions > button {
-      flex: 1 1 0;
-      min-width: 0;
-      padding: 10px 10px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 0.85rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      white-space: nowrap;
-    }
-    #pa-audit-autofill-btn {
-      background: #1e293b;
-      color: #38bdf8;
-      border: 1px solid #38bdf8;
-    }
-    #pa-audit-eye-btn {
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 1px solid #475569;
-    }
-    #pa-audit-wipe-btn {
-      background: #1e293b;
-      color: #f87171;
-      border: 1px solid #475569;
-    }
-    .pa-audit-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-    .pa-audit-field label {
-      display: block;
-      font-size: 0.78rem;
-      color: #94a3b8;
-      margin-bottom: 4px;
-    }
-    .pa-audit-field select {
-      width: 100%;
-      padding: 8px;
-      background: #090d16;
-      border: 1px solid #475569;
-      border-radius: 6px;
-      color: #f8fafc;
-    }
-    .pa-audit-footer {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-    }
-    #pa-audit-verify-btn {
-      background: #2563eb;
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 10px 18px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    #pa-audit-verify-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    .pa-audit-result {
-      flex: 1;
-      min-width: 240px;
-      padding: 10px 14px;
-      background: #090d16;
-      border: 1px solid #334155;
-      border-radius: 6px;
-      font-size: 0.9rem;
-      color: #cbd5e1;
-      word-break: break-word;
-    }
+    @media (max-width: 380px) { .tag-modal__toolbar-group--export > .tag-modal__btn { flex: 1 1 100%; } }
+    #pa-audit-modal-backdrop { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(1, 4, 9, 0.85); backdrop-filter: blur(6px); padding: 14px; overflow-y: auto; overscroll-behavior: contain; align-items: center; justify-content: center; }
+    #pa-audit-modal-backdrop.is-open { display: flex; }
+    #pa-audit-breakglass-panel { width: 100%; max-width: 980px; margin: auto; padding: 20px 22px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--text); font-family: var(--sans); position: relative; box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+    .pa-audit-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 12px; padding-right: 40px; }
+    .pa-audit-title { margin: 0; font-size: 1.05rem; line-height: 1.35; color: var(--accent); font-weight: 700; }
+    .pa-audit-sub1 { display: inline-block; padding-left: 1.2em; font-size: 0.96rem; font-weight: 600; color: var(--accent); }
+    .pa-audit-sub2 { display: inline-block; padding-left: 2.4em; font-size: 0.92rem; font-weight: 500; color: var(--muted); }
+    #pa-audit-close-btn { position: absolute; top: 12px; right: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--rs); padding: 5px 9px; font-size: 0.95rem; line-height: 1; cursor: pointer; color: var(--text); transition: border-color .15s; }
+    #pa-audit-close-btn:hover { border-color: var(--accent); }
+    .pa-audit-pin-wrap { margin-bottom: 14px; }
+    .pa-audit-pin-label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+    .pa-audit-pin-row { display: flex; flex-direction: column; gap: 8px; }
+    .pa-audit-pin-input { width: 100%; padding: 10px 12px; background: var(--term); border: 1px solid var(--border); border-radius: var(--rs); color: var(--text); font-size: 0.95rem; transition: border-color .15s, box-shadow .15s; }
+    .pa-audit-pin-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(88,166,255,.15); }
+    .pa-audit-pin-actions { display: flex; gap: 8px; align-items: stretch; width: 100%; }
+    .pa-audit-pin-actions > button { flex: 1 1 0; min-width: 0; padding: 10px; border-radius: var(--rs); cursor: pointer; font-size: 0.85rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: border-color .15s, background .15s; }
+    #pa-audit-autofill-btn { background: var(--accent-d); color: var(--accent); border: 1px solid rgba(88,166,255,.45); }
+    #pa-audit-eye-btn { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    #pa-audit-wipe-btn { background: var(--err-d); color: #fca5a5; border: 1px solid rgba(248,81,73,.35); }
+    .pa-audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .pa-audit-field label { display: block; font-size: 0.74rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    .pa-audit-field select { width: 100%; padding: 8px 10px; background: var(--term); border: 1px solid var(--border); border-radius: var(--rs); color: var(--text); }
+    .pa-audit-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    #pa-audit-verify-btn { background: linear-gradient(135deg, #1f6feb, #238636); color: #fff; border: 1px solid rgba(46,160,67,.4); border-radius: var(--rs); padding: 10px 18px; font-weight: 700; cursor: pointer; font-family: inherit; box-shadow: 0 2px 12px rgba(31,111,235,.2); }
+    #pa-audit-verify-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .pa-audit-result { flex: 1; min-width: 240px; padding: 10px 14px; background: var(--term); border: 1px solid var(--border); border-radius: var(--rs); font-size: 0.88rem; color: var(--muted); word-break: break-word; }
     @media (max-width: 600px) {
       body { padding: 0; }
-      .app { padding: 8px; gap: 10px; }
-      .panel { padding: 11px; }
+      .app { padding: 10px 12px 22px; gap: 12px; }
+      .panel { padding: 12px 14px; }
       .actions .btn { flex: 1 1 calc(50% - 6px); text-align: center; }
       .actions #runBtn { flex: 1 1 100%; }
       .views { grid-template-columns: 1fr; }
-      .view-cap { font-size: 0.82rem; }
-      #pa-audit-modal-backdrop {
-        padding: 8px;
-        align-items: flex-start;
-      }
-      #pa-audit-breakglass-panel {
-        padding: 12px;
-      }
-      .pa-audit-pin-actions {
-        flex-wrap: wrap;
-      }
-      .pa-audit-pin-actions > button {
-        flex: 1 1 calc(33.333% - 6px);
-        font-size: 0.78rem;
-        padding: 9px 6px;
-      }
-      .pa-audit-footer .btn {
-        flex: 1 1 100%;
-      }
+      .view-cap { font-size: 0.8rem; }
+      #pa-audit-modal-backdrop { padding: 8px; align-items: flex-start; }
+      #pa-audit-breakglass-panel { padding: 14px; }
+      .pa-audit-pin-actions { flex-wrap: wrap; }
+      .pa-audit-pin-actions > button { flex: 1 1 calc(33.333% - 6px); font-size: 0.78rem; padding: 9px 6px; }
+      .pa-audit-footer .btn { flex: 1 1 100%; }
     }
   </style>
 </head>
@@ -965,27 +420,160 @@
       mount.append(scanPanel, resultsPanel);
     })();
   </script>
-  <script>
-    (() => {
-      'use strict';
-
+  <!-- 🧩 Costanti e funzioni comuni a pagina e Worker -->
+  <script id="forensicShared">
       const PANZER_BLOCK_SIZE = 64;
       const PANZER_SUB_SIZE = 4;
       const PANZER_N_SUB = PANZER_BLOCK_SIZE / PANZER_SUB_SIZE; // 16
       const PANZER_TOTAL_SUB = PANZER_N_SUB * PANZER_N_SUB; // 256
       const PANZER_SYNC_SEED = 20261207;
       const BELL_1D = [0.35, 0.90, 0.90, 0.35];
+      const PAYLOAD_BYTES = 32;
+      const PAYLOAD_BITS = PAYLOAD_BYTES * 8; // 256
+      const FORMAT_VERSION = 3;
+      const pad2 = (n) => String(n).padStart(2, '0');
+      const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+      /** Nomi leggibili delle aree analizzate. */
+      const describeRegion = (name) => {
+        const n = String(name || '');
+        let m = n.match(/^parte-(\d)\(4x2\)$/);
+        if (m) return 'Segmento ' + m[1] + '/8';
+        m = n.match(/^griglia·pagina-(\d)$/);
+        if (m) return 'Reticolo · pagina ' + m[1];
+        if (n === 'foto·tessera') return 'Foto · tessera sana isolata';
+        if (n === 'foto·incrocio') return 'Foto · incrocio di finestre sane';
+        if (n === 'foto·mosaico') return 'Foto · mosaico di celle pulite';
+        m = n.match(/^foto·area-(\d)$/);
+        if (m) return 'Foto raddrizzata · area ' + m[1];
+        const map = {
+          'intera': 'Immagine intera', 'centro': 'Centro', 'centro-ampio': 'Centro esteso', 'alto-sx': 'Alto sinistra', 'alto-dx': 'Alto destra',
+          'basso-sx': 'Basso sinistra', 'basso-dx': 'Basso destra', 'meta-superiore': 'Metà superiore', 'meta-inferiore': 'Metà inferiore',
+          'quad-q1': 'Quadrante 1', 'quad-q2': 'Quadrante 2', 'quad-q3': 'Quadrante 3', 'quad-q4': 'Quadrante 4',
+          'documento-schermo': 'Documento a schermo', 'doc-centro': 'Documento (centro)', 'no-barre-h': 'Senza barre orizzontali', 'no-barre-v': 'Senza barre verticali',
+          'auto-bordi': 'Ritaglio automatico', 'schermo-interno-foto': 'Schermo interno (foto)', 'robot-centro': 'Sezione robusta · centro',
+          'robot-q1-alto-sx': 'Sezione robusta · alto sinistra', 'robot-q2-alto-dx': 'Sezione robusta · alto destra',
+          'robot-q3-basso-sx': 'Sezione robusta · basso sinistra', 'robot-q4-basso-dx': 'Sezione robusta · basso destra',
+          'fascia-oriz-centro': 'Fascia orizzontale centrale', 'fascia-vert-centro': 'Fascia verticale centrale', 'incrocio-core': 'Incrocio centrale'
+        };
+        return map[n] || n.replace(/^R\d+:/, '').replace(/-/g, ' ');
+      };
+      /** Nomi leggibili delle fasi di analisi. */
+      const STAGE_LABELS = {
+        'aggancio-griglia': '🧲 Aggancio reticolo', 'aggancio-foto': '📐 Aggancio fotografico', 'aggancio-tessere': '🧱 Tessere indipendenti', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
+        screenshot: '📱 Acquisizione schermo', adaptive_total: '🧠 Adattiva totale', phone_camera: '📸 Acquisizione fotografica'
+      };
+      const PROFILE_LABELS = {
+        gradual_all: '🧭 Progressiva Completa (⚡ 🛰️ 🧩 📱 🧠 📸)', robot_profile: '🛰️ Robusta', fast: '⚡ Rapida', parts8_zoom: '🧩 Segmentata + Scala',
+        screenshot: '📱 Acquisizione Schermo/Visore', adaptive_total: '🧠 Adattiva Totale', phone_camera: '📸 Acquisizione Fotografica'
+      };
+
+      /**
+       * ✅📦 Un hit forense è valido solo se payload e geometria sono completi.
+       * Evita falsi positivi di percorsi fallback che impostano un oggetto senza
+       * campi decodificati (ente/DEV-ID/SID undefined, scale NaN).
+       * @param {?Object} hit Candidato restituito dai decoder.
+       * @returns {boolean} True solo se il record è pubblicabile in tabella/log.
+       */
+      const isCompleteForensicHit = (hit) => {
+        if (!hit || typeof hit !== 'object') return false;
+        const ente = hit.ente != null ? String(hit.ente).trim() : '';
+        const dt = hit.dt != null ? String(hit.dt).trim() : '';
+        const summary = hit.summary != null ? String(hit.summary).trim() : '';
+        const devId = hit.devId != null ? String(hit.devId).trim().toUpperCase() : '';
+        const sid = hit.sid != null ? String(hit.sid).trim().toUpperCase() : '';
+        const scale = Number(hit.scale);
+        if (!ente || ente === 'undefined' || ente === 'null') return false;
+        if (!dt || dt === 'undefined' || dt === 'null') return false;
+        if (!summary || summary === 'undefined' || summary === 'null') return false;
+        if (!/^[0-9A-F]{8}$/.test(devId)) return false;
+        if (!/^[0-9A-F]{6}$/.test(sid)) return false;
+        if (!Number.isFinite(scale) || scale <= 0) return false;
+        if (typeof hit.confidence === 'number' && !(hit.confidence > 0)) return false;
+        return true;
+      };
+
+      /**
+       * 🔭 Formatta il fattore di ingrandimento (1/scale) in modo sicuro (mai "NaN").
+       * @param {*} scale Valore scala del hit.
+       * @param {number} [digits=2] Cifre decimali.
+       * @returns {string} Testo leggibile oppure "—".
+       */
+      const formatZoom = (scale, digits = 2) => {
+        const sc = Number(scale);
+        if (!Number.isFinite(sc) || sc <= 0) return '—';
+        const z = 1 / sc;
+        if (!Number.isFinite(z)) return '—';
+        return z.toFixed(digits) + '×';
+      };
 
       const DEFAULT_PA_ID = 'PA';
+      /**
+       * 🎲🔐 Crea un generatore pseudo-casuale deterministico a 32 bit (Mulberry32).
+       * @param {number} seed Seme iniziale per la sincronizzazione.
+       * @returns {() => number} Funzione che restituisce valori in [0, 1).
+       */
+      const createDeterministicRng = (seed) => {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      };
+
+      /**
+       * 🔀🧬 Genera la permutazione deterministica dei 256 sotto-blocchi sul watermark 64×64.
+       * @returns {number[]} Array permutato di indici da 0 a 255.
+       */
+      const buildIndices256 = () => {
+        const indices = Array.from({ length: PANZER_TOTAL_SUB }, (_, k) => k);
+        const rng = createDeterministicRng(PANZER_SYNC_SEED);
+        for (let i = PANZER_TOTAL_SUB - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const tmp = indices[i];
+          indices[i] = indices[j];
+          indices[j] = tmp;
+        }
+        return indices;
+      };
+
+      const INDICES_256 = buildIndices256();
+
+      /**
+       * 📋🧾 Formatta i campi forensi estratti in una riga separata da tabulazioni.
+       * @param {string} ente Codice identificativo dell'ente PA.
+       * @param {string} dt Data e ora formattate.
+       * @param {string} summary Sintesi hardware/OS del dispositivo.
+       * @param {string} devId Identificativo DEV-ID esadecimale a 8 caratteri.
+       * @param {string} sid Identificativo di sessione esadecimale a 6 caratteri.
+       * @returns {string} Riga formattata pronta per la copia.
+       */
+      const formatTabRow = (ente, dt, summary, devId, sid) =>
+        `🏛️ ${ente}\t🕒 ${dt}\t🖥️ ${summary}\t🪪 DEV-ID:${devId}\t🔖 SID:${sid}`;
+        
+  </script>
+  <!-- 🧵 Motore di analisi: non viene eseguito dalla pagina, è il sorgente del Web Worker -->
+  <script id="forensicEngine" type="text/js-worker">
+'use strict';
+      // Ponte verso la pagina: il motore non tocca mai il DOM.
+      const post = (msg, transfer) => self.postMessage(msg, transfer || []);
+      const setStatus = (text) => post({ type: 'status', text });
+      const setResidualCaption = (text) => post({ type: 'caption', text });
+      const audit = (message, isValidHit = false) => post({ type: 'audit', message, isValidHit });
+      // Un Worker = una sola analisi: l'annullamento è worker.terminate()
+      const scanToken = 1;
+      const isScanCancelled = () => false;
+      let scanProgressRatio = 0;
+      const updateTimerDisplay = () => post({ type: 'progress', ratio: scanProgressRatio });
+
       // 🧬 Formato carico (identico al visore): 32 byte = 256 bit sul blocco 64x64.
       //   b0 [OS(4)|Touch(1)|versione(3)=3] · b1 core · b2..5 DEV-ID · b6..8 SID · b9..12 secondi dal 2020-01-01
       //   b13 lungPA · b14..21 codice identificativo ente UTF-8 (max 8B) · b22..27 parità ECC (6B) · b28..31 CRC32(b0..27)
       // 🎯 Soglie adattive iniziali calibrate per il segnale 64×64 del visore (anche su sfondi chiari/documenti PA)
       let HP_CLIP = 6.5;   // 🎚️ Soglia clipping residuo High-Pass (adattiva per passata)
       let FLAT_EPS = 0.18; // 🍃 Soglia minima attività locale per escludere zone completamente piatte
-      const PAYLOAD_BYTES = 32;
-      const PAYLOAD_BITS = PAYLOAD_BYTES * 8; // 256
-      const FORMAT_VERSION = 3;
       const TS_OFFSET = 9;
       const TS_BYTES = 4;
       const PA_LEN_OFFSET = TS_OFFSET + TS_BYTES; // 13
@@ -1177,277 +765,10 @@
         }
       };
       
-      let loadedImage = null;
-      let loadedObjectUrl = null;
-      let lastFormattedLine = '';
-      let isRunning = false;
-      let isImageLocked = false;
-      let scanToken = 0;
-      let lastGrayBuffer = null;
-      let timerIntervalId = null;
-      let scanStartMs = null;
-      let scanProgressRatio = 0;
-
-      /**
-       * 🛑🧭 Verifica se una scansione associata a un token è stata annullata o arrestata.
-       * @param {number} token Identificatore progressivo della sessione di scansione.
-       * @returns {boolean} True se la scansione non è più valida o attiva.
-       */
-      const isScanCancelled = (token) => token !== scanToken || !isRunning;
-
-      const pageHeading = document.getElementById('pageHeading');
-      const fileInput = document.getElementById('fileInput');
-      const mediaDropBox = document.getElementById('mediaDropBox');
-      const browseLabel = document.getElementById('browseLabel');
-      const fileLabel = document.getElementById('fileLabel');
-      const scanProfileEl = document.getElementById('scanProfile');
-      const runBtn = document.getElementById('runBtn');
-      const copyBtn = document.getElementById('copyBtn');
-      const clearBtn = document.getElementById('clearBtn');
-      const statusBox = document.getElementById('statusBox');
-      const scanProgressBarEl = document.getElementById('scanProgressBar');
-      const timerStartEl = document.getElementById('timerStart');
-      const timerElapsedEl = document.getElementById('timerElapsed');
-      const timerEtaEl = document.getElementById('timerEta');
-      const forensicTbody = document.getElementById('forensicTbody');
-      let cellEnte = document.getElementById('cellEnte');
-      let cellDt = document.getElementById('cellDt');
-      let cellDevInfo = document.getElementById('cellDevInfo');
-      let cellDev = document.getElementById('cellDev');
-      let cellSid = document.getElementById('cellSid');
-      const origPreview = document.getElementById('origPreview');
-      const resCap = document.getElementById('resCap');
-      const resCanvas = document.getElementById('resCanvas');
-
-      /**
-       * 🎛️🔒 Blocca o sblocca il menù di selezione del profilo di scansione.
-       * @param {boolean} locked Stato di blocco richiesto.
-       * @returns {void}
-       */
-      const setScanProfileLock = (locked) => {
-        if (!scanProfileEl) return;
-        scanProfileEl.disabled = Boolean(locked);
-        scanProfileEl.setAttribute('aria-disabled', String(Boolean(locked)));
-      };
-
-      /**
-       * 🔘⚙️ Sincronizza lo stato abilitato/disabilitato del pulsante di avvio scansione.
-       * @returns {void}
-       */
-      const syncScanButtonState = () => {
-        if (!runBtn) return;
-        runBtn.disabled = Boolean(isRunning || !loadedImage);
-        if (document.body) document.body.classList.toggle('is-scanning', Boolean(isRunning));
-        if (!isRunning && scanProgressBarEl) scanProgressBarEl.style.transform = 'scaleX(0)';
-      };
-
-      /**
-       * 🏷️🔄 Allinea il titolo dell'intestazione principale al titolo corrente del documento,
-       * andando a capo in corrispondenza del carattere '|'.
-       * @returns {void}
-       */
-      const syncHeadingFromDocumentTitle = () => {
-        if (!pageHeading) return;
-        const liveTitle = (document.title || '').replace(/\s+/g, ' ').trim();
-        const parts = liveTitle.split('|').map((part) => part.trim()).filter(Boolean);
-
-        const nodes = [];
-        parts.forEach((part, index) => {
-          if (index > 0) {
-            nodes.push(document.createElement('br'));
-          }
-          nodes.push(document.createTextNode(part));
-        });
-
-        pageHeading.replaceChildren(...nodes);
-      };
-
-      syncScanButtonState();
-      syncHeadingFromDocumentTitle();
-      window.addEventListener('DOMContentLoaded', syncHeadingFromDocumentTitle);
-      window.addEventListener('load', syncHeadingFromDocumentTitle);
-      const titleTagEl = document.querySelector('title');
-      if (titleTagEl && typeof MutationObserver !== 'undefined') {
-        const titleObserver = new MutationObserver(syncHeadingFromDocumentTitle);
-      const hdrDemoAlertBtn = document.getElementById('hdrDemoAlertBtn');
-      if (hdrDemoAlertBtn) {
-        hdrDemoAlertBtn.addEventListener('click', () => {
-          window.alert(
-            '⚠️ℹ️ Nota: questo tool non ti assicura il funzionamento al 100%. ' +
-            'È solo dimostrativo: è abbastanza funzionante, ma non garantisce alcun risultato.'
-          );
-        });
-      }
-        titleObserver.observe(titleTagEl, { childList: true, characterData: true, subtree: true });
-      }
-
-      /**
-       * 🔒🖼️ Blocca o sblocca i controlli di selezione, drag-and-drop e incolla delle immagini.
-       * @param {boolean} locked Stato di blocco richiesto.
-       * @returns {void}
-       */
-      const setImageInputLock = (locked) => {
-        isImageLocked = Boolean(locked);
-        fileInput.disabled = isImageLocked;
-        if (browseLabel) {
-          browseLabel.classList.toggle('is-disabled', isImageLocked);
-          browseLabel.setAttribute('aria-disabled', String(isImageLocked));
-        }
-        if (mediaDropBox) {
-          mediaDropBox.classList.toggle('is-locked', isImageLocked);
-          mediaDropBox.setAttribute('aria-disabled', String(isImageLocked));
-          mediaDropBox.setAttribute('tabindex', isImageLocked ? '-1' : '0');
-        }
-      };
 
       const RESIDUAL_MIN_INTERVAL_MS = 220;
       let lastResidualRenderMs = 0;
       let lastResidualSignature = '';
-
-      /**
-       * 📝🔬 Aggiorna la didascalia descrittiva del riquadro del Residuo High-Pass.
-       * @param {string} text Testo della didascalia.
-       * @returns {void}
-       */
-      const setResidualCaption = (text) => {
-        if (resCap) resCap.textContent = text;
-      };
-
-      /**
-       * 🔢🧷 Formatta un numero aggiungendo uno zero iniziale se minore di 10.
-       * @param {number} n Valore numerico da formattare.
-       * @returns {string} Stringa a due cifre.
-       */
-      const pad2 = (n) => String(n).padStart(2, '0');
-
-      /**
-       * 🔠🧬 Converte un byte numerico in stringa esadecimale maiuscola a due caratteri.
-       * @param {number} n Valore di byte (0–255).
-       * @returns {string} Rappresentazione esadecimale a 2 cifre.
-       */
-      const hex2 = (n) => n.toString(16).toUpperCase().padStart(2, '0');
-
-      /**
-       * 🕒🕰️ Formatta l'orario locale di un oggetto Date nel formato HH:MM:SS.
-       * @param {Date} dateObj Istanza Date da formattare.
-       * @returns {string} Orario formattato.
-       */
-      const formatClockTime = (dateObj) =>
-        `${pad2(dateObj.getHours())}:${pad2(dateObj.getMinutes())}:${pad2(dateObj.getSeconds())}`;
-
-      /**
-       * ⏱️⏳ Converte una durata in secondi in formato MM:SS o HH:MM:SS.
-       * @param {number} totalSec Durata totale in secondi.
-       * @returns {string} Durata formattata.
-       */
-      const formatDuration = (totalSec) => {
-        const s = Math.max(0, Math.round(totalSec));
-        const hrs = Math.floor(s / 3600);
-        const mins = Math.floor((s % 3600) / 60);
-        const secs = s % 60;
-        if (hrs > 0) return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
-        return `${pad2(mins)}:${pad2(secs)}`;
-      };
-
-      /**
-       * ⏲️📊 Aggiorna a video tempo trascorso e stima residua della scansione in corso.
-       * @param {boolean} [done=false] Indica se la scansione è terminata.
-       * @returns {void}
-       */
-      let lastTimerPaint = 0;
-      const updateTimerDisplay = (done = false) => {
-        const nowMs = performance.now();
-        if (!done && scanStartMs && nowMs - lastTimerPaint < 120) return;
-        lastTimerPaint = nowMs;
-        if (scanProgressBarEl) {
-          const ratio = done ? 1 : Math.max(0.02, Math.min(1, scanProgressRatio || 0));
-          scanProgressBarEl.style.transform = 'scaleX(' + ratio.toFixed(3) + ')';
-        }
-        if (!scanStartMs) {
-          timerElapsedEl.textContent = '00:00';
-          timerEtaEl.textContent = '—';
-          return;
-        }
-        const elapsedSec = Math.max(0, (performance.now() - scanStartMs) / 1000);
-        timerElapsedEl.textContent = formatDuration(elapsedSec);
-        if (done) {
-          timerEtaEl.textContent = '00:00';
-          return;
-        }
-        if (scanProgressRatio > 0.03 && elapsedSec > 0.4) {
-          const clamped = Math.min(0.99, Math.max(0.01, scanProgressRatio));
-          const estTotal = elapsedSec / clamped;
-          const remSec = Math.max(1, estTotal - elapsedSec);
-          timerEtaEl.textContent = `~${formatDuration(remSec)}`;
-        } else {
-          timerEtaEl.textContent = 'calcolo...';
-        }
-      };
-
-      /**
-       * 🚀⏱️ Avvia il cronometro e il timer periodico di avanzamento per una nuova scansione.
-       * @returns {void}
-       */
-      const startScanTimer = () => {
-        if (timerIntervalId) {
-          clearInterval(timerIntervalId);
-          timerIntervalId = null;
-        }
-        scanStartMs = performance.now();
-        scanProgressRatio = 0.01;
-        timerStartEl.textContent = formatClockTime(new Date());
-        updateTimerDisplay(false);
-        timerIntervalId = setInterval(() => {
-          if (isRunning) updateTimerDisplay(false);
-        }, 250);
-      };
-
-      /**
-       * ⏹️⏱️ Arresta il timer periodico di scansione e aggiorna l'indicatore finale.
-       * @param {boolean} [done=true] Indica se la scansione si è completata normalmente.
-       * @returns {void}
-       */
-      const stopScanTimer = (done = true) => {
-        if (timerIntervalId) {
-          clearInterval(timerIntervalId);
-          timerIntervalId = null;
-        }
-        updateTimerDisplay(done);
-      };
-
-      /**
-       * 🎲🔐 Crea un generatore pseudo-casuale deterministico a 32 bit (Mulberry32).
-       * @param {number} seed Seme iniziale per la sincronizzazione.
-       * @returns {() => number} Funzione che restituisce valori in [0, 1).
-       */
-      const createDeterministicRng = (seed) => {
-        let a = seed >>> 0;
-        return () => {
-          a |= 0;
-          a = (a + 0x6D2B79F5) | 0;
-          let t = Math.imul(a ^ (a >>> 15), 1 | a);
-          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-      };
-
-      /**
-       * 🔀🧬 Genera la permutazione deterministica dei 256 sotto-blocchi sul watermark 64×64.
-       * @returns {number[]} Array permutato di indici da 0 a 255.
-       */
-      const buildIndices256 = () => {
-        const indices = Array.from({ length: PANZER_TOTAL_SUB }, (_, k) => k);
-        const rng = createDeterministicRng(PANZER_SYNC_SEED);
-        for (let i = PANZER_TOTAL_SUB - 1; i > 0; i--) {
-          const j = Math.floor(rng() * (i + 1));
-          const tmp = indices[i];
-          indices[i] = indices[j];
-          indices[j] = tmp;
-        }
-        return indices;
-      };
-
-      const INDICES_256 = buildIndices256();
 
       /**
        * ✅🧮 Calcola il checksum CRC32 IEEE 802.3 su una sequenza di byte.
@@ -1472,18 +793,7 @@
       const readUint32BE = (bytes, offset) =>
         (((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0);
 
-      /**
-       * 📋🧾 Formatta i campi forensi estratti in una riga separata da tabulazioni.
-       * @param {string} ente Codice identificativo dell'ente PA.
-       * @param {string} dt Data e ora formattate.
-       * @param {string} summary Sintesi hardware/OS del dispositivo.
-       * @param {string} devId Identificativo DEV-ID esadecimale a 8 caratteri.
-       * @param {string} sid Identificativo di sessione esadecimale a 6 caratteri.
-       * @returns {string} Riga formattata pronta per la copia.
-       */
-      const formatTabRow = (ente, dt, summary, devId, sid) =>
-        `🏛️ ${ente}\t🕒 ${dt}\t🖥️ ${summary}\t🪪 DEV-ID:${devId}\t🔖 SID:${sid}`;
-        
+
       /**
        * 📦🔧 Decodifica e valida un payload forense binario da 32 byte applicando la correzione ECC
        * sui byte 0..27 e verificando versione, struttura del codice ente e CRC32 finale (esatto).
@@ -1543,284 +853,6 @@
         }
       };
 
-      /**
-       * 📡🖥️ Aggiorna il box di stato e telemetria con contenuto HTML.
-       * @param {string} html Stringa HTML da visualizzare nel box di stato.
-       * @returns {void}
-       */
-      let pendingStatusSpec = null;
-      let statusFlushScheduled = false;
-      const buildStatusNodes = (input) => {
-        if (input && typeof input === 'object' && !Array.isArray(input) && 'body' in input) {
-          const frag = document.createDocumentFragment();
-          if (input.badge) {
-            const sp = document.createElement('span');
-            if (input.level === 'ok' || input.level === 'warn' || input.level === 'err') {
-              sp.className = input.level;
-            }
-            sp.textContent = String(input.badge);
-            frag.appendChild(sp);
-            frag.appendChild(document.createTextNode(' '));
-          }
-          frag.appendChild(document.createTextNode(String(input.body || '')));
-          return frag;
-        }
-        const raw = String(input == null ? '' : input);
-        const stripMatch = raw.match(/^<span class="(ok|warn|err)">([^<]*)<\/span>\s*([\s\S]*)$/);
-        if (stripMatch) {
-          const frag = document.createDocumentFragment();
-          const sp = document.createElement('span');
-          sp.className = stripMatch[1];
-          sp.textContent = stripMatch[2];
-          frag.appendChild(sp);
-          frag.appendChild(document.createTextNode(' ' + stripMatch[3]));
-          return frag;
-        }
-        const cleanText = raw.replace(/<[^>]+>/g, '');
-        return document.createTextNode(cleanText);
-      };
-      const flushStatus = () => {
-        statusFlushScheduled = false;
-        if (pendingStatusSpec === null) return;
-        const spec = pendingStatusSpec;
-        pendingStatusSpec = null;
-        statusBox.replaceChildren(buildStatusNodes(spec));
-      };
-      /** Raggruppa gli aggiornamenti di stato in un solo ridisegno per fotogramma (con rete di sicurezza a tempo). */
-      const setStatus = (spec) => {
-        pendingStatusSpec = spec;
-        if (statusFlushScheduled) return;
-        statusFlushScheduled = true;
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushStatus);
-        setTimeout(flushStatus, 100);
-      };
-      /** Nomi leggibili delle aree analizzate. */
-      const describeRegion = (name) => {
-        const n = String(name || '');
-        let m = n.match(/^parte-(\d)\(4x2\)$/);
-        if (m) return 'Segmento ' + m[1] + '/8';
-        m = n.match(/^griglia·pagina-(\d)$/);
-        if (m) return 'Reticolo · pagina ' + m[1];
-        if (n === 'foto·tessera') return 'Foto · tessera sana isolata';
-        if (n === 'foto·incrocio') return 'Foto · incrocio di finestre sane';
-        if (n === 'foto·mosaico') return 'Foto · mosaico di celle pulite';
-        m = n.match(/^foto·area-(\d)$/);
-        if (m) return 'Foto raddrizzata · area ' + m[1];
-        const map = {
-          'intera': 'Immagine intera', 'centro': 'Centro', 'centro-ampio': 'Centro esteso', 'alto-sx': 'Alto sinistra', 'alto-dx': 'Alto destra',
-          'basso-sx': 'Basso sinistra', 'basso-dx': 'Basso destra', 'meta-superiore': 'Metà superiore', 'meta-inferiore': 'Metà inferiore',
-          'quad-q1': 'Quadrante 1', 'quad-q2': 'Quadrante 2', 'quad-q3': 'Quadrante 3', 'quad-q4': 'Quadrante 4',
-          'documento-schermo': 'Documento a schermo', 'doc-centro': 'Documento (centro)', 'no-barre-h': 'Senza barre orizzontali', 'no-barre-v': 'Senza barre verticali',
-          'auto-bordi': 'Ritaglio automatico', 'schermo-interno-foto': 'Schermo interno (foto)', 'robot-centro': 'Sezione robusta · centro',
-          'robot-q1-alto-sx': 'Sezione robusta · alto sinistra', 'robot-q2-alto-dx': 'Sezione robusta · alto destra',
-          'robot-q3-basso-sx': 'Sezione robusta · basso sinistra', 'robot-q4-basso-dx': 'Sezione robusta · basso destra',
-          'fascia-oriz-centro': 'Fascia orizzontale centrale', 'fascia-vert-centro': 'Fascia verticale centrale', 'incrocio-core': 'Incrocio centrale'
-        };
-        return map[n] || n.replace(/^R\d+:/, '').replace(/-/g, ' ');
-      };
-      /** Nomi leggibili delle fasi di analisi. */
-      const STAGE_LABELS = {
-        'aggancio-griglia': '🧲 Aggancio reticolo', 'aggancio-foto': '📐 Aggancio fotografico', 'aggancio-tessere': '🧱 Tessere indipendenti', fast: '⚡ Rapida', robot_profile: '🛰️ Robusta', parts8_zoom: '🧩 Segmentata + scala',
-        screenshot: '📱 Acquisizione schermo', adaptive_total: '🧠 Adattiva totale', phone_camera: '📸 Acquisizione fotografica'
-      };
-      const PROFILE_LABELS = {
-        gradual_all: '🧭 Progressiva Completa (⚡ 🛰️ 🧩 📱 🧠 📸)', robot_profile: '🛰️ Robusta', fast: '⚡ Rapida', parts8_zoom: '🧩 Segmentata + Scala',
-        screenshot: '📱 Acquisizione Schermo/Visore', adaptive_total: '🧠 Adattiva Totale', phone_camera: '📸 Acquisizione Fotografica'
-      };
-
-      /**
-       * 🧹📋 Ripristina i campi della tabella forense ai valori predefiniti vuoti.
-       * @returns {void}
-       */
-      const syncLatestRowRefs = () => {
-        if (!forensicTbody) return;
-        const rows = forensicTbody.querySelectorAll('tr');
-        const latestRow = rows.length ? rows[rows.length - 1] : null;
-        if (!latestRow) return;
-        const tds = latestRow.querySelectorAll('td');
-        if (tds.length >= 5) {
-          cellEnte = tds[0];
-          cellDt = tds[1];
-          cellDevInfo = tds[2];
-          cellDev = tds[3];
-          cellSid = tds[4];
-          cellEnte.id = 'cellEnte';
-          cellDt.id = 'cellDt';
-          cellDevInfo.id = 'cellDevInfo';
-          cellDev.id = 'cellDev';
-          cellSid.id = 'cellSid';
-          for (let i = 0; i < rows.length - 1; i++) {
-            const prevTds = rows[i].querySelectorAll('td');
-            for (let j = 0; j < prevTds.length; j++) {
-              prevTds[j].removeAttribute('id');
-            }
-          }
-        }
-      };
-
-      const appendForensicRow = (values, isLatest = true) => {
-        if (!forensicTbody) return null;
-        const tr = document.createElement('tr');
-        tr.dataset.latestRow = isLatest ? 'true' : 'false';
-        const tdTexts = [
-          `🏛️ ${values.ente}`,
-          `🕒 ${values.dt}`,
-          `🖥️ ${values.summary}`,
-          values.devText,
-          values.sidText
-        ];
-        tdTexts.forEach((txt) => {
-          const td = document.createElement('td');
-          td.className = 'val-cell';
-          td.textContent = txt;
-          tr.appendChild(td);
-        });
-        forensicTbody.querySelectorAll('tr').forEach((existing) => {
-          existing.dataset.latestRow = 'false';
-        });
-        forensicTbody.appendChild(tr);
-        syncLatestRowRefs();
-        return tr;
-      };
-
-      /** Mostra il rigo segnaposto solo se la tabella è vuota, senza cancellare i riscontri già raccolti. */
-      const ensurePlaceholderRow = () => {
-        if (!forensicTbody) return;
-        if (forensicTbody.querySelector('tr:not([data-placeholder-row="true"])')) return;
-        if (!forensicTbody.querySelector('tr')) setEmptyTable();
-      };
-
-      const setEmptyTable = () => {
-        if (!forensicTbody) return;
-        forensicTbody.replaceChildren();
-        const tr = appendForensicRow({
-          ente: DEFAULT_PA_ID,
-          dt: '—',
-          summary: '—',
-          devText: '🪪 ????????',
-          sidText: '🔖 ??????'
-        }, true);
-        if (tr) tr.dataset.placeholderRow = 'true';
-        lastFormattedLine = '';
-      };
-
-      /**
-       * ✅📦 Un hit forense è valido solo se payload e geometria sono completi.
-       * Evita falsi positivi di percorsi fallback che impostano un oggetto senza
-       * campi decodificati (ente/DEV-ID/SID undefined, scale NaN).
-       * @param {?Object} hit Candidato restituito dai decoder.
-       * @returns {boolean} True solo se il record è pubblicabile in tabella/log.
-       */
-      const isCompleteForensicHit = (hit) => {
-        if (!hit || typeof hit !== 'object') return false;
-        const ente = hit.ente != null ? String(hit.ente).trim() : '';
-        const dt = hit.dt != null ? String(hit.dt).trim() : '';
-        const summary = hit.summary != null ? String(hit.summary).trim() : '';
-        const devId = hit.devId != null ? String(hit.devId).trim().toUpperCase() : '';
-        const sid = hit.sid != null ? String(hit.sid).trim().toUpperCase() : '';
-        const scale = Number(hit.scale);
-        if (!ente || ente === 'undefined' || ente === 'null') return false;
-        if (!dt || dt === 'undefined' || dt === 'null') return false;
-        if (!summary || summary === 'undefined' || summary === 'null') return false;
-        if (!/^[0-9A-F]{8}$/.test(devId)) return false;
-        if (!/^[0-9A-F]{6}$/.test(sid)) return false;
-        if (!Number.isFinite(scale) || scale <= 0) return false;
-        if (typeof hit.confidence === 'number' && !(hit.confidence > 0)) return false;
-        return true;
-      };
-
-      /**
-       * 🔭 Formatta il fattore di ingrandimento (1/scale) in modo sicuro (mai "NaN").
-       * @param {*} scale Valore scala del hit.
-       * @param {number} [digits=2] Cifre decimali.
-       * @returns {string} Testo leggibile oppure "—".
-       */
-      const formatZoom = (scale, digits = 2) => {
-        const sc = Number(scale);
-        if (!Number.isFinite(sc) || sc <= 0) return '—';
-        const z = 1 / sc;
-        if (!Number.isFinite(z)) return '—';
-        return z.toFixed(digits) + '×';
-      };
-
-      /**
-       * 🧾✅ Aggiunge un nuovo rigo alla tabella forense con i dati estratti da un payload valido
-       * e aggiorna il riferimento all'ultimo rigo più recente per la copia.
-       * @param {{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine?: string}} item Record forense decodificato.
-       * @returns {void}
-       */
-      const setFoundTable = (item) => {
-        if (!forensicTbody || !isCompleteForensicHit(item)) return;
-        const placeholder = forensicTbody.querySelector('tr[data-placeholder-row="true"]');
-        if (placeholder) placeholder.remove();
-        appendForensicRow({
-          ente: item.ente,
-          dt: item.dt,
-          summary: item.summary,
-          devText: `🪪 DEV-ID:${item.devId}`,
-          sidText: `🔖 SID:${item.sid}`
-        }, true);
-        lastFormattedLine = item.rawLine || formatTabRow(item.ente, item.dt, item.summary, item.devId, item.sid);
-      };
-
-      const getLatestRowFormattedLine = () => {
-        if (!forensicTbody) return lastFormattedLine;
-        const rows = forensicTbody.querySelectorAll('tr:not([data-placeholder-row="true"])');
-        if (!rows.length) return '';
-        const latest = rows[rows.length - 1];
-        const tds = latest.querySelectorAll('td');
-        if (tds.length < 5) return lastFormattedLine;
-        const cleanCell = (s, prefix) => (s || '').replace(prefix, '').trim();
-        const ente = cleanCell(tds[0].textContent, '🏛️');
-        const dt = cleanCell(tds[1].textContent, '🕒');
-        const summary = cleanCell(tds[2].textContent, '🖥️');
-        const devRaw = cleanCell(tds[3].textContent, '🪪');
-        const devId = devRaw.replace(/^DEV-ID:\s*/i, '').trim();
-        const sidRaw = cleanCell(tds[4].textContent, '🔖');
-        const sid = sidRaw.replace(/^SID:\s*/i, '').trim();
-        return formatTabRow(ente, dt, summary, devId, sid);
-      };
-
-      /**
-       * 📋🔐 Copia un testo negli appunti usando Clipboard API con fallback textarea e execCommand.
-       * @async
-       * @param {string} text Testo da copiare negli appunti.
-       * @returns {Promise<boolean>} True se l'operazione di copia è riuscita.
-       */
-      const copyTextWithFallback = async (text) => {
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
-          try {
-            await navigator.clipboard.writeText(text);
-            return true;
-          } catch (_) {}
-        }
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.top = '-9999px';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        const prevRange = document.getSelection && document.getSelection().rangeCount > 0
-          ? document.getSelection().getRangeAt(0)
-          : null;
-        ta.focus();
-        ta.select();
-        ta.setSelectionRange(0, ta.value.length);
-        let ok = false;
-        try {
-          ok = Boolean(document.execCommand('copy'));
-        } catch (_) {
-          ok = false;
-        }
-        document.body.removeChild(ta);
-        if (prevRange && document.getSelection) {
-          const sel = document.getSelection();
-          sel.removeAllRanges();
-          sel.addRange(prevRange);
-        }
-        return ok;
-      };
 
       /**
        * ↔️🌫️ Applica un filtro box blur 1D orizzontale su un buffer float con clamping ai bordi.
@@ -2121,13 +1153,8 @@
         const sc = Math.min(1, maxSide / Math.max(w, h, 1));
         const cw = Math.max(1, Math.round(w * sc));
         const ch = Math.max(1, Math.round(h * sc));
-        resCanvas.width = cw;
-        resCanvas.height = ch;
-        const ctx = resCanvas.getContext('2d');
-        if (!ctx) return;
         const map = (cw === w && ch === h) ? hp : resizeBilinear(hp, w, h, cw, ch);
-        const img = ctx.createImageData(cw, ch);
-        const d = img.data;
+        const d = new Uint8ClampedArray(cw * ch * 4);
         for (let i = 0, p = 0; i < cw * ch; i++, p += 4) {
           const v = Math.max(0, Math.min(255, Math.round(128 + map[i] * 32)));
           d[p] = v;
@@ -2135,7 +1162,7 @@
           d[p + 2] = v;
           d[p + 3] = 255;
         }
-        ctx.putImageData(img, 0, 0);
+        post({ type: 'residual', cw, ch, pixels: d }, [d.buffer]);
         if (map !== hp) map.fill(0);
         lastResidualRenderMs = now;
         lastResidualSignature = sig;
@@ -2412,41 +1439,8 @@
       const MAX_PLANE_PIXELS = 9e6;
       const SWEEP_CAP = 420;
       const FINE_CAP = 760;
-      /**
-       * ⏳💤 Cedola brevemente il controllo all'event loop tramite macrotask e frame di rendering
-       * per mantenere la UI fluida e reattiva anche durante le scansioni pesanti.
-       * @async
-       * @returns {Promise<void>}
-       */
-      const tickChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
-      let lastPaintYield = 0;
-      let lastAnyYield = 0;
-      /**
-       * ⏳ Cedola al event-loop. v4.2.1-speed: coalescing dei yield (<28ms → microtask)
-       * e ridisegno al massimo ogni ~70ms per ridurre il costo di await tick() nei loop densi.
-       */
-      const tick = () => new Promise((r) => {
-        const now = typeof performance !== 'undefined' ? performance.now() : 0;
-        if (now - lastAnyYield < 28) {
-          Promise.resolve().then(r);
-          return;
-        }
-        lastAnyYield = now;
-        if (typeof requestAnimationFrame === 'function' && now - lastPaintYield >= 70) {
-          lastPaintYield = now;
-          let done = false;
-          const fin = () => { if (!done) { done = true; r(); } };
-          requestAnimationFrame(() => setTimeout(fin, 0));
-          setTimeout(fin, 90);
-          return;
-        }
-        if (tickChannel) {
-          tickChannel.port1.onmessage = () => r();
-          tickChannel.port2.postMessage(0);
-        } else {
-          setTimeout(r, 0);
-        }
-      });
+      /** Nel Worker non c'è interfaccia da ridisegnare e l'annullamento avviene con terminate(). */
+      const tick = () => Promise.resolve();
 
       /**
        * 🏗️🔬 Calcola il residuo High-Pass alla scala richiesta e restituisce i blocchi ripiegati 64×64.
@@ -5553,6 +4547,127 @@
        * @param {number} [token=scanToken] Token della scansione attiva.
        * @returns {Promise<?Object>} Risultato forense oppure null.
        */
+      /**
+       * 🟦🔬 Aggancio zone piatte (loghi complessi): la trama ingrandita sullo schermo viene cercata solo
+       * lontano dai bordi del disegno, mediando TUTTI i pixel piatti (nessun ricampionamento che butta segnale).
+       */
+      const flatPlanes = (chan, w, h, thr, radius) => {
+        const edge = new Float32Array(w * h);
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+            const a = chan[i - w - 1], b = chan[i - w], c = chan[i - w + 1], d = chan[i - 1];
+            const e = chan[i + 1], f = chan[i + w - 1], g = chan[i + w], k = chan[i + w + 1];
+            const gx = c + 2 * e + k - a - 2 * d - f, gy = f + 2 * g + k - a - 2 * b - c;
+            if (gx * gx + gy * gy > thr * thr) edge[i] = 1;
+          }
+        }
+        const near = boxBlur2D(edge, w, h, 4);
+        const mask = new Float32Array(w * h), masked = new Float32Array(w * h);
+        for (let i = 0; i < mask.length; i++) {
+          if (near[i] < 1e-4 && chan[i] > 6 && chan[i] < 249) { mask[i] = 1; masked[i] = chan[i]; }
+        }
+        const sum = boxBlur2D(masked, w, h, radius), count = boxBlur2D(mask, w, h, radius);
+        const v = new Float32Array(w * h);
+        for (let i = 0; i < v.length; i++) {
+          if (mask[i] && count[i] > 1e-3) v[i] = Math.max(-5, Math.min(5, chan[i] - sum[i] / count[i]));
+        }
+        return { v, mask };
+      };
+
+      const flatPeriods = ({ v, mask }, w, h) => {
+        const maxLag = Math.min(900, Math.floor(w * 0.75));
+        const total = new Float64Array(maxLag + 2);
+        for (const horizontal of [true, false]) {
+          const len = horizontal ? w : h, lines = horizontal ? h : w;
+          let size = 1;
+          while (size < len + maxLag + 2) size <<= 1;
+          const re = new Float64Array(size), im = new Float64Array(size);
+          const pv = new Float64Array(size), pm = new Float64Array(size);
+          for (let l = 0; l < lines; l += 2) {
+            re.fill(0); im.fill(0);
+            for (let k = 0; k < len; k++) {
+              const i = horizontal ? l * w + k : k * w + l;
+              re[k] = v[i]; im[k] = mask[i];
+            }
+            fftInPlace(re, im);
+            // v e maschera in un'unica FFT complessa: si separano per simmetria
+            for (let k = 0; k < size; k++) {
+              const n = (size - k) & (size - 1);
+              const ar = (re[k] + re[n]) / 2, ai = (im[k] - im[n]) / 2;
+              const br = (im[k] + im[n]) / 2, bi = (re[n] - re[k]) / 2;
+              pv[k] += ar * ar + ai * ai;
+              pm[k] += br * br + bi * bi;
+            }
+          }
+          const iv = new Float64Array(size), im2 = new Float64Array(size);
+          fftInPlace(pv, iv);
+          fftInPlace(pm, im2);
+          for (let lag = 0; lag <= maxLag + 1; lag++) total[lag] += pm[lag] > 0.05 * pm[0] ? pv[lag] / pm[lag] : 0;
+        }
+        const peaks = [];
+        const flat = new Float64Array(maxLag + 2);
+        for (let lag = 60; lag <= maxLag; lag++) {
+          let s = 0, n = 0;
+          for (let k = lag - 20; k <= Math.min(maxLag + 1, lag + 20); k++) { s += total[k]; n++; }
+          flat[lag] = total[lag] - s / n;
+        }
+        for (let lag = 96; lag < maxLag - 6; lag++) {
+          if (flat[lag] <= 0) continue;
+          let top = true;
+          for (let k = -6; k <= 6; k++) if (flat[lag + k] > flat[lag]) { top = false; break; }
+          if (top) peaks.push(lag);
+        }
+        return peaks.sort((a, b) => flat[b] - flat[a]).slice(0, 4);
+      };
+
+      const flatFold = ({ v, mask }, w, h, period, shift) => {
+        const sum = new Float64Array(4096), count = new Float64Array(4096);
+        const xs = new Int32Array(w);
+        for (let x = 0; x < w; x++) xs[x] = Math.floor(x * 64 / period + shift) & 63;
+        for (let y = 0; y < h; y++) {
+          const row = (Math.floor(y * 64 / period + shift) & 63) * 64;
+          for (let x = 0, i = y * w; x < w; x++, i++) {
+            if (!mask[i]) continue;
+            sum[row + xs[x]] += v[i];
+            count[row + xs[x]]++;
+          }
+        }
+        const out = new Float32Array(4096);
+        for (let i = 0; i < 4096; i++) if (count[i]) out[i] = sum[i] / count[i];
+        return out;
+      };
+
+      const runFlatLock = async (rgba, w, h, onProgress, token = scanToken) => {
+        // Si esclude la fascia alta e bassa degli screenshot verticali (barre del telefono e del browser)
+        const y0 = h > w * 1.6 ? Math.round(h * 0.115) : 0;
+        const y1 = h > w * 1.6 ? Math.round(h * 0.89) : h;
+        const H = y1 - y0;
+        if (w < 200 || H < 200 || w * H > MAX_PLANE_PIXELS) return null;
+        let periods = null;
+        for (const [name, offset] of [['rosso', 0], ['verde', 1]]) {
+          const chan = new Float32Array(w * H);
+          for (let i = 0, j = y0 * w * 4 + offset; i < chan.length; i++, j += 4) chan[i] = rgba[j];
+          if (!periods) periods = flatPeriods(flatPlanes(chan, w, H, 60, 7), w, H);
+          // il verde ripete solo i due passi migliori, per non allungare troppo i tentativi a vuoto
+          for (const p0 of (offset ? periods.slice(0, 2) : periods)) {
+            for (const thr of [30, 60]) {
+              if (isScanCancelled(token)) return null;
+              onProgress('🟦 Zone piatte · canale ' + name + ' · periodo ' + p0 + ' px');
+              await tick();
+              const planes = flatPlanes(chan, w, H, thr, Math.floor(p0 / 16 * 1.5) >> 1);
+              for (const k of [-4, -3, -5, -2, -6, -1, -7, 0, 1]) {
+                const period = p0 * (1 + k * 0.001);
+                for (const shift of [0, 0.5]) {
+                  const hit = searchFolded(flatFold(planes, w, H, period, shift));
+                  if (hit) return { ...hit, scale: 64 / period, region: 'zone-piatte·canale-' + name, pass: 1, win: [0, y0 / h, 1, y1 / h] };
+                }
+              }
+            }
+          }
+        }
+        return null;
+      };
+
       const runGridLock = async (baseGray, w, h, onProgress, token = scanToken) => {
         const boxes = detectPageBoxes(baseGray, w, h).slice(0, 3);
         for (let b = 0; b < boxes.length; b++) {
@@ -5655,6 +4770,996 @@
         } finally {
           if (cg && cg.owned) cg.g.fill(0);
         }
+      };
+
+
+      /**
+       * 🟩🔬 Residuo High-Pass con il tag forense: panoramica dell'intera immagine con un riquadro verde (bordo 3 px)
+       * sul blocco 64×64 esatto che ha prodotto il CRC32 valido (posizione e fase del decoder). Nessuna sovrapposizione:
+       * il dettaglio del tag 64×64 allineato (16×16 celle da 4×4) si apre in un popup cliccando il riquadro verde.
+       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
+       * @param {number} w Larghezza.
+       * @param {number} h Altezza.
+       * @param {Object} top Risultato forense vincente.
+       * @param {string} caption Didascalia da mostrare.
+       * @returns {void}
+       */
+      const showFoundResidual = (baseGray, w, h, top, caption) => {
+        const N = PANZER_BLOCK_SIZE;
+        const scale = Number(top.scale) > 0 ? Number(top.scale) : 1;
+        const ph = top.photo || null;
+        const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
+        const phase = Array.isArray(top.phase) && top.phase.length === 2 ? top.phase : null;
+        const DEG = 180 / Math.PI;
+        // Piano di decodifica → immagine sorgente (finestra raddrizzata per le foto, ritaglio ridimensionato negli altri casi)
+        let pw, ph2, toSrc, cs = 1, sn = 0;
+        if (ph) {
+          pw = ph.size; ph2 = ph.size;
+          cs = Math.cos(ph.theta); sn = Math.sin(ph.theta);
+          toSrc = (px, py) => [ph.cx + ((px - pw / 2) * cs - (py - ph2 / 2) * sn) / scale, ph.cy + ((px - pw / 2) * sn + (py - ph2 / 2) * cs) / scale];
+        } else {
+          const x0 = Math.floor(win[0] * w), y0 = Math.floor(win[1] * h);
+          const x1 = Math.max(x0 + 1, Math.floor(win[2] * w)), y1 = Math.max(y0 + 1, Math.floor(win[3] * h));
+          pw = Math.max(1, Math.round((x1 - x0) * scale)); ph2 = Math.max(1, Math.round((y1 - y0) * scale));
+          toSrc = (px, py) => [x0 + px / scale, y0 + py / scale];
+        }
+        // Blocco 64×64 valido più vicino al centro del piano (origine = fase del decoder)
+        let block = null;
+        if (phase && pw >= N + phase[0] && ph2 >= N + phase[1]) {
+          const ox = phase[0], oy = phase[1];
+          const ix = Math.max(0, Math.min(Math.floor((pw - N - ox) / N), Math.round((pw / 2 - N / 2 - ox) / N)));
+          const iy = Math.max(0, Math.min(Math.floor((ph2 - N - oy) / N), Math.round((ph2 / 2 - N / 2 - oy) / N)));
+          const bx = ox + ix * N, by = oy + iy * N;
+          const c = toSrc(bx + N / 2, by + N / 2);
+          block = { bx, by, ix, iy, ox, oy, corners: [toSrc(bx, by), toSrc(bx + N, by), toSrc(bx + N, by + N), toSrc(bx, by + N)], center: c };
+        }
+        const where = block ? ` · 🟩 tag 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})` : '';
+        const cap = caption + where;
+        // Prima il dettaglio alla scala vincente: se la panoramica fallisce resta almeno quello
+        renderFoundDetail(baseGray, w, h, top, cap);
+        let lv = null, lv2 = null;
+        try {
+          // Panoramica: l'immagine intera ridotta a ~440 px, residuo normalizzato per contrasto
+          const f = Math.max(1, Math.ceil(Math.max(w, h) / 440));
+          lv = gaussianDownsample(baseGray, w, h, f);
+          const blur = boxBlur2D(lv.g, lv.w, lv.h, 3);
+          const hp = new Float32Array(lv.w * lv.h);
+          let acc = 0;
+          for (let i = 0; i < hp.length; i++) { hp[i] = lv.g[i] - blur[i]; acc += hp[i] * hp[i]; }
+          const gain = 1.25 / (Math.sqrt(acc / Math.max(1, hp.length)) || 1);
+          for (let i = 0; i < hp.length; i++) hp[i] *= gain;
+          blur.fill(0);
+          renderResidual(hp, lv.w, lv.h, { force: true, caption: cap });
+          hp.fill(0);
+          if (!block) return;
+
+          const corners = block.corners;
+
+          // Tag 64×64: il ripiegamento di una zona di ~11×11 blocchi attorno al blocco valido, allineato alla fase
+          const reg = 11;
+          const rx0 = Math.max(0, block.ix - 5) * N, ry0 = Math.max(0, block.iy - 5) * N;
+          const rw = Math.min(reg * N, Math.floor((pw - rx0) / N) * N + (pw - rx0) % N) , rh = Math.min(reg * N, Math.floor((ph2 - ry0) / N) * N + (ph2 - ry0) % N);
+          const fz = Math.max(1, Math.floor(0.7 / scale));
+          lv2 = gaussianDownsample(baseGray, w, h, fz);
+          const mid = toSrc(rx0 + rw / 2, ry0 + rh / 2);
+          const plane = samplePlane(lv2.g, lv2.w, lv2.h, mid[0] / fz, mid[1] / fz, scale * fz, ph ? ph.theta : 0, rw, rh);
+          const F = foldEdgeWeighted(plane, rw, rh);
+          plane.fill(0);
+          let acc2 = 0;
+          for (let i = 0; i < F.length; i++) acc2 += F[i] * F[i];
+          const g2 = 40 / (Math.sqrt(acc2 / F.length) || 1);
+
+          // Tag 64×64 allineato alla fase (per il popup, non disegnato sull'immagine)
+          const timg = new Uint8ClampedArray(N * N * 4);
+          for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+              const v = Math.max(0, Math.min(255, Math.round(128 + F[((y + block.oy) & 63) * N + ((x + block.ox) & 63)] * g2)));
+              const p = (y * N + x) * 4;
+              timg[p] = v; timg[p + 1] = v; timg[p + 2] = v; timg[p + 3] = 255;
+            }
+          }
+          const info = {
+            bits: top.bits instanceof Uint8Array && top.bits.length === PAYLOAD_BITS ? new Uint8Array(top.bits) : null,
+            payload: top.fixedPayload instanceof Uint8Array && top.fixedPayload.length === PAYLOAD_BYTES ? new Uint8Array(top.fixedPayload) : null,
+            phase: phase ? phase.slice() : null,
+            ente: top.ente || null,
+            dt: top.dt || null,
+            summary: top.summary || null,
+            devId: top.devId || null,
+            sid: top.sid || null,
+            confidence: typeof top.confidence === 'number' ? top.confidence : null,
+            scale: typeof top.scale === 'number' ? top.scale : null,
+            region: top.region || null,
+            stage: top.stage || null,
+            pass: top.pass != null ? top.pass : null,
+            title: `🟩 Tag forense 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})`,
+            note: `Blocco valido (fase ${block.ox}, ${block.oy}) · 16×16 celle da 4×4 px, ogni cella è un bit del payload. Immagine: residuo High-Pass ripiegato su 64×64 e allineato alla fase del decoder.`
+          };
+          post({ type: 'tag', corners, srcW: w, srcH: h, size: N, pixels: timg, info }, [timg.buffer]);
+        } catch (_) {
+          // il dettaglio è già visibile
+        } finally {
+          if (lv && lv.owned) lv.g.fill(0);
+          if (lv2 && lv2.owned) lv2.g.fill(0);
+        }
+      };
+
+
+      /**
+       * 🔬🚀 Intera catena di estrazione forense (eseguita solo nel Worker): grigio, agganci,
+       * calibrazione, profilo scelto, fallback e preparazione delle anteprime.
+       */
+      const analyze = async ({ rgba, w, h, profile, srcW, srcH, heavyK, skipFlat }) => {
+        const currentToken = scanToken;
+        const rgbaBuffer = rgba;
+        let baseGray = null;
+        try {
+          baseGray = toGrayscale(rgbaBuffer, w, h);
+          audit(`🚀 Avvio analisi · ${PROFILE_LABELS[profile] || profile} · ${w}×${h} px` + (heavyK < 1 ? ` (ridotta da ${srcW}×${srcH} per immagine pesante)` : ''), false);
+          const previewState = { rendered: false };
+          let top = null;
+
+          // 🎯 Auto-calibrazione prospettica: rettifica l'immagine massimizzando la griglia e riprova i lock rapidi
+          let calCands = null;
+          let calDone = false;
+          const runCalStage = async () => {
+            if (calDone || top || isScanCancelled(currentToken)) return;
+            calDone = true;
+            try {
+              audit('🎯 Auto-calibrazione prospettica avviata', false);
+              calCands = await buildCalibratedCandidates(baseGray, rgbaBuffer, w, h, (m) => {
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+              }, currentToken);
+              for (const cand of (calCands || [])) {
+                if (top || isScanCancelled(currentToken)) break;
+                const tag = `calibrazione prospettica (${cand.label}, griglia ${cand.s.toFixed(3)})`;
+                top = await runGridLock(cand.g, cand.w, cand.h, (m) => {
+                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 🎯 ' + m);
+                }, currentToken);
+                if (top) { top.stage = 'aggancio-griglia'; top.region = `${top.region || 'auto'} + ${tag}`; break; }
+                if (isScanCancelled(currentToken)) break;
+                top = await runPhotoLock(cand.g, cand.w, cand.h, (m) => {
+                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 🎯 ' + m);
+                }, currentToken);
+                if (top) { top.stage = 'aggancio-foto'; top.region = `${top.region || 'auto'} + ${tag}`; break; }
+              }
+            } catch (calErr) {
+              console.warn('Auto-calibrazione prospettica non riuscita:', calErr);
+            }
+          };
+
+          // 🧲 Prima l'aggancio diretto della griglia; il profilo scelto parte solo se non basta
+          if (!skipFlat) {
+            top = await runFlatLock(rgbaBuffer, w, h, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, currentToken);
+            if (isScanCancelled(currentToken)) return null;
+          }
+          if (!top) top = await runGridLock(baseGray, w, h, (m) => {
+            if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+          }, currentToken);
+          if (isScanCancelled(currentToken)) return null;
+
+          // 🧭 Coerenza con i profili: l'aggancio fotografico serve a tutti tranne "Acquisizione Schermo/Visore";
+          // le tessere indipendenti sono l'ultimo stadio dei soli profili robusti.
+          const usePhotoLock = profile !== 'screenshot';
+          const useTiles = ['robot_profile', 'phone_camera', 'adaptive_total', 'gradual_all'].includes(profile);
+          if (top) {
+            top.stage = 'aggancio-griglia';
+          } else if (usePhotoLock) {
+            top = await runPhotoLock(baseGray, w, h, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, currentToken);
+            if (isScanCancelled(currentToken)) return null;
+            if (top) top.stage = 'aggancio-foto';
+            if (!top) { await runCalStage(); if (isScanCancelled(currentToken)) return null; }
+            if (!top && useTiles) {
+              // 🧱 Ultimo stadio della catena a reticolo (prima delle ricerche a scala a forza bruta del profilo)
+              top = await runPhotoTiles(baseGray, w, h, (m) => {
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+              }, currentToken);
+              if (isScanCancelled(currentToken)) return null;
+              if (top) top.stage = 'aggancio-tessere';
+            }
+          }
+          if (!top) { await runCalStage(); if (isScanCancelled(currentToken)) return null; }
+          const runProfileOn = async (G, RGBA, W, H) => {
+          if (profile === 'gradual_all') {
+            return await runGradualAllProfiles(G, RGBA, W, H, previewState, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, currentToken);
+          } else if (profile === 'robot_profile') {
+            return await runRobotProfileScan(G, RGBA, W, H, previewState, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, [0.02, 0.99], currentToken);
+          } else if (profile === 'phone_camera') {
+            return await runPhonePhotoStage(G, W, H, previewState, (m) => {
+              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+            }, [0.02, 0.99], currentToken);
+          } else {
+            return await extractFromGray(
+              G,
+              W,
+              H,
+              getStageConfig(profile, G, W, H),
+              previewState,
+              (m) => {
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
+              },
+              [0.02, 0.99],
+              currentToken
+            );
+          }
+            return null;
+          };
+
+          if (!top && !isScanCancelled(currentToken) && calCands && calCands.length) {
+            // 🎯 stadio completo del profilo sull'immagine calibrata (prima della scansione sulla foto grezza)
+            const cand = calCands[0];
+            audit(`🎯 Scansione completa su immagine calibrata (${cand.label}, griglia ${cand.s.toFixed(3)})`, false);
+            top = await runProfileOn(cand.g, null, cand.w, cand.h);
+            if (top) top.region = `${top.region || 'auto'} + calibrazione prospettica (${cand.label})`;
+            if (isScanCancelled(currentToken)) return null;
+          }
+          if (!top) top = await runProfileOn(baseGray, rgbaBuffer, w, h);
+
+          // ✂️📐 Fallback automatico per foto telefono/schermo (solo profili Fotografica, Progressiva, Adattiva):
+          // prova auto-deskew + crop dell'area chiara del documento (elimina barre browser, cornice e mano)
+          if (!top && !isScanCancelled(currentToken) && ['phone_camera', 'gradual_all', 'adaptive_total'].includes(profile)) {
+            const deskewed = buildAutoDeskewedDocument(baseGray, w, h);
+            if (deskewed) {
+              try {
+                const descTxt = `auto-deskew ${deskewed.angle ? (deskewed.angle > 0 ? '+' : '') + deskewed.angle.toFixed(1) + '°' : '0°'}${deskewed.cropped ? ' + crop documento' : ''}`;
+                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + descTxt);
+                audit(`✂️ Auto-deskew + crop documento avviato (${deskewed.w}×${deskewed.h} px · ${descTxt})`, false);
+                top = await runGridLock(deskewed.g, deskewed.w, deskewed.h, (m) => {
+                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
+                }, currentToken);
+                if (top) {
+                  top.stage = 'aggancio-griglia';
+                } else if (!isScanCancelled(currentToken)) {
+                  top = await runPhotoLock(deskewed.g, deskewed.w, deskewed.h, (m) => {
+                    if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
+                  }, currentToken);
+                  if (top) top.stage = 'aggancio-foto';
+                }
+                if (!top && !isScanCancelled(currentToken)) {
+                  top = await runPhonePhotoStage(deskewed.g, deskewed.w, deskewed.h, previewState, (m) => {
+                    if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
+                  }, [0.80, 0.99], currentToken);
+                  if (top) top.stage = 'phone_camera';
+                }
+                if (!top && !isScanCancelled(currentToken)) {
+                  const keystonePairs = [[-0.04, 0], [0.04, 0], [0, -0.04], [0, 0.04], [-0.03, -0.03], [0.03, 0.03]];
+                  for (const [kx, ky] of keystonePairs) {
+                    if (isScanCancelled(currentToken) || top) break;
+                    const ks = applyKeystoneBilinear(deskewed.g, deskewed.w, deskewed.h, kx, ky);
+                    try {
+                      top = await runGridLock(ks, deskewed.w, deskewed.h, (m) => {
+                        if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 📐 prospettiva · ' + m);
+                      }, currentToken);
+                      if (top) { top.stage = 'aggancio-griglia'; top.region = `${top.region || 'auto'} + prospettiva(${kx},${ky})`; break; }
+                      if (!isScanCancelled(currentToken)) {
+                        top = await runPhotoLock(ks, deskewed.w, deskewed.h, (m) => {
+                          if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 📐 prospettiva · ' + m);
+                        }, currentToken);
+                        if (top) { top.stage = 'aggancio-foto'; top.region = `${top.region || 'auto'} + prospettiva(${kx},${ky})`; break; }
+                      }
+                    } finally {
+                      ks.fill(0);
+                    }
+                  }
+                }
+                if (top) {
+                  top.region = `${top.region || 'auto'} + ${descTxt}`;
+                }
+              } finally {
+                deskewed.g.fill(0);
+              }
+            }
+          }
+
+          if (calCands) for (const c of calCands) c.g.fill(0);
+
+          if (isScanCancelled(currentToken)) return null;
+
+          if (top && !isCompleteForensicHit(top)) return top; // la pagina lo scarta e lo registra
+          if (top) {
+            post({ type: 'found' });
+            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${formatZoom(top.scale, 2)}) `);
+          }
+          return top;
+        } finally {
+          rgbaBuffer.fill(0);
+          if (baseGray) baseGray.fill(0);
+        }
+      };
+
+      self.onmessage = async ({ data }) => {
+        if (!data || data.type !== 'analyze') return;
+        try {
+          post({ type: 'done', top: await analyze(data) });
+        } catch (err) {
+          post({ type: 'error', message: String(err && err.message ? err.message : err) });
+        }
+      };
+  </script>
+  <script>
+    (() => {
+      'use strict';
+
+
+      // ═══════════════════════════════════════════════════════════════════════════
+      // 🧵 Multi Web Worker: scansione pesante in parallelo. UI invariata sul main.
+      // gradual_all → profili indipendenti in parallelo, primo CRC32 valido vince.
+      // Altri profili → un worker (transfer). Terminate su bonifica/fine.
+      // ═══════════════════════════════════════════════════════════════════════════
+      let forensicWorker = null;
+      let forensicWorkerPool = [];
+      let forensicWorkerReject = null;
+      let forensicWorkerBlobUrl = null;
+      /** Dopo un tag 64×64 valido blocca residual di altri worker (riquadro verde + popup). */
+      let forensicUiHitLocked = false;
+
+      const buildForensicWorkerSource = () =>
+        ['forensicShared', 'forensicEngine'].map((id) => document.getElementById(id).textContent).join('\n');
+
+      const getForensicWorkerUrl = () => {
+        if (forensicWorkerBlobUrl) return forensicWorkerBlobUrl;
+        forensicWorkerBlobUrl = URL.createObjectURL(
+          new Blob([buildForensicWorkerSource()], { type: 'application/javascript' })
+        );
+        return forensicWorkerBlobUrl;
+      };
+
+      /** 🛑 Termina tutti i Worker attivi: il calcolo si ferma all'istante. */
+      const abortForensicWorker = () => {
+        if (forensicWorker) {
+          try { forensicWorker.terminate(); } catch (_) {}
+          forensicWorker = null;
+        }
+        for (const w of forensicWorkerPool) {
+          try { w.terminate(); } catch (_) {}
+        }
+        forensicWorkerPool = [];
+        forensicUiHitLocked = false;
+        if (forensicWorkerReject) forensicWorkerReject(new Error('Analisi interrotta'));
+        forensicWorkerReject = null;
+      };
+
+      /** 🖼️ Disegna nel riquadro High-Pass i pixel preparati dal Worker. */
+      const paintResidual = ({ cw, ch, pixels, caption }) => {
+        resCanvas.width = cw;
+        resCanvas.height = ch;
+        const ctx = resCanvas.getContext('2d');
+        if (ctx) ctx.putImageData(new ImageData(pixels, cw, ch), 0, 0);
+      };
+
+      /** 🟩 Disegna il riquadro verde del tag trovato e ne conserva i dati per il popup. */
+      const paintFoundTag = ({ corners, srcW, srcH, size, pixels, info }) => {
+        const ctx = resCanvas.getContext('2d');
+        if (!ctx) return;
+        const kx = resCanvas.width / srcW, ky = resCanvas.height / srcH;
+        const pts = corners.map(([x, y]) => [x * kx, y * ky]);
+        const tag = document.createElement('canvas');
+        tag.width = size;
+        tag.height = size;
+        tag.getContext('2d').putImageData(new ImageData(pixels, size, size), 0, 0);
+        ctx.save();
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#22c55e';
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(34,197,94,0.28)';
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        foundTagHit = {
+          pts,
+          mx: pts.reduce((acc, q) => acc + q[0], 0) / 4,
+          my: pts.reduce((acc, q) => acc + q[1], 0) / 4,
+          tag,
+          ...info
+        };
+        resCanvas.classList.add('has-tag');
+        resCanvas.title = '🟩 Clicca il riquadro verde per vedere il tag 64×64 in dettaglio';
+        // mostra il riquadro residuale se era compresso, così il verde è visibile
+        try {
+          const box = document.getElementById('resViewBox');
+          const btn = document.getElementById('resToggleBtn');
+          if (box && box.classList.contains('is-collapsed')) {
+            box.classList.remove('is-collapsed');
+            if (btn) {
+              btn.textContent = '🔺';
+              btn.setAttribute('aria-expanded', 'true');
+              btn.setAttribute('title', 'Comprimi Residuo High-Pass');
+              btn.setAttribute('aria-label', 'Comprimi Residuo High-Pass');
+            }
+          }
+        } catch (_) {}
+      };
+
+      /**
+       * 🧵 Analisi in uno o più Worker. gradual_all = pool parallelo, primo CRC32 vince.
+       * @returns {Promise<?Object>} Risultato forense oppure null.
+       */
+      const runInForensicWorker = (message, transfer) => {
+        abortForensicWorker();
+        const url = getForensicWorkerUrl();
+        const PARALLEL_PROFILES = ['fast', 'robot_profile', 'parts8_zoom', 'screenshot', 'adaptive_total', 'phone_camera'];
+        const usePool = message && message.profile === 'gradual_all';
+
+        const wireWorker = (worker, { onDone, onError, acceptUi }) => {
+          worker.onmessage = ({ data: msg }) => {
+            if (!forensicWorkerPool.includes(worker) && worker !== forensicWorker) return;
+            // status/progress: un solo worker "voce" per non far combattere i messaggi
+            if (msg.type === 'status' && acceptUi) setStatus(msg.text);
+            else if (msg.type === 'progress' && acceptUi) {
+              scanProgressRatio = Math.max(scanProgressRatio, Number(msg.ratio) || 0);
+              updateTimerDisplay(false);
+            } else if (msg.type === 'audit') {
+              if (typeof window.__paAppendAuditLog === 'function') window.__paAppendAuditLog(msg.message, msg.isValidHit);
+            }
+            // residual / caption / found / tag: da qualsiasi worker (l'hit può non essere del worker 0)
+            else if (msg.type === 'residual') {
+              if (!forensicUiHitLocked) paintResidual(msg);
+            } else if (msg.type === 'caption') {
+              if (!forensicUiHitLocked) setResidualCaption(msg.text);
+            } else if (msg.type === 'found') {
+              if (!forensicUiHitLocked) {
+                clearFoundTagHit();
+                resCanvas.classList.remove('has-tag');
+                resCanvas.removeAttribute('title');
+              }
+            } else if (msg.type === 'tag') {
+              // riquadro verde + dati per popup dettaglio 64×64 (sempre, anche da worker non-0)
+              paintFoundTag(msg);
+              forensicUiHitLocked = true;
+            }
+            else if (msg.type === 'done') onDone(msg.top);
+            else if (msg.type === 'error') onError(new Error(msg.message));
+          };
+          worker.onerror = (e) => onError(new Error('Web Worker non disponibile: ' + (e.message || 'avvio fallito')));
+        };
+
+        if (!usePool) {
+          return new Promise((resolve, reject) => {
+            const worker = new Worker(url);
+            forensicWorker = worker;
+            forensicWorkerPool = [worker];
+            forensicWorkerReject = reject;
+            const finish = () => {
+              try { worker.terminate(); } catch (_) {}
+              if (forensicWorker === worker) forensicWorker = null;
+              forensicWorkerPool = forensicWorkerPool.filter((w) => w !== worker);
+              forensicWorkerReject = null;
+            };
+            wireWorker(worker, {
+              acceptUi: true,
+              onDone: (top) => { finish(); resolve(top); },
+              onError: (err) => { finish(); reject(err); }
+            });
+            worker.postMessage(message, transfer || []);
+          });
+        }
+
+        return new Promise((resolve, reject) => {
+          forensicWorkerReject = reject;
+          const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
+          const runProfiles = PARALLEL_PROFILES;
+          let settled = false;
+          let pending = runProfiles.length;
+          let lastError = null;
+          const rgbaSrc = message.rgba;
+          if (typeof window.__paAppendAuditLog === 'function') {
+            window.__paAppendAuditLog('🚀 Multi-Worker · ' + runProfiles.length + ' profili in parallelo · core~' + cores, false);
+          }
+          setStatus('⏳ Analisi multi-worker · ' + runProfiles.length + ' profili in parallelo…');
+
+          const finishAll = () => {
+            for (const w of forensicWorkerPool) {
+              try { w.terminate(); } catch (_) {}
+            }
+            forensicWorkerPool = [];
+            forensicWorker = null;
+            forensicWorkerReject = null;
+          };
+
+          runProfiles.forEach((prof, idx) => {
+            const worker = new Worker(url);
+            forensicWorkerPool.push(worker);
+            if (idx === 0) forensicWorker = worker;
+            const copy = new Uint8ClampedArray(rgbaSrc);
+            const acceptUi = idx === 0;
+            wireWorker(worker, {
+              acceptUi,
+              onDone: (top) => {
+                if (settled) return;
+                pending--;
+                const ok = top && typeof isCompleteForensicHit === 'function' && isCompleteForensicHit(top);
+                if (ok) {
+                  settled = true;
+                  if (typeof window.__paAppendAuditLog === 'function') {
+                    window.__paAppendAuditLog('⚡ Multi-Worker · primo CRC32 da profilo ' + ((typeof PROFILE_LABELS !== 'undefined' && PROFILE_LABELS[prof]) || prof), true);
+                  }
+                  finishAll();
+                  resolve(top);
+                  return;
+                }
+                if (pending <= 0) {
+                  settled = true;
+                  finishAll();
+                  resolve(null);
+                }
+              },
+              onError: (err) => {
+                if (settled) return;
+                pending--;
+                lastError = err;
+                if (pending <= 0) {
+                  settled = true;
+                  finishAll();
+                  reject(lastError || err);
+                }
+              }
+            });
+            worker.postMessage({
+              type: 'analyze',
+              rgba: copy,
+              w: message.w,
+              h: message.h,
+              profile: prof,
+              srcW: message.srcW,
+              srcH: message.srcH,
+              heavyK: message.heavyK,
+              skipFlat: idx > 0 // le zone piatte le cerca un solo worker
+            }, [copy.buffer]);
+          });
+        });
+      };
+
+      let loadedImage = null;
+      let loadedObjectUrl = null;
+      let lastFormattedLine = '';
+      let isRunning = false;
+      let isImageLocked = false;
+      let scanToken = 0;
+      let timerIntervalId = null;
+      let scanStartMs = null;
+      let scanProgressRatio = 0;
+
+      /**
+       * 🛑🧭 Verifica se una scansione associata a un token è stata annullata o arrestata.
+       * @param {number} token Identificatore progressivo della sessione di scansione.
+       * @returns {boolean} True se la scansione non è più valida o attiva.
+       */
+      const isScanCancelled = (token) => token !== scanToken || !isRunning;
+
+      const pageHeading = document.getElementById('pageHeading');
+      const fileInput = document.getElementById('fileInput');
+      const mediaDropBox = document.getElementById('mediaDropBox');
+      const browseLabel = document.getElementById('browseLabel');
+      const fileLabel = document.getElementById('fileLabel');
+      const scanProfileEl = document.getElementById('scanProfile');
+      const runBtn = document.getElementById('runBtn');
+      const copyBtn = document.getElementById('copyBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const statusBox = document.getElementById('statusBox');
+      const scanProgressBarEl = document.getElementById('scanProgressBar');
+      const timerStartEl = document.getElementById('timerStart');
+      const timerElapsedEl = document.getElementById('timerElapsed');
+      const timerEtaEl = document.getElementById('timerEta');
+      const forensicTbody = document.getElementById('forensicTbody');
+      let cellEnte = document.getElementById('cellEnte');
+      let cellDt = document.getElementById('cellDt');
+      let cellDevInfo = document.getElementById('cellDevInfo');
+      let cellDev = document.getElementById('cellDev');
+      let cellSid = document.getElementById('cellSid');
+      const origPreview = document.getElementById('origPreview');
+      const resCap = document.getElementById('resCap');
+      const resCanvas = document.getElementById('resCanvas');
+
+      /**
+       * 🎛️🔒 Blocca o sblocca il menù di selezione del profilo di scansione.
+       * @param {boolean} locked Stato di blocco richiesto.
+       * @returns {void}
+       */
+      const setScanProfileLock = (locked) => {
+        if (!scanProfileEl) return;
+        scanProfileEl.disabled = Boolean(locked);
+        scanProfileEl.setAttribute('aria-disabled', String(Boolean(locked)));
+      };
+
+      /**
+       * 🔘⚙️ Sincronizza lo stato abilitato/disabilitato del pulsante di avvio scansione.
+       * @returns {void}
+       */
+      const syncScanButtonState = () => {
+        if (!runBtn) return;
+        runBtn.disabled = Boolean(isRunning || !loadedImage);
+        if (document.body) document.body.classList.toggle('is-scanning', Boolean(isRunning));
+        if (!isRunning && scanProgressBarEl) scanProgressBarEl.style.transform = 'scaleX(0)';
+      };
+
+      /**
+       * 🏷️🔄 Allinea il titolo dell'intestazione principale al titolo corrente del documento,
+       * andando a capo in corrispondenza del carattere '|'.
+       * @returns {void}
+       */
+      const syncHeadingFromDocumentTitle = () => {
+        if (!pageHeading) return;
+        const liveTitle = (document.title || '').replace(/\s+/g, ' ').trim();
+        const parts = liveTitle.split('|').map((part) => part.trim()).filter(Boolean);
+
+        const nodes = [];
+        parts.forEach((part, index) => {
+          if (index > 0) {
+            nodes.push(document.createElement('br'));
+          }
+          nodes.push(document.createTextNode(part));
+        });
+
+        pageHeading.replaceChildren(...nodes);
+      };
+
+      syncScanButtonState();
+      syncHeadingFromDocumentTitle();
+
+      // 🧵 Stato iniziale (dopo che setStatus è stato definito)
+      Promise.resolve().then(() => setStatus("🟢 Sistema pronto · Carica o incolla un'immagine, poi premi '🔬 Avvia analisi'. · 🧵 Multi Web Worker."));
+
+      window.addEventListener('DOMContentLoaded', syncHeadingFromDocumentTitle);
+      window.addEventListener('load', syncHeadingFromDocumentTitle);
+      const titleTagEl = document.querySelector('title');
+      if (titleTagEl && typeof MutationObserver !== 'undefined') {
+        const titleObserver = new MutationObserver(syncHeadingFromDocumentTitle);
+      const hdrDemoAlertBtn = document.getElementById('hdrDemoAlertBtn');
+      if (hdrDemoAlertBtn) {
+        hdrDemoAlertBtn.addEventListener('click', () => {
+          window.alert(
+            '⚠️ℹ️ Nota: questo tool non ti assicura il funzionamento al 100%. ' +
+            'È solo dimostrativo: è abbastanza funzionante, ma non garantisce alcun risultato.'
+          );
+        });
+      }
+        titleObserver.observe(titleTagEl, { childList: true, characterData: true, subtree: true });
+      }
+
+      /**
+       * 🔒🖼️ Blocca o sblocca i controlli di selezione, drag-and-drop e incolla delle immagini.
+       * @param {boolean} locked Stato di blocco richiesto.
+       * @returns {void}
+       */
+      const setImageInputLock = (locked) => {
+        isImageLocked = Boolean(locked);
+        fileInput.disabled = isImageLocked;
+        if (browseLabel) {
+          browseLabel.classList.toggle('is-disabled', isImageLocked);
+          browseLabel.setAttribute('aria-disabled', String(isImageLocked));
+        }
+        if (mediaDropBox) {
+          mediaDropBox.classList.toggle('is-locked', isImageLocked);
+          mediaDropBox.setAttribute('aria-disabled', String(isImageLocked));
+          mediaDropBox.setAttribute('tabindex', isImageLocked ? '-1' : '0');
+        }
+      };
+
+
+      /**
+       * 📝🔬 Aggiorna la didascalia descrittiva del riquadro del Residuo High-Pass.
+       * @param {string} text Testo della didascalia.
+       * @returns {void}
+       */
+      const setResidualCaption = (text) => {
+        if (resCap) resCap.textContent = text;
+      };
+
+      /**
+       * 🔢🧷 Formatta un numero aggiungendo uno zero iniziale se minore di 10.
+       * @param {number} n Valore numerico da formattare.
+       * @returns {string} Stringa a due cifre.
+       */
+
+      /**
+       * 🔠🧬 Converte un byte numerico in stringa esadecimale maiuscola a due caratteri.
+       * @param {number} n Valore di byte (0–255).
+       * @returns {string} Rappresentazione esadecimale a 2 cifre.
+       */
+
+      /**
+       * 🕒🕰️ Formatta l'orario locale di un oggetto Date nel formato HH:MM:SS.
+       * @param {Date} dateObj Istanza Date da formattare.
+       * @returns {string} Orario formattato.
+       */
+      const formatClockTime = (dateObj) =>
+        `${pad2(dateObj.getHours())}:${pad2(dateObj.getMinutes())}:${pad2(dateObj.getSeconds())}`;
+
+      /**
+       * ⏱️⏳ Converte una durata in secondi in formato MM:SS o HH:MM:SS.
+       * @param {number} totalSec Durata totale in secondi.
+       * @returns {string} Durata formattata.
+       */
+      const formatDuration = (totalSec) => {
+        const s = Math.max(0, Math.round(totalSec));
+        const hrs = Math.floor(s / 3600);
+        const mins = Math.floor((s % 3600) / 60);
+        const secs = s % 60;
+        if (hrs > 0) return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
+        return `${pad2(mins)}:${pad2(secs)}`;
+      };
+
+      /**
+       * ⏲️📊 Aggiorna a video tempo trascorso e stima residua della scansione in corso.
+       * @param {boolean} [done=false] Indica se la scansione è terminata.
+       * @returns {void}
+       */
+      let lastTimerPaint = 0;
+      const updateTimerDisplay = (done = false) => {
+        const nowMs = performance.now();
+        if (!done && scanStartMs && nowMs - lastTimerPaint < 120) return;
+        lastTimerPaint = nowMs;
+        if (scanProgressBarEl) {
+          const ratio = done ? 1 : Math.max(0.02, Math.min(1, scanProgressRatio || 0));
+          scanProgressBarEl.style.transform = 'scaleX(' + ratio.toFixed(3) + ')';
+        }
+        if (!scanStartMs) {
+          timerElapsedEl.textContent = '00:00';
+          timerEtaEl.textContent = '—';
+          return;
+        }
+        const elapsedSec = Math.max(0, (performance.now() - scanStartMs) / 1000);
+        timerElapsedEl.textContent = formatDuration(elapsedSec);
+        if (done) {
+          timerEtaEl.textContent = '00:00';
+          return;
+        }
+        if (scanProgressRatio > 0.03 && elapsedSec > 0.4) {
+          const clamped = Math.min(0.99, Math.max(0.01, scanProgressRatio));
+          const estTotal = elapsedSec / clamped;
+          const remSec = Math.max(1, estTotal - elapsedSec);
+          timerEtaEl.textContent = `~${formatDuration(remSec)}`;
+        } else {
+          timerEtaEl.textContent = 'calcolo...';
+        }
+      };
+
+      /**
+       * 🚀⏱️ Avvia il cronometro e il timer periodico di avanzamento per una nuova scansione.
+       * @returns {void}
+       */
+      const startScanTimer = () => {
+        if (timerIntervalId) {
+          clearInterval(timerIntervalId);
+          timerIntervalId = null;
+        }
+        scanStartMs = performance.now();
+        scanProgressRatio = 0.01;
+        timerStartEl.textContent = formatClockTime(new Date());
+        updateTimerDisplay(false);
+        timerIntervalId = setInterval(() => {
+          if (isRunning) updateTimerDisplay(false);
+        }, 250);
+      };
+
+      /**
+       * ⏹️⏱️ Arresta il timer periodico di scansione e aggiorna l'indicatore finale.
+       * @param {boolean} [done=true] Indica se la scansione si è completata normalmente.
+       * @returns {void}
+       */
+      const stopScanTimer = (done = true) => {
+        if (timerIntervalId) {
+          clearInterval(timerIntervalId);
+          timerIntervalId = null;
+        }
+        updateTimerDisplay(done);
+      };
+
+      /**
+       * 📡🖥️ Aggiorna il box di stato e telemetria con contenuto HTML.
+       * @param {string} html Stringa HTML da visualizzare nel box di stato.
+       * @returns {void}
+       */
+      let pendingStatusSpec = null;
+      let statusFlushScheduled = false;
+      const buildStatusNodes = (input) => {
+        if (input && typeof input === 'object' && !Array.isArray(input) && 'body' in input) {
+          const frag = document.createDocumentFragment();
+          if (input.badge) {
+            const sp = document.createElement('span');
+            if (input.level === 'ok' || input.level === 'warn' || input.level === 'err') {
+              sp.className = input.level;
+            }
+            sp.textContent = String(input.badge);
+            frag.appendChild(sp);
+            frag.appendChild(document.createTextNode(' '));
+          }
+          frag.appendChild(document.createTextNode(String(input.body || '')));
+          return frag;
+        }
+        const raw = String(input == null ? '' : input);
+        const stripMatch = raw.match(/^<span class="(ok|warn|err)">([^<]*)<\/span>\s*([\s\S]*)$/);
+        if (stripMatch) {
+          const frag = document.createDocumentFragment();
+          const sp = document.createElement('span');
+          sp.className = stripMatch[1];
+          sp.textContent = stripMatch[2];
+          frag.appendChild(sp);
+          frag.appendChild(document.createTextNode(' ' + stripMatch[3]));
+          return frag;
+        }
+        const cleanText = raw.replace(/<[^>]+>/g, '');
+        return document.createTextNode(cleanText);
+      };
+      const flushStatus = () => {
+        statusFlushScheduled = false;
+        if (pendingStatusSpec === null) return;
+        const spec = pendingStatusSpec;
+        pendingStatusSpec = null;
+        statusBox.replaceChildren(buildStatusNodes(spec));
+      };
+      /** Raggruppa gli aggiornamenti di stato in un solo ridisegno per fotogramma (con rete di sicurezza a tempo). */
+      const setStatus = (spec) => {
+        pendingStatusSpec = spec;
+        if (statusFlushScheduled) return;
+        statusFlushScheduled = true;
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flushStatus);
+        setTimeout(flushStatus, 100);
+      };
+      /**
+       * 🧹📋 Ripristina i campi della tabella forense ai valori predefiniti vuoti.
+       * @returns {void}
+       */
+      const syncLatestRowRefs = () => {
+        if (!forensicTbody) return;
+        const rows = forensicTbody.querySelectorAll('tr');
+        const latestRow = rows.length ? rows[rows.length - 1] : null;
+        if (!latestRow) return;
+        const tds = latestRow.querySelectorAll('td');
+        if (tds.length >= 5) {
+          cellEnte = tds[0];
+          cellDt = tds[1];
+          cellDevInfo = tds[2];
+          cellDev = tds[3];
+          cellSid = tds[4];
+          cellEnte.id = 'cellEnte';
+          cellDt.id = 'cellDt';
+          cellDevInfo.id = 'cellDevInfo';
+          cellDev.id = 'cellDev';
+          cellSid.id = 'cellSid';
+          for (let i = 0; i < rows.length - 1; i++) {
+            const prevTds = rows[i].querySelectorAll('td');
+            for (let j = 0; j < prevTds.length; j++) {
+              prevTds[j].removeAttribute('id');
+            }
+          }
+        }
+      };
+
+      const appendForensicRow = (values, isLatest = true) => {
+        if (!forensicTbody) return null;
+        const tr = document.createElement('tr');
+        tr.dataset.latestRow = isLatest ? 'true' : 'false';
+        const tdTexts = [
+          `🏛️ ${values.ente}`,
+          `🕒 ${values.dt}`,
+          `🖥️ ${values.summary}`,
+          values.devText,
+          values.sidText
+        ];
+        tdTexts.forEach((txt) => {
+          const td = document.createElement('td');
+          td.className = 'val-cell';
+          td.textContent = txt;
+          tr.appendChild(td);
+        });
+        forensicTbody.querySelectorAll('tr').forEach((existing) => {
+          existing.dataset.latestRow = 'false';
+        });
+        forensicTbody.appendChild(tr);
+        syncLatestRowRefs();
+        return tr;
+      };
+
+      /** Mostra il rigo segnaposto solo se la tabella è vuota, senza cancellare i riscontri già raccolti. */
+      const ensurePlaceholderRow = () => {
+        if (!forensicTbody) return;
+        if (forensicTbody.querySelector('tr:not([data-placeholder-row="true"])')) return;
+        if (!forensicTbody.querySelector('tr')) setEmptyTable();
+      };
+
+      const setEmptyTable = () => {
+        if (!forensicTbody) return;
+        forensicTbody.replaceChildren();
+        const tr = appendForensicRow({
+          ente: DEFAULT_PA_ID,
+          dt: '—',
+          summary: '—',
+          devText: '🪪 ????????',
+          sidText: '🔖 ??????'
+        }, true);
+        if (tr) tr.dataset.placeholderRow = 'true';
+        lastFormattedLine = '';
+      };
+
+      /**
+       * 🧾✅ Aggiunge un nuovo rigo alla tabella forense con i dati estratti da un payload valido
+       * e aggiorna il riferimento all'ultimo rigo più recente per la copia.
+       * @param {{ente: string, dt: string, summary: string, devId: string, sid: string, rawLine?: string}} item Record forense decodificato.
+       * @returns {void}
+       */
+      const setFoundTable = (item) => {
+        if (!forensicTbody || !isCompleteForensicHit(item)) return;
+        const placeholder = forensicTbody.querySelector('tr[data-placeholder-row="true"]');
+        if (placeholder) placeholder.remove();
+        appendForensicRow({
+          ente: item.ente,
+          dt: item.dt,
+          summary: item.summary,
+          devText: `🪪 DEV-ID:${item.devId}`,
+          sidText: `🔖 SID:${item.sid}`
+        }, true);
+        lastFormattedLine = item.rawLine || formatTabRow(item.ente, item.dt, item.summary, item.devId, item.sid);
+      };
+
+      const getLatestRowFormattedLine = () => {
+        if (!forensicTbody) return lastFormattedLine;
+        const rows = forensicTbody.querySelectorAll('tr:not([data-placeholder-row="true"])');
+        if (!rows.length) return '';
+        const latest = rows[rows.length - 1];
+        const tds = latest.querySelectorAll('td');
+        if (tds.length < 5) return lastFormattedLine;
+        const cleanCell = (s, prefix) => (s || '').replace(prefix, '').trim();
+        const ente = cleanCell(tds[0].textContent, '🏛️');
+        const dt = cleanCell(tds[1].textContent, '🕒');
+        const summary = cleanCell(tds[2].textContent, '🖥️');
+        const devRaw = cleanCell(tds[3].textContent, '🪪');
+        const devId = devRaw.replace(/^DEV-ID:\s*/i, '').trim();
+        const sidRaw = cleanCell(tds[4].textContent, '🔖');
+        const sid = sidRaw.replace(/^SID:\s*/i, '').trim();
+        return formatTabRow(ente, dt, summary, devId, sid);
+      };
+
+      /**
+       * 📋🔐 Copia un testo negli appunti usando Clipboard API con fallback textarea e execCommand.
+       * @async
+       * @param {string} text Testo da copiare negli appunti.
+       * @returns {Promise<boolean>} True se l'operazione di copia è riuscita.
+       */
+      const copyTextWithFallback = async (text) => {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch (_) {}
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        const prevRange = document.getSelection && document.getSelection().rangeCount > 0
+          ? document.getSelection().getRangeAt(0)
+          : null;
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        let ok = false;
+        try {
+          ok = Boolean(document.execCommand('copy'));
+        } catch (_) {
+          ok = false;
+        }
+        document.body.removeChild(ta);
+        if (prevRange && document.getSelection) {
+          const sel = document.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(prevRange);
+        }
+        return ok;
       };
 
       /** Ultimo riquadro verde disegnato: poligono in pixel canvas + miniatura del tag + testo (per il popup). */
@@ -6011,145 +6116,6 @@
       });
 
       /**
-       * 🟩🔬 Residuo High-Pass con il tag forense: panoramica dell'intera immagine con un riquadro verde (bordo 3 px)
-       * sul blocco 64×64 esatto che ha prodotto il CRC32 valido (posizione e fase del decoder). Nessuna sovrapposizione:
-       * il dettaglio del tag 64×64 allineato (16×16 celle da 4×4) si apre in un popup cliccando il riquadro verde.
-       * @param {Float32Array} baseGray Buffer in scala di grigi dell'immagine.
-       * @param {number} w Larghezza.
-       * @param {number} h Altezza.
-       * @param {Object} top Risultato forense vincente.
-       * @param {string} caption Didascalia da mostrare.
-       * @returns {void}
-       */
-      const showFoundResidual = (baseGray, w, h, top, caption) => {
-        const N = PANZER_BLOCK_SIZE;
-        const scale = Number(top.scale) > 0 ? Number(top.scale) : 1;
-        const ph = top.photo || null;
-        const win = Array.isArray(top.win) ? top.win : [0, 0, 1, 1];
-        const phase = Array.isArray(top.phase) && top.phase.length === 2 ? top.phase : null;
-        const DEG = 180 / Math.PI;
-        // Piano di decodifica → immagine sorgente (finestra raddrizzata per le foto, ritaglio ridimensionato negli altri casi)
-        let pw, ph2, toSrc, cs = 1, sn = 0;
-        if (ph) {
-          pw = ph.size; ph2 = ph.size;
-          cs = Math.cos(ph.theta); sn = Math.sin(ph.theta);
-          toSrc = (px, py) => [ph.cx + ((px - pw / 2) * cs - (py - ph2 / 2) * sn) / scale, ph.cy + ((px - pw / 2) * sn + (py - ph2 / 2) * cs) / scale];
-        } else {
-          const x0 = Math.floor(win[0] * w), y0 = Math.floor(win[1] * h);
-          const x1 = Math.max(x0 + 1, Math.floor(win[2] * w)), y1 = Math.max(y0 + 1, Math.floor(win[3] * h));
-          pw = Math.max(1, Math.round((x1 - x0) * scale)); ph2 = Math.max(1, Math.round((y1 - y0) * scale));
-          toSrc = (px, py) => [x0 + px / scale, y0 + py / scale];
-        }
-        // Blocco 64×64 valido più vicino al centro del piano (origine = fase del decoder)
-        let block = null;
-        if (phase && pw >= N + phase[0] && ph2 >= N + phase[1]) {
-          const ox = phase[0], oy = phase[1];
-          const ix = Math.max(0, Math.min(Math.floor((pw - N - ox) / N), Math.round((pw / 2 - N / 2 - ox) / N)));
-          const iy = Math.max(0, Math.min(Math.floor((ph2 - N - oy) / N), Math.round((ph2 / 2 - N / 2 - oy) / N)));
-          const bx = ox + ix * N, by = oy + iy * N;
-          const c = toSrc(bx + N / 2, by + N / 2);
-          block = { bx, by, ix, iy, ox, oy, corners: [toSrc(bx, by), toSrc(bx + N, by), toSrc(bx + N, by + N), toSrc(bx, by + N)], center: c };
-        }
-        const where = block ? ` · 🟩 tag 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})` : '';
-        const cap = caption + where;
-        // Prima il dettaglio alla scala vincente: se la panoramica fallisce resta almeno quello
-        clearFoundTagHit();
-        resCanvas.classList.remove('has-tag');
-        resCanvas.removeAttribute('title');
-        renderFoundDetail(baseGray, w, h, top, cap);
-        let lv = null, lv2 = null;
-        try {
-          // Panoramica: l'immagine intera ridotta a ~440 px, residuo normalizzato per contrasto
-          const f = Math.max(1, Math.ceil(Math.max(w, h) / 440));
-          lv = gaussianDownsample(baseGray, w, h, f);
-          const blur = boxBlur2D(lv.g, lv.w, lv.h, 3);
-          const hp = new Float32Array(lv.w * lv.h);
-          let acc = 0;
-          for (let i = 0; i < hp.length; i++) { hp[i] = lv.g[i] - blur[i]; acc += hp[i] * hp[i]; }
-          const gain = 1.25 / (Math.sqrt(acc / Math.max(1, hp.length)) || 1);
-          for (let i = 0; i < hp.length; i++) hp[i] *= gain;
-          blur.fill(0);
-          renderResidual(hp, lv.w, lv.h, { force: true, caption: cap });
-          hp.fill(0);
-          if (!block) return;
-
-          const ctx = resCanvas.getContext('2d');
-          if (!ctx) return;
-          const cw = resCanvas.width, chh = resCanvas.height;
-          const kx = cw / w, ky = chh / h;
-          const pts = block.corners.map(([sx, sy]) => [sx * kx, sy * ky]);
-
-          // Tag 64×64: il ripiegamento di una zona di ~11×11 blocchi attorno al blocco valido, allineato alla fase
-          const reg = 11;
-          const rx0 = Math.max(0, block.ix - 5) * N, ry0 = Math.max(0, block.iy - 5) * N;
-          const rw = Math.min(reg * N, Math.floor((pw - rx0) / N) * N + (pw - rx0) % N) , rh = Math.min(reg * N, Math.floor((ph2 - ry0) / N) * N + (ph2 - ry0) % N);
-          const fz = Math.max(1, Math.floor(0.7 / scale));
-          lv2 = gaussianDownsample(baseGray, w, h, fz);
-          const mid = toSrc(rx0 + rw / 2, ry0 + rh / 2);
-          const plane = samplePlane(lv2.g, lv2.w, lv2.h, mid[0] / fz, mid[1] / fz, scale * fz, ph ? ph.theta : 0, rw, rh);
-          const F = foldEdgeWeighted(plane, rw, rh);
-          plane.fill(0);
-          let acc2 = 0;
-          for (let i = 0; i < F.length; i++) acc2 += F[i] * F[i];
-          const g2 = 40 / (Math.sqrt(acc2 / F.length) || 1);
-
-          ctx.save();
-          ctx.lineWidth = 3;
-          ctx.lineJoin = 'round';
-          ctx.strokeStyle = '#22c55e';
-          // Tag 64×64 allineato alla fase (per il popup, non disegnato sull'immagine)
-          const tag = document.createElement('canvas');
-          tag.width = N; tag.height = N;
-          const tctx = tag.getContext('2d');
-          const timg = tctx.createImageData(N, N);
-          for (let y = 0; y < N; y++) {
-            for (let x = 0; x < N; x++) {
-              const v = Math.max(0, Math.min(255, Math.round(128 + F[((y + block.oy) & 63) * N + ((x + block.ox) & 63)] * g2)));
-              const p = (y * N + x) * 4;
-              timg.data[p] = v; timg.data[p + 1] = v; timg.data[p + 2] = v; timg.data[p + 3] = 255;
-            }
-          }
-          tctx.putImageData(timg, 0, 0);
-          // Solo il blocco 64×64 sull'immagine: bordo verde 3 px con leggero riempimento per vederlo anche quando è piccolo
-          ctx.beginPath();
-          pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-          ctx.closePath();
-          ctx.fillStyle = 'rgba(34,197,94,0.28)';
-          ctx.fill();
-          ctx.stroke();
-          foundTagHit = {
-            pts,
-            mx: pts.reduce((acc, q) => acc + q[0], 0) / 4,
-            my: pts.reduce((acc, q) => acc + q[1], 0) / 4,
-            tag,
-            bits: top.bits instanceof Uint8Array && top.bits.length === PAYLOAD_BITS ? new Uint8Array(top.bits) : null,
-            payload: top.fixedPayload instanceof Uint8Array && top.fixedPayload.length === PAYLOAD_BYTES ? new Uint8Array(top.fixedPayload) : null,
-            phase: phase ? phase.slice() : null,
-            ente: top.ente || null,
-            dt: top.dt || null,
-            summary: top.summary || null,
-            devId: top.devId || null,
-            sid: top.sid || null,
-            confidence: typeof top.confidence === 'number' ? top.confidence : null,
-            scale: typeof top.scale === 'number' ? top.scale : null,
-            region: top.region || null,
-            stage: top.stage || null,
-            pass: top.pass != null ? top.pass : null,
-            title: `🟩 Tag forense 64×64 @ (${Math.round(block.center[0])}, ${Math.round(block.center[1])})`,
-            note: `Blocco valido (fase ${block.ox}, ${block.oy}) · 16×16 celle da 4×4 px, ogni cella è un bit del payload. Immagine: residuo High-Pass ripiegato su 64×64 e allineato alla fase del decoder.`
-          };
-          resCanvas.classList.add('has-tag');
-          resCanvas.title = '🟩 Clicca il riquadro verde per vedere il tag 64×64 in dettaglio';
-          ctx.restore();
-        } catch (_) {
-          // il dettaglio è già visibile
-        } finally {
-          if (lv && lv.owned) lv.g.fill(0);
-          if (lv2 && lv2.owned) lv2.g.fill(0);
-        }
-      };
-
-      /**
        * 🔬🚀 Orchestra l'intero ciclo di estrazione forense sull'immagine caricata e bonifica i buffer temporanei.
        * @async
        * @returns {Promise<void>}
@@ -6170,11 +6136,9 @@
         setScanProfileLock(true);
         syncScanButtonState();
         startScanTimer();
-        setStatus('⏳ Analisi in corso · inizializzazione...');
+        setStatus('⏳ Analisi in corso · inizializzazione... · 🧵 Multi Web Worker');
 
         const off = document.createElement('canvas');
-        let baseGray = null;
-        let rgbaBuffer = null;
         try {
           const srcW = loadedImage.naturalWidth || loadedImage.width;
           const srcH = loadedImage.naturalHeight || loadedImage.height;
@@ -6189,178 +6153,10 @@
           if (!ctx) throw new Error('Canvas 2D non disponibile.');
           ctx.drawImage(loadedImage, 0, 0, w, h);
           const imgData = ctx.getImageData(0, 0, w, h);
-          rgbaBuffer = new Uint8ClampedArray(imgData.data);
-          baseGray = toGrayscale(imgData.data, w, h);
-          imgData.data.fill(0);
-          ctx.clearRect(0, 0, w, h);
-          if (lastGrayBuffer) lastGrayBuffer.fill(0);
-          lastGrayBuffer = baseGray;
-
+                    ctx.clearRect(0, 0, w, h);
           const profile = scanProfileEl.value;
-          if (typeof window.__paAppendAuditLog === 'function') {
-            window.__paAppendAuditLog(`🚀 Avvio analisi · ${PROFILE_LABELS[profile] || profile} · ${w}×${h} px` + (heavyK < 1 ? ` (ridotta da ${srcW}×${srcH} per immagine pesante)` : ''), false);
-          }
-          const previewState = { rendered: false };
-          let top = null;
-
-          // 🎯 Auto-calibrazione prospettica: rettifica l'immagine massimizzando la griglia e riprova i lock rapidi
-          let calCands = null;
-          let calDone = false;
-          const runCalStage = async () => {
-            if (calDone || top || isScanCancelled(currentToken)) return;
-            calDone = true;
-            try {
-              if (typeof window.__paAppendAuditLog === 'function') window.__paAppendAuditLog('🎯 Auto-calibrazione prospettica avviata', false);
-              calCands = await buildCalibratedCandidates(baseGray, rgbaBuffer, w, h, (m) => {
-                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-              }, currentToken);
-              for (const cand of (calCands || [])) {
-                if (top || isScanCancelled(currentToken)) break;
-                const tag = `calibrazione prospettica (${cand.label}, griglia ${cand.s.toFixed(3)})`;
-                top = await runGridLock(cand.g, cand.w, cand.h, (m) => {
-                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 🎯 ' + m);
-                }, currentToken);
-                if (top) { top.stage = 'aggancio-griglia'; top.region = `${top.region || 'auto'} + ${tag}`; break; }
-                if (isScanCancelled(currentToken)) break;
-                top = await runPhotoLock(cand.g, cand.w, cand.h, (m) => {
-                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 🎯 ' + m);
-                }, currentToken);
-                if (top) { top.stage = 'aggancio-foto'; top.region = `${top.region || 'auto'} + ${tag}`; break; }
-              }
-            } catch (calErr) {
-              console.warn('Auto-calibrazione prospettica non riuscita:', calErr);
-            }
-          };
-
-          // 🧲 Prima l'aggancio diretto della griglia; il profilo scelto parte solo se non basta
-          top = await runGridLock(baseGray, w, h, (m) => {
-            if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-          }, currentToken);
-          if (isScanCancelled(currentToken)) return;
-
-          // 🧭 Coerenza con i profili: l'aggancio fotografico serve a tutti tranne "Acquisizione Schermo/Visore";
-          // le tessere indipendenti sono l'ultimo stadio dei soli profili robusti.
-          const usePhotoLock = profile !== 'screenshot';
-          const useTiles = ['robot_profile', 'phone_camera', 'adaptive_total', 'gradual_all'].includes(profile);
-          if (top) {
-            top.stage = 'aggancio-griglia';
-          } else if (usePhotoLock) {
-            top = await runPhotoLock(baseGray, w, h, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-            }, currentToken);
-            if (isScanCancelled(currentToken)) return;
-            if (top) top.stage = 'aggancio-foto';
-            if (!top) { await runCalStage(); if (isScanCancelled(currentToken)) return; }
-            if (!top && useTiles) {
-              // 🧱 Ultimo stadio della catena a reticolo (prima delle ricerche a scala a forza bruta del profilo)
-              top = await runPhotoTiles(baseGray, w, h, (m) => {
-                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-              }, currentToken);
-              if (isScanCancelled(currentToken)) return;
-              if (top) top.stage = 'aggancio-tessere';
-            }
-          }
-          if (!top) { await runCalStage(); if (isScanCancelled(currentToken)) return; }
-          const runProfileOn = async (G, RGBA, W, H) => {
-          if (profile === 'gradual_all') {
-            return await runGradualAllProfiles(G, RGBA, W, H, previewState, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-            }, currentToken);
-          } else if (profile === 'robot_profile') {
-            return await runRobotProfileScan(G, RGBA, W, H, previewState, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-            }, [0.02, 0.99], currentToken);
-          } else if (profile === 'phone_camera') {
-            return await runPhonePhotoStage(G, W, H, previewState, (m) => {
-              if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-            }, [0.02, 0.99], currentToken);
-          } else {
-            return await extractFromGray(
-              G,
-              W,
-              H,
-              getStageConfig(profile, G, W, H),
-              previewState,
-              (m) => {
-                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ' + m);
-              },
-              [0.02, 0.99],
-              currentToken
-            );
-          }
-            return null;
-          };
-
-          if (!top && !isScanCancelled(currentToken) && calCands && calCands.length) {
-            // 🎯 stadio completo del profilo sull'immagine calibrata (prima della scansione sulla foto grezza)
-            const cand = calCands[0];
-            if (typeof window.__paAppendAuditLog === 'function') window.__paAppendAuditLog(`🎯 Scansione completa su immagine calibrata (${cand.label}, griglia ${cand.s.toFixed(3)})`, false);
-            top = await runProfileOn(cand.g, null, cand.w, cand.h);
-            if (top) top.region = `${top.region || 'auto'} + calibrazione prospettica (${cand.label})`;
-            if (isScanCancelled(currentToken)) return;
-          }
-          if (!top) top = await runProfileOn(baseGray, rgbaBuffer, w, h);
-
-          // ✂️📐 Fallback automatico per foto telefono/schermo (solo profili Fotografica, Progressiva, Adattiva):
-          // prova auto-deskew + crop dell'area chiara del documento (elimina barre browser, cornice e mano)
-          if (!top && !isScanCancelled(currentToken) && ['phone_camera', 'gradual_all', 'adaptive_total'].includes(profile)) {
-            const deskewed = buildAutoDeskewedDocument(baseGray, w, h);
-            if (deskewed) {
-              try {
-                const descTxt = `auto-deskew ${deskewed.angle ? (deskewed.angle > 0 ? '+' : '') + deskewed.angle.toFixed(1) + '°' : '0°'}${deskewed.cropped ? ' + crop documento' : ''}`;
-                if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + descTxt);
-                if (typeof window.__paAppendAuditLog === 'function') {
-                  window.__paAppendAuditLog(`✂️ Auto-deskew + crop documento avviato (${deskewed.w}×${deskewed.h} px · ${descTxt})`, false);
-                }
-                top = await runGridLock(deskewed.g, deskewed.w, deskewed.h, (m) => {
-                  if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
-                }, currentToken);
-                if (top) {
-                  top.stage = 'aggancio-griglia';
-                } else if (!isScanCancelled(currentToken)) {
-                  top = await runPhotoLock(deskewed.g, deskewed.w, deskewed.h, (m) => {
-                    if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
-                  }, currentToken);
-                  if (top) top.stage = 'aggancio-foto';
-                }
-                if (!top && !isScanCancelled(currentToken)) {
-                  top = await runPhonePhotoStage(deskewed.g, deskewed.w, deskewed.h, previewState, (m) => {
-                    if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · ✂️ ' + m);
-                  }, [0.80, 0.99], currentToken);
-                  if (top) top.stage = 'phone_camera';
-                }
-                if (!top && !isScanCancelled(currentToken)) {
-                  const keystonePairs = [[-0.04, 0], [0.04, 0], [0, -0.04], [0, 0.04], [-0.03, -0.03], [0.03, 0.03]];
-                  for (const [kx, ky] of keystonePairs) {
-                    if (isScanCancelled(currentToken) || top) break;
-                    const ks = applyKeystoneBilinear(deskewed.g, deskewed.w, deskewed.h, kx, ky);
-                    try {
-                      top = await runGridLock(ks, deskewed.w, deskewed.h, (m) => {
-                        if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 📐 prospettiva · ' + m);
-                      }, currentToken);
-                      if (top) { top.stage = 'aggancio-griglia'; top.region = `${top.region || 'auto'} + prospettiva(${kx},${ky})`; break; }
-                      if (!isScanCancelled(currentToken)) {
-                        top = await runPhotoLock(ks, deskewed.w, deskewed.h, (m) => {
-                          if (!isScanCancelled(currentToken)) setStatus('⏳ Analisi in corso · 📐 prospettiva · ' + m);
-                        }, currentToken);
-                        if (top) { top.stage = 'aggancio-foto'; top.region = `${top.region || 'auto'} + prospettiva(${kx},${ky})`; break; }
-                      }
-                    } finally {
-                      ks.fill(0);
-                    }
-                  }
-                }
-                if (top) {
-                  top.region = `${top.region || 'auto'} + ${descTxt}`;
-                }
-              } finally {
-                deskewed.g.fill(0);
-              }
-            }
-          }
-
-          if (calCands) for (const c of calCands) c.g.fill(0);
-
+          // 🧵 I pixel passano al Worker (trasferiti, non copiati): da qui in poi il thread principale non calcola nulla
+          let top = await runInForensicWorker({ type: 'analyze', rgba: imgData.data, w, h, profile, srcW, srcH, heavyK }, [imgData.data.buffer]);
           if (isScanCancelled(currentToken)) return;
 
           scanProgressRatio = 1;
@@ -6388,7 +6184,6 @@
             const stageInfo = top.stage ? ' · 🧭 fase: ' + (STAGE_LABELS[top.stage] || top.stage) : '';
             const zoom2 = formatZoom(top.scale, 2);
             const zoom3 = formatZoom(top.scale, 3);
-            showFoundResidual(baseGray, w, h, top, `🔬 Residuo High-Pass · ✅ rilevato (${describeRegion(top.region)} · ${zoom2}) `);
             setStatus('<span class="ok">✅ Esito:</span> watermark forense verificato (' + w + '×' + h + ') · 🔐 integrità CRC32 confermata · 🔭 ingrandimento ' + zoom3 + ' · 📍 area: ' + describeRegion(top.region) + ' · 🔁 ciclo ' + top.pass + stageInfo);
             if (typeof window.__paAppendAuditLog === 'function') {
               window.__paAppendAuditLog(`🔏 Watermark verificato · Ente ${top.ente} · DEV-ID ${top.devId} · SID ${top.sid} · ${describeRegion(top.region)} (${zoom2}) · ${STAGE_LABELS[top.stage] || top.stage || ''}`, true);
@@ -6400,9 +6195,6 @@
           ensurePlaceholderRow();
           setStatus(`<span class="err">❌ Errore:</span> ${String(err && err.message ? err.message : err)}`);
         } finally {
-          if (rgbaBuffer) rgbaBuffer.fill(0);
-          if (baseGray) baseGray.fill(0);
-          if (lastGrayBuffer === baseGray) lastGrayBuffer = null;
           off.width = 0;
           off.height = 0;
           if (currentToken === scanToken) {
@@ -6620,10 +6412,7 @@
           URL.revokeObjectURL(loadedObjectUrl);
           loadedObjectUrl = null;
         }
-        if (lastGrayBuffer) {
-          lastGrayBuffer.fill(0);
-          lastGrayBuffer = null;
-        }
+        abortForensicWorker(); // ferma subito il calcolo e libera la memoria del Worker
         loadedImage = null;
         fileInput.value = '';
         setImageInputLock(false);
@@ -6638,8 +6427,6 @@
         if (ctx) ctx.clearRect(0, 0, resCanvas.width, resCanvas.height);
         resCanvas.width = 0;
         resCanvas.height = 0;
-        lastResidualRenderMs = 0;
-        lastResidualSignature = '';
         setResidualCaption('🔬 Residuo High-Pass · in attesa');
         setEmptyTable();
         setStatus(

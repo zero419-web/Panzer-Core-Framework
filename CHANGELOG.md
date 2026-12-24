@@ -1239,7 +1239,45 @@
 <br>
 
 <details>
-<summary><strong>🔬🧬 NOVITÀ v4.4 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> / <code>PANZER_ANALISI_FORENSE_DEMO_Multi_Web-worker.html</code> — Multi Web Worker parallelo &amp; UI stile Break-Glass)</strong></summary>
+<summary><strong>🔬🧬 NOVITÀ v4.5 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — aggancio 🟦 «Zone piatte» per loghi complessi)</strong></summary>
+
+<br>
+
+- 🟦🔬 **Nuovo aggancio «Zone piatte» (<code>runFlatLock</code>, <code>flatPlanes</code>, <code>flatPeriods</code>, <code>flatFold</code>):** <br> Eseguito **prima** della griglia sullo screenshot originale. Esclude i bordi del disegno (maschera sul gradiente, soglie 30 e 60), stima il passo del reticolo con autocorrelazione FFT sulle sole zone uniformi (fino a 4 candidati, poi affinati) e ripiega in 64×64 la media di **tutti** i pixel piatti, senza ridurre prima l'immagine. Lavora sul canale **rosso** e poi sul **verde**; sugli screenshot verticali esclude le fasce alta e bassa (barre del telefono e del browser).
+
+  - ℹ️ **Cosa fa:** recupera il watermark da screenshot di **loghi complessi** ingranditi, dove la trama a schermo diventa grande (circa 240–380 px nei casi provati) e il ripiegamento sull'immagine ridotta non bastava.
+
+  - ℹ️ **Perché è stato fatto:** la riduzione dell'immagine scartava gran parte del segnale debole e vi mescolava i bordi del logo.
+
+<br>
+
+- 🧵⚡ **Un solo worker dedicato (<code>skipFlat</code>):** <br> In **🧭 Progressiva Completa** la ricerca «Zone piatte» gira solo nel primo dei 6 worker, per non ripetere lo stesso calcolo; gli altri proseguono con la catena consueta. Con un profilo singolo viene eseguita in testa alla catena.
+
+<br>
+
+- 🧪 **Esito di verifica (screenshot Android 1185×2576, browser desktop):** <br>
+
+  | Screenshot | Esito | Tempo |
+  |---|---|---|
+  | Logo, zoom ridotto | ✅ CRC32 valido | 4 s |
+  | Logo, zoom medio | ✅ CRC32 valido | 13 s |
+  | Logo, zoom medio (seconda sessione) | ✅ CRC32 valido | 11 s |
+  | Pagina di testo | ✅ CRC32 valido | 4 s |
+  | Logo, zoom molto forte | ❌ non decodificato | — |
+
+<br>
+
+- ⚠️ **Limiti noti:** <br> A zoom molto forte nello schermo entrano troppo pochi quadri di trama e il segnale non basta. Quando la fase non trova nulla, aggiunge circa un minuto (misurato su desktop) prima delle ricerche precedenti; su telefono i tempi possono essere più lunghi.
+
+<br>
+
+- 🔒 **Retrocompatibilità:** <br> Formato payload 32 byte, ECC `RS(28, 22)`, CRC32, HMAC Break-Glass e profili di scansione restano invariati.
+
+</details>
+<br>
+
+<details>
+<summary><strong>🔬🧬 NOVITÀ v4.4 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — Multi Web Worker parallelo &amp; UI stile Break-Glass)</strong></summary>
 
 <br>
 
