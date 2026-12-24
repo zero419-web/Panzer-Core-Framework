@@ -1239,6 +1239,32 @@
 <br>
 
 <details>
+<summary><strong>🔬🧬 NOVITÀ v4.4 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> / <code>PANZER_ANALISI_FORENSE_DEMO_Multi_Web-worker.html</code> — Multi Web Worker parallelo &amp; UI stile Break-Glass)</strong></summary>
+
+<br>
+
+- 🧵⚡ **Multi Web Worker sulla scansione pesante (`forensicWorkerPool`, `runInForensicWorker`):** <br> L’interfaccia resta sul main thread; il carico forense gira in Worker. Con profilo **🧭 Progressiva Completa (`gradual_all`)** vengono avviati in parallelo fino a **6 worker** (⚡ Rapida, 🛰️ Robusta, 🧩 Segmentata, 📱 Schermo, 🧠 Adattiva, 📸 Fotografica), ciascuno con copia indipendente del buffer RGBA. Il **primo CRC32 valido vince** e gli altri worker vengono terminati subito (`finishAll` / `abortForensicWorker`). Gli altri profili restano su un singolo Worker con transfer del buffer (come in v4.3). Blob URL del motore (`forensicShared` + `forensicEngine`) riusato tra avvii; bonifica «Interrompi e bonifica» termina l’intero pool.
+
+  - ℹ️ **Cosa fa:** sfrutta i multi-core del dispositivo per ridurre il tempo wall-clock della Progressiva Completa, specialmente quando l’hit non arriva al primo profilo.
+
+  - ℹ️ **Perché è stato fatto:** un solo Worker saturava un solo core; le unità di lavoro (profili indipendenti con early-exit sul CRC) sono parallelizzabili senza alterare payload, ECC o CRC32.
+
+<br>
+
+- 🎨🖥️ **UI ispirata a Break-Glass Vault Extractor (solo stile):** <br> Riscrittura del foglio di stile del tool standalone con palette GitHub-dark (`#0d1117` / `#161b22`, accent `#58a6ff`, ok `#2ea043`), pannelli con ombra e hover, dropzone tratteggiata, bottoni primari a gradient, telemetry/timer su fondo terminale, tabella sticky e modali (tag 64×64 + Break-Glass) allineati allo stile del Vault Extractor. **Nessun cambio di ID, classi funzionali o flussi** (acquisizione, profili, tabella forense, audit log, PIN Break-Glass).
+
+  - ℹ️ **Cosa fa:** rende l’interfaccia più leggibile e coerente con gli altri tool PANZER offline, senza toccare la logica di estrazione.
+
+  - ℹ️ **Perché è stato fatto:** richiesta di modernizzazione grafica allineata al design del Break-Glass Vault, mantenendo il comportamento operativo identico.
+
+<br>
+
+- 🔒 **Retrocompatibilità:** <br> Formato payload 32 byte, RS/ECC, CRC32, HMAC Break-Glass, profili di scansione e catena di aggancio restano invariati. Il parallelismo è solo orchestrazione multi-worker sul main; il motore `forensicEngine` per profilo è lo stesso di v4.3.
+
+</details>
+<br>
+
+<details>
 <summary><strong>🔬🧬 NOVITÀ v4.3 (<code>PANZER_ANALISI_FORENSE_DEMO.html</code> — robustezza foto documenti testuali, velocità di scansione &amp; conferme anti-click accidentale)</strong></summary>
 
 <br>
