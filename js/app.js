@@ -1048,27 +1048,71 @@ document.addEventListener('DOMContentLoaded', async () => {
             localStorage.setItem(AUTOSYNC_ON_UNLOCK_KEY, enabled ? '1' : '0');
         } catch (_) {}
     };
+    // 🧾 Richiesta di sync in attesa dei prerequisiti (manifesto, sync precedente, caveau aperto).
+    let autosyncPending = false;
+    let autosyncRetryTimer = null;
+    // 🔁 Sopravvive al ricaricamento tecnico della pagina (stessa scheda).
+    const PENDING_SYNC_KEY = 'panzer_pending_sync_v1';
+
     /**
-     * 🚀 Avvia un sync stiva se online, manifesto pronto e nessun sync già in corso.
-     * Usato solo dopo sblocco esplicito PIN/Passkey (non al restore sessione all'avvio).
+     * 🧽 Annulla la richiesta di sync in coda.
+     * @returns {void}
+     */
+    const cancelPendingSync = () => {
+        autosyncPending = false;
+        clearTimeout(autosyncRetryTimer);
+        autosyncRetryTimer = null;
+    };
+
+    /**
+     * 🚦 Avvia il sync in coda appena tutti i prerequisiti sono soddisfatti.
+     * Richiamata allo sblocco, a manifesto caricato e finché un altro sync è attivo.
+     * @returns {void}
+     */
+    const flushPendingSync = () => {
+        clearTimeout(autosyncRetryTimer);
+        autosyncRetryTimer = null;
+        if (!autosyncPending) return;
+        const sdkInst = getSdkInstance();
+        if (sdkInst && (sdkInst._isPurging || sdkInst._wipeConfirmed)) {
+            cancelPendingSync();
+            return;
+        }
+        // Offline o caveau chiuso: resta in coda (onOnline / prossimo sblocco).
+        if (!navigator.onLine || (sessionStatusKnown && !sessionUnlocked)) return;
+        if (!manifestCache) return; // ripresa dal loader del manifesto
+        if (sdkInst?.isSyncActive?.()) {
+            autosyncRetryTimer = setTimeout(flushPendingSync, 2000);
+            return;
+        }
+        if (!btnSync) return;
+        autosyncPending = false;
+        btnSync.click();
+    };
+
+    /**
+     * 📌 Mette in coda un sync e tenta subito di avviarlo.
+     * @returns {void}
+     */
+    const queueSync = () => {
+        autosyncPending = true;
+        flushPendingSync();
+    };
+
+    /**
+     * 🚀 Richiede il sync dopo uno sblocco esplicito PIN/Passkey (non al restore sessione).
+     * Se il manifesto non è ancora arrivato la richiesta resta in coda, non viene scartata.
      * @returns {void}
      */
     const maybeTriggerAutosyncAfterUnlock = () => {
         if (!getAutosyncOnUnlock()) return;
         if (!navigator.onLine) {
             logToTerminal('info', `🔄📴 [ AUTO-SYNC ] Sblocco online richiesto: rete assente, sync rimandato`);
-            return;
+        } else {
+            logToTerminal('sync', `🔄📡 [ AUTO-SYNC ] Sblocco → sincronizzazione stiva richiesta\n` +
+                `   └─ ${manifestCache ? 'Preferenza attiva (panzer_autosync_on_unlock_v1)' : 'In attesa del manifesto'}`);
         }
-        if (!manifestCache) {
-            logToTerminal('warn', `🔄📜 [ AUTO-SYNC ] Manifesto non ancora caricato: sync non avviato`);
-            return;
-        }
-        const sdkInst = getSdkInstance();
-        if (sdkInst && (sdkInst._isSyncing || sdkInst._isPurging || sdkInst._wipeConfirmed)) return;
-        if (!btnSync) return;
-        logToTerminal('sync', `🔄📡 [ AUTO-SYNC ] Sblocco → avvio sincronizzazione stiva\n` +
-            `   └─ Preferenza attiva (panzer_autosync_on_unlock_v1)`);
-        btnSync.click();
+        queueSync();
     };
 
     /**
@@ -1117,6 +1161,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (fromUnlock) {
             maybeTriggerAutosyncAfterUnlock();
         }
+        // 🔁 Sync interrotto da un ricaricamento tecnico: riprende anche dopo il restore sessione.
+        try {
+            if (sessionStorage.getItem(PENDING_SYNC_KEY) === '1') {
+                sessionStorage.removeItem(PENDING_SYNC_KEY);
+                queueSync();
+            }
+        } catch (_) {}
+        flushPendingSync(); // richieste rimaste in coda mentre il caveau era chiuso
         // 🧰 Pagina di servizio: si apre solo dopo PIN/Passkey inseriti (mai su sessione ripristinata).
         if (resumePending && pendingServiceUrl) {
             const url = pendingServiceUrl;
@@ -2128,9 +2180,8 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
-            if (sdk && sdk.vaultManager) {
-                sdk.vaultManager._isChangingPin = false;
-            }
+            // Cambio PIN: il flag lo azzera l'SDK a fine operazione. Passkey: comportamento invariato.
+            if (mode === 'register-prf' && sdk?.vaultManager) sdk.vaultManager._isChangingPin = false;
             pinModal.style.display = 'none';
         };
 
@@ -3669,6 +3720,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             if (response && response.status === 403) {
                 pendingOpen = { url, fileName };
                 closeSandbox(); // chiude, bonifica e rimuove anche la voce di cronologia
+                sessionUnlocked = false; // altrimenti showPinModal ritiene il caveau ancora aperto
+                sessionStatusKnown = true;
                 logToTerminal('warn', `🔒⏳ [ SESSIONE ] Sessione scaduta (HTTP 403)\n` +
             `   └─ Nuovo sblocco richiesto per aprire il documento`)
                 showPinModal('unlock', '🔒 Sessione scaduta. Inserisci il PIN o usa Passkey per aprire il documento:');
@@ -3944,7 +3997,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             setStatusBadge('🌐 Rete Online - Sincronizzazione...', 'badge-sync');
             logToTerminal('sync', `🌐🔄 [ RETE ] Connessione online ripristinata\n` +
             `   └─ Avvio automatico della sincronizzazione stiva`)
-            btnSync.click();
+            // Manifesto mancante (avvio offline): lo recupera, poi parte il sync in coda.
+            if (!manifestCache) loadProtectedManifestSafe();
+            queueSync();
         },
 
         onOffline: () => {
@@ -3989,6 +4044,7 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
         },
         onComplete: (data) => {
+            cancelPendingSync(); // il sync appena concluso copre anche la richiesta in coda
             try {
                 localStorage.setItem('panzer_vault_synced', 'true');
                 localStorage.setItem('panzer_has_ever_synced', 'true');
@@ -4008,6 +4064,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             renderStorageTable();
         },
         onPurgeComplete: () => {
+            // 🧹 Azzera lo stato volatile legato alla stiva appena distrutta.
+            cancelPendingSync();
+            clearTimeout(syncDebounceTimer);
+            syncDebounceTimer = null;
+            pendingOpen = null;
+            pendingServiceUrl = null;
+            pendingManifestLoad = false;
             progressBar.value = 0;
             progressText.textContent = '0% ( 0 / 0 )';
             metricCompleted.textContent = '0';
@@ -4937,8 +5000,13 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
 
     // 📦 Carica il manifesto protetto solo quando il caveau non è bloccato in fase di riapertura
     let manifestLoadInFlight = false;
+    let manifestReloadRequested = false;
     loadProtectedManifestSafe(() => {
-        if (manifestLoadInFlight) return;
+        if (manifestLoadInFlight) {
+            // Es. fetch partito a caveau chiuso (403) e sblocco arrivato nel frattempo: si ritenta dopo.
+            manifestReloadRequested = true;
+            return;
+        }
         manifestLoadInFlight = true;
         // 🔄 Esegue una funzione asincrona interna per mantenere intatto l'await sul fetch del manifesto
         (async () => {
@@ -4975,6 +5043,10 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
                 setStatusBadge('🚨📜🛒 Errore Manifesto', 'badge-error');
             } finally {
                 manifestLoadInFlight = false;
+                const retry = manifestReloadRequested && !manifestCache;
+                manifestReloadRequested = false;
+                if (retry) runProtectedManifestLoader();
+                else flushPendingSync();
             }
         })();
     });
@@ -5023,7 +5095,7 @@ if (btnPurge) {
         try {
             closeSandbox();
             clearPanzerSessionFlags();
-            await sdk.purgeVault();
+            if (await sdk.purgeVault() === false) btnPurge.disabled = false;
         } catch (err) {
             logToTerminal('error', `❌🗑️ [ PURGA ] Errore durante la purga della stiva\n` +
             `   └─ Dettaglio: ${err.message}`)

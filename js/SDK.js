@@ -315,6 +315,7 @@ export class PanzerVaultManager {
 
     /** @private */
     _writeHiddenAt(ts) {
+        if (this._purged) return;
         try {
             if (ts && Number.isFinite(ts)) {
                 localStorage.setItem(this._storageKeys.hiddenAt, String(ts));
@@ -326,6 +327,7 @@ export class PanzerVaultManager {
 
     /** @private */
     _setPersistedLockFlag(locked) {
+        if (this._purged) return;
         try {
             if (locked) {
                 localStorage.setItem(this._storageKeys.lockedState, '1');
@@ -495,6 +497,7 @@ export class PanzerVaultManager {
      * Metodo pubblico: l'app lo richiama anche per l'attività rilevata nel visore isolato.
      */
     resetInactivityTimer() {
+        if (this._purged) return;
         const now = Date.now();
         if (this.inactivityTimer && now - this._lastActivity < 1000) return; // throttle 1 s
         // 🧊 Timer congelati (sospensione del dispositivo): un tocco tardivo non può resuscitare una sessione scaduta.
@@ -537,6 +540,7 @@ export class PanzerVaultManager {
 
         // 🛑 Blocca la sessione nel Service Worker e notifica l'interfaccia.
         this._lockEpoch++;
+        this._lastUnlockCompletedAt = 0;
         this._sessionDeadline = 0;
         this.lockSession();
         if (this.onLockCallback) {
@@ -736,6 +740,7 @@ export class PanzerVaultManager {
         if (now - this._lastFullLockAt < 1500) return;
         this._lastFullLockAt = now;
         this._lockEpoch++;
+        this._lastUnlockCompletedAt = 0; // un blocco reale annulla la grazia post-sblocco
         this._sessionDeadline = 0;
         // 🔕 Non silent: l'app può mostrare "Caveau Chiuso" (informativo).
         this._silentLock = false;
@@ -762,6 +767,7 @@ export class PanzerVaultManager {
         if (now - this._lastFullLockAt < 1500) return; // evita doppi blocchi ravvicinati
         this._lastFullLockAt = now;
         this._lockEpoch++;
+        this._lastUnlockCompletedAt = 0; // un blocco reale annulla la grazia post-sblocco
         this._sessionDeadline = 0;
         this._silentLock = true;
         clearTimeout(this.inactivityTimer);
@@ -828,6 +834,7 @@ export class PanzerVaultManager {
         }
 
         const epoch = this._lockEpoch;
+        const unlockEpoch = this._unlockEpoch;
         const requestId = crypto.randomUUID();
 const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) ? timeoutMs : 2000;
 
@@ -849,6 +856,11 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
                     const reportedMax = e.data.maxVaultIdleMs ?? e.data.sessionTtlMs;
                     if (typeof reportedMax === 'number' && Number.isFinite(reportedMax) && reportedMax >= this.MIN_IDLE_MS) {
                         this.syncMaxIdleFromVault(reportedMax);
+                    }
+                    // 🛡️ "Chiuso" richiesto prima di uno sblocco riuscito: dato superato, stato ignoto.
+                    if (unlockEpoch !== this._unlockEpoch && epoch === this._lockEpoch && !e.data.unlocked) {
+                        callback({ configured: false, unlocked: false, timedOut: true });
+                        return;
                     }
                     // 🛡️ Una risposta richiesta prima di un blocco non può più dichiarare il caveau aperto.
                     const stale = epoch !== this._lockEpoch;
@@ -1625,6 +1637,14 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
     }
 
     /**
+     * 🗑️ Disattiva timer e scritture persistenti durante la purga (fino al reload).
+     */
+    stopForPurge() {
+        this._purged = true;
+        this.destroy();
+    }
+
+    /**
      * 🛑 Rilascia tutte le risorse e i timer attivi del Vault Manager.
      */
     destroy() {
@@ -1649,6 +1669,8 @@ export class PanzerSDK {
         this._sessionSynced = false;
         this._isVaultArmed = localStorage.getItem('panzer_has_ever_synced') === 'true';
         this._isSyncing = false;
+        this._syncRequestedAt = 0;  // INIT_DB inviato, SYNC_START non ancora ricevuto
+        this._lastSyncMsgAt = 0;    // ultimo segnale di vita del sync
         this.lastUiUpdate = 0;
         this._watchdogInterval = null;
         
@@ -1801,6 +1823,8 @@ export class PanzerSDK {
             // un eventuale blocker "wipe" comparso nel frattempo lascia il posto a quello di purga
             document.getElementById(this.cacheWipeBlocker.ID)?.remove();
             this._dismissSubordinateModals();
+            this.vaultManager?.stopForPurge();
+            try { sessionStorage.removeItem('pa_caveau_chiuso_suppress_tab_v1'); } catch (_) {}
             this.onVaultLocked('purged');
             this._showPurgeSuccessBlocker();
             this.onPurgeComplete();
@@ -2580,6 +2604,11 @@ export class PanzerSDK {
             // 🛡️ Messaggi di sync in ritardo: non devono "resuscitare" i flag dopo purga/wipe
             if ((this._isPurging || this._wipeConfirmed) && String(data.type).startsWith('SYNC_')) return;
 
+            if (String(data.type).startsWith('SYNC_')) {
+                this._syncRequestedAt = 0;
+                this._lastSyncMsgAt = Date.now();
+            }
+
             switch (data.type) {
                 case 'SYNC_START':
                     this._isSyncing = true;
@@ -2634,6 +2663,7 @@ export class PanzerSDK {
 
                     case 'CORE_UPDATE_RELOAD':
                         this.onLogMessage('warn', '🔄 SW: Aggiornamento critico ⚙️CORE rilevato. Ricaricamento in corso... 🔄');
+                        if (data.msg !== 'DESTROY_ALL_CACHE' && this.isSyncActive()) this._rememberPendingSync();
                         if (data.msg === 'DESTROY_ALL_CACHE') {
                             // 🧹 Pulizia totale dei flag locali di sessione e installazione
                             sessionStorage.removeItem('panzer_active_session');
@@ -2657,6 +2687,21 @@ export class PanzerSDK {
     }
 
     /**
+     * 🚦 True se un sync è appena stato richiesto o sta dando segni di vita (ultimi 60 s).
+     * @returns {boolean}
+     */
+    isSyncActive() {
+        const now = Date.now();
+        if (this._isSyncing) return now - this._lastSyncMsgAt < 60000;
+        return now - this._syncRequestedAt < 5000;
+    }
+
+    /** @private Ricorda nella scheda che il sync va ripreso dopo un ricaricamento. */
+    _rememberPendingSync() {
+        try { sessionStorage.setItem('panzer_pending_sync_v1', '1'); } catch (_) {}
+    }
+
+    /**
      * 🚀 Inizializza il database e invia i dati al Service Worker via postMessage.
      * @param {string} version - 🏷️ Versione del DB
      * @param {Object} manifestData - 📋 Dati del manifest
@@ -2664,6 +2709,10 @@ export class PanzerSDK {
      */
     async initDB(version, manifestData, overrideCoreAssets = null) {
         if (this._isPurging || this._wipeConfirmed) return;
+        if (this.isSyncActive()) {
+            this.onLogMessage('info', '⏳ SDK: Sincronizzazione già in corso, richiesta duplicata ignorata.');
+            return;
+        }
         this.onLogMessage('sync', `🚀 SDK: Invio comando INIT_DB al 🪖 Service-Worker ( Versione: ${version} )...`);
         const effectiveCoreAssets = (overrideCoreAssets && Array.isArray(overrideCoreAssets))
             ? Object.freeze(overrideCoreAssets)
@@ -2675,10 +2724,27 @@ export class PanzerSDK {
             return;
         }
 
+        this._syncRequestedAt = Date.now(); // prenotato prima di ogni await: niente doppio INIT_DB
         try {
             await navigator.serviceWorker.ready;
+
+            // Controller in arrivo (primo avvio): attesa breve prima di ricorrere al reload.
+            if (!navigator.serviceWorker.controller) {
+                await new Promise((resolve) => {
+                    const done = () => {
+                        clearTimeout(timer);
+                        navigator.serviceWorker.removeEventListener('controllerchange', done);
+                        resolve();
+                    };
+                    const timer = setTimeout(done, 1500);
+                    navigator.serviceWorker.addEventListener('controllerchange', done);
+                });
+            }
+            // La purga può essere partita durante l'attesa.
+            if (this._isPurging || this._wipeConfirmed) return;
             
             if (!navigator.serviceWorker.controller) {
+                this._rememberPendingSync();
                 this.onLogMessage('warn', '⚠️🎮  Nessun controller attivo trovato. 🔄 Ricarico la pagina per stabilire il bridge...');
                 window.location.reload();
                 return;
@@ -2705,6 +2771,7 @@ export class PanzerSDK {
             } catch (_) {}
 
         } catch (err) {
+            this._syncRequestedAt = 0;
             this.onLogMessage('error', `❌ 📨 Errore di comunicazione IPC con il 🪖 Service-Worker: ${err.message}`);
             this.onError(err);
         }
@@ -2720,10 +2787,7 @@ export class PanzerSDK {
             // per neutralizzare qualsiasi check già in volo e impedire il popup di wipe forzato.
             this._isPurging = true;
             this._wipeConfirmed = true;
-            if (this._watchdogInterval) {
-                clearInterval(this._watchdogInterval);
-                this._watchdogInterval = null;
-            }
+            // Il watchdog resta programmato ma è inerte con questi flag; se la purga fallisce riprende da solo.
             try { localStorage.setItem('panzer_purge_at_v1', String(Date.now())); } catch (_) {}
             this._dismissSubordinateModals();
             this.onLogMessage('warn', '🚨🗑️ SDK: Avvio purga volontaria e pulizia Cache & Caveau... 🗄️');
@@ -2731,6 +2795,9 @@ export class PanzerSDK {
             this._sessionSynced = false;
             this._isVaultArmed = false;
             this._isSyncing = false;
+            this._syncRequestedAt = 0;
+            clearTimeout(this._syncTimeoutTimer);
+            clearTimeout(this._incognitoBlockerTimer);
             try {
                 sessionStorage.removeItem('panzer_active_session');
                 localStorage.removeItem('panzer_has_ever_synced');
@@ -2756,12 +2823,15 @@ export class PanzerSDK {
                 req.onerror = () => res();
                 req.onblocked = () => res();
             });
+
+            // 🧹 Residui fuori da Cache e IndexedDB (DEV-ID, flag di sessione, avvisi silenziati)
+            await this._wipeClientResidues();
         } catch (err) {
             // 🔄 Ripristina i flag solo se la purga fallisce prima del completamento
             this._isPurging = false;
             this._wipeConfirmed = false;
             this.onLogMessage('error', `❌🗑️ SDK: Errore durante la purga: ${err.message}`);
-            return;
+            return false;
         }
         this.onLogMessage('success', '✅🗑️ SDK: Purga volontaria completata con successo.');
         
@@ -2770,6 +2840,33 @@ export class PanzerSDK {
         this._dismissSubordinateModals();
         this._showPurgeSuccessBlocker();
         this.onPurgeComplete();
+        return true;
+    }
+
+    /**
+     * 🧹 Cancella i dati locali legati al caveau distrutto. Restano la preferenza auto-sync,
+     * i flag di installazione PWA / controllo ambiente e il segnale di purga tra schede.
+     * @private
+     */
+    async _wipeClientResidues() {
+        // Ferma i timer del Vault: non devono riscrivere i flag dopo la cancellazione.
+        this.vaultManager?.stopForPurge();
+        const drop = (storage, keys) => keys.forEach((key) => {
+            try { window[storage].removeItem(key); } catch (_) {}
+        });
+        drop('localStorage', [
+            'panzer_browser_profile_salt_v1',
+            'panzer_hidden_at_v1',
+            'panzer_vault_locked_v1',
+            'panzer_last_activity_v1',
+            'pa_caveau_chiuso_suppress_7d_v1'
+        ]);
+        drop('sessionStorage', ['pa_caveau_chiuso_suppress_tab_v1', 'panzer_pending_sync_v1']);
+        try { window.__panzerSuppressMem?.clear(); } catch (_) {}
+        try {
+            const root = await navigator.storage?.getDirectory?.();
+            await root?.removeEntry('.panzer_profile_anchor.bin');
+        } catch (_) {} // file assente o OPFS non disponibile
     }
 
     /**
