@@ -41,6 +41,11 @@
 
    - ℹ️ **Perché è stato fatto:** impedisce falsi rifiuti su PDF legittimi compatti o con intestazioni `Content-Length` non allineate, mantenendo invariata l'ispezione strutturale e degli stream.
 
+- 🔐🧬 **Hardening `getHash` v2.1 per `userCache` (TTL 7d / configurato, senza IV statico):** <br> Sostituito il blocco `AES-GCM` con IV fisso (`fixedIv`) su `encryptionKey` dentro `getHash` con un separatore di dominio deterministico (`PANZER_USERCACHE_V2|path|type`), composizione canonica prefissata `v2` e normalizzazione (`trim()` / lowercase) di `context` e `expectedHash`, mantenendo intatti firma, verifica a tempo costante, `wipeSensitiveBuffers()` e compatibilità con il TTL di `userCache` (7 giorni o valore configurato) anche a caveau chiuso o dopo riavvio del Service Worker.
+
+   - ℹ️ **Perché è stato fatto:** elimina il pattern di IV statico in audit (CWE-329) e rende la verifica di integrità in `userCache` coerente lungo l'intero ciclo di vita del TTL senza dipendere dalla presenza della Master Key in RAM.
+
+
 </details>
 <br>
 
