@@ -6774,12 +6774,12 @@ const decryptBuffer = async (buffer) => {
 };
 Object.freeze(decryptBuffer);
 
-/** v2.0
+/** v2.1
  * 🧬 INTEGRITÀ FORENSE & IMPRONTA USER-CACHE: Calcolo e Verifica Checksum.
  * Genera l'hash esadecimale di un Blob (compatibilità piena con chiamata classica a 1-2 argomenti)
  * oppure calcola/verifica un'impronta vincolata a contesto (path, MIME, timestamp/Last-Modified)
- * e al salt derivato dalla Master Key in RAM (`encryptionKey`) tramite cifratura deterministica
- * di una costante di dominio con IV fisso dedicato.
+ * e a un separatore di dominio deterministico compatibile con il TTL di `userCache` (7d o configurato),
+ * senza IV statico né dipendenza dalla Master Key in RAM.
  * Garantisce la bonifica immediata dei buffer binari in RAM tramite `.fill(0)` e la protezione
  * anti-timing in caso di errore.
  * @param {Blob} blob - Flusso binario grezzo su cui calcolare o verificare l'impronta.
@@ -6788,23 +6788,25 @@ Object.freeze(decryptBuffer);
  *   - `mode`: `'digest'` (default) | `'sign'` | `'verify'`
  *   - `expectedHash`: stringa esadecimale attesa (obbligatoria quando `mode === 'verify'`)
  *   - `context`: `{ path?: string, type?: string, date?: string, lastMod?: string }`
- *   - `useVaultSalt`: boolean (default `true` quando presente `encryptionKey` in RAM)
+ *   - `useVaultSalt`: boolean (default `true`, abilita il separatore di dominio contestuale)
  * @returns {Promise<string|boolean|null>} Hash hex, `true`/`false` in modalità `'verify'`, oppure `null` in caso di errore.
  */
 const getHash = async (blob, algo = 'SHA-256', options = null) => {
     let buffer = null;
     let hashBuffer = null;
-    let saltPlainBuf = null;
-    let saltCipherBuf = null;
+    let saltInputBuf = null;
+    let saltDigestBuf = null;
 
     const mode = options?.mode || 'digest';
     const context = options?.context || null;
-    const expectedHash = typeof options?.expectedHash === 'string' ? options.expectedHash.toLowerCase() : '';
+    const expectedHash = typeof options?.expectedHash === 'string'
+        ? options.expectedHash.trim().toLowerCase()
+        : '';
     const useVaultSalt = options?.useVaultSalt !== false;
 
     /**
      * 🧹🧬 Bonifica con zero-fill tutti i buffer binari temporanei allocati durante il calcolo
-     * o la verifica dell'impronta digitale (`buffer`, `hashBuffer`, `saltPlainBuf`, `saltCipherBuf`).
+     * o la verifica dell'impronta digitale (`buffer`, `hashBuffer`, `saltInputBuf`, `saltDigestBuf`).
      * @returns {void}
      */
     const wipeSensitiveBuffers = () => {
@@ -6816,13 +6818,13 @@ const getHash = async (blob, algo = 'SHA-256', options = null) => {
             try { new Uint8Array(hashBuffer).fill(0); } catch (_) {}
             hashBuffer = null;
         }
-        if (saltPlainBuf instanceof ArrayBuffer) {
-            try { new Uint8Array(saltPlainBuf).fill(0); } catch (_) {}
-            saltPlainBuf = null;
+        if (saltInputBuf instanceof ArrayBuffer) {
+            try { new Uint8Array(saltInputBuf).fill(0); } catch (_) {}
+            saltInputBuf = null;
         }
-        if (saltCipherBuf instanceof ArrayBuffer) {
-            try { new Uint8Array(saltCipherBuf).fill(0); } catch (_) {}
-            saltCipherBuf = null;
+        if (saltDigestBuf instanceof ArrayBuffer) {
+            try { new Uint8Array(saltDigestBuf).fill(0); } catch (_) {}
+            saltDigestBuf = null;
         }
     };
 
@@ -6848,42 +6850,36 @@ const getHash = async (blob, algo = 'SHA-256', options = null) => {
             return payloadHex;
         }
 
-        // 🔐 FASE 2: Derivazione opaca e deterministica del salt dalla Master Key in RAM (se sbloccata)
-        /* ℹ️🛡️ NOTA AUDIT (CWE-329): L'IV statico è impiegato esclusivamente su input fisso costante
-        - ('PANZER_USERCACHE_SALT_V1') per derivare un tag deterministico dalla CryptoKey non esportabile,
-        - senza mai cifrare messaggi variabili e limitato agli asset pubblici in userCache ( con TTL a giorni 7d default ).
-        */
-        let vaultSaltHex = '';
-        if (useVaultSalt && typeof encryptionKey !== 'undefined' && encryptionKey) {
-            const domainTag = 'PANZER_USERCACHE_SALT_V1';
-            const fixedIv = new Uint8Array([
-                0x50, 0x41, 0x4E, 0x5A, 0x45, 0x52,
-                0x55, 0x53, 0x52, 0x53, 0x4C, 0x54
-            ]);
-            saltPlainBuf = new TextEncoder().encode(domainTag).buffer;
-            saltCipherBuf = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv: fixedIv },
-                encryptionKey,
-                saltPlainBuf
-            );
-            try { new Uint8Array(saltPlainBuf).fill(0); } catch (_) {}
-            saltPlainBuf = null;
+        // 🧩 FASE 2: Separatore di dominio deterministico (niente AES-GCM con IV statico)
+        const pathPart = String(context?.path || '').trim();
+        const typePart = String(context?.type || '').trim().toLowerCase();
+        const datePart = String(context?.date || '').trim();
+        const lastModPart = String(context?.lastMod || '').trim();
 
-            vaultSaltHex = Array.from(new Uint8Array(saltCipherBuf))
+        let domainSaltHex = '';
+        if (useVaultSalt) {
+            const domainMaterial = `PANZER_USERCACHE_V2|${pathPart}|${typePart}`;
+            saltInputBuf = new TextEncoder().encode(domainMaterial).buffer;
+            saltDigestBuf = await crypto.subtle.digest(algo, saltInputBuf);
+            try { new Uint8Array(saltInputBuf).fill(0); } catch (_) {}
+            saltInputBuf = null;
+
+            domainSaltHex = Array.from(new Uint8Array(saltDigestBuf))
                 .map(b => b.toString(16).padStart(2, '0'))
                 .join('');
-            try { new Uint8Array(saltCipherBuf).fill(0); } catch (_) {}
-            saltCipherBuf = null;
+            try { new Uint8Array(saltDigestBuf).fill(0); } catch (_) {}
+            saltDigestBuf = null;
         }
 
-        // 🧩 FASE 3: Composizione canonica vincolata a percorso, MIME, data/Last-Modified e salt di sessione
+        // 🧩 FASE 3: Composizione canonica vincolata a percorso, MIME, data/Last-Modified e dominio
         const canonicalString = [
+            'v2',
             payloadHex,
-            context?.path || '',
-            (context?.type || '').toLowerCase(),
-            context?.date || '',
-            context?.lastMod || '',
-            vaultSaltHex
+            pathPart,
+            typePart,
+            datePart,
+            lastModPart,
+            domainSaltHex
         ].join('|');
 
         const canonicalBytes = new TextEncoder().encode(canonicalString);
