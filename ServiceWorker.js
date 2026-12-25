@@ -128,8 +128,15 @@ const CONFIG = {
         'REPORT_PRF_FAILURE',
         'SET_UI_THEME'
     ],
+    // 📦🔓 Magazzino (user cache) abilitato. false = solo Bunker cifrato: nessuna lettura/scrittura/match su userCache
+    // (le entry eventualmente già presenti vengono purgate al prossimo activate / check TTL).
+    userCacheEnabled: true,
     // 🗓️ Durata massima (in giorni) di permanenza dei file nel Magazzino in chiaro (userCache) prima della purga automatica
+    // Modificabile prima del deepFreeze (o rebuild): default 7 giorni.
     userCacheTTL: 7,
+    // ⏱️ Intervallo minimo tra due passate TTL automatiche sul Magazzino (ms). Default 1 ora.
+    // La purga non dipende più solo da activate: parte anche su fetch (throttled) e dopo sblocco vault.
+    userCacheTTLCheckIntervalMs: 60 * 60 * 1000,
     // 🖼️📦 Estensioni media/documenti base ammesse nel Magazzino (in chiaro).
     // L'elenco completo è il getter `userCacheAllowedExt` (= media + codice a caveau chiuso).
     userCacheMediaExt: [
@@ -3018,7 +3025,9 @@ const handleIpcSubmitPin = async (payload, source) => {
             if (key === "WIPED") {
                 source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
             } else if (key && key !== false) {
-                                source?.postMessage({ type: 'PIN_RESULT', success: true });
+                source?.postMessage({ type: 'PIN_RESULT', success: true });
+                // 🧹 TTL Magazzino subito dopo sblocco (catch-up se orologio/TTL superato offline)
+                try { maybeCleanUserCache(true); } catch (_) {}
             } else {
                 const persistedAttempts = failedPinAttempts;
                 const remaining = Math.max(0, 3 - persistedAttempts);
@@ -3482,13 +3491,14 @@ const handleIpcUnlockPrf = async (payload, source) => {
                 await injectTimingNoise(startPrfTime, 150);
             }
 
-                        source?.postMessage({
+            source?.postMessage({
                 type: 'PRF_UNLOCK_RESULT',
                 success: true,
                 fallbackToPin: false,
                 error: null
             });
             console.info("🔓🧬 SW: Caveau sbloccato tramite WebAuthn PRF.");
+            try { maybeCleanUserCache(true); } catch (_) {}
         } catch (_) {
             if (typeof injectTimingNoise === 'function') {
                 await injectTimingNoise(startPrfTime, 150);
@@ -4556,6 +4566,11 @@ const processAndStoreFetchedResponse = async (ctx, responseToProcess, controller
 
         // 🚪🔓 WHITELIST CACHE IN CHIARO (Magazzino): salva solo asset statici pubblici ammessi
         if (!ctx.shouldBeEncrypted) {
+            // 📦🔓 Flag CONFIG.userCacheEnabled=false → solo Bunker, niente Magazzino
+            if (CONFIG.userCacheEnabled === false) {
+                console.info(`🚫🔓 SW: Magazzino disabilitato (userCacheEnabled=false), skip salvataggio: ${ctx.finalPath}`);
+                return;
+            }
             const cc = (responseToProcess.headers.get('Cache-Control') || '').toLowerCase();
             const vary = (responseToProcess.headers.get('Vary') || '').trim();
             const ext = (ctx.finalPath.split('?')[0].split('.').pop() || '').toLowerCase();
@@ -4890,12 +4905,18 @@ Object.freeze(serveEncryptedFromBunker);
  */
 const servePlainFromUserCache = async (ctx) => {
     try {
+        // 📦🔓 Magazzino disabilitato: non servire entry residue (verranno purgate dal TTL check)
+        if (CONFIG.userCacheEnabled === false) {
+            try { await ctx.userCache.delete(ctx.finalPath, { ignoreSearch: true }); } catch (_) {}
+            return new Response(null, { status: 404, statusText: "UserCache Disabled" });
+        }
+
         const blob = await ctx.cached.clone().blob();
         const mimeType = ctx.cached.headers.get('Content-Type') || '';
         const storedHash = ctx.cached.headers.get('X-PWA-Hash');
-        const isVaultUnlocked = Boolean(encryptionKey);
 
-        if (isVaultUnlocked && storedHash) {
+        // 🧬 L'impronta contestuale NON richiede la Master Key: verifica sempre se presente
+        if (storedHash) {
             const isHashValid = await getHash(blob, 'SHA-256', {
                 mode: 'verify',
                 expectedHash: storedHash,
@@ -4918,9 +4939,7 @@ const servePlainFromUserCache = async (ctx) => {
                 return new Response(null, { status: 404, statusText: "Resource Tampered & Deleted" });
             }
         } else {
-            if (!isVaultUnlocked && storedHash) {
-                console.info(`🧬⏳ SW: Impronta X-PWA-Hash presente ma caveau bloccato; ripiego su DNA check per: ${ctx.finalPath}`);
-            }
+            // 🪨 Nessun hash salvato (entry legacy): DNA check forense
             const check = await isValidBlob(blob, mimeType, 0, false, globalAbortController?.signal);
             if (!check.valid) {
                 try {
@@ -4966,7 +4985,9 @@ const resolveImageVariantFallback = async (ctx) => {
 
         try {
             const fromMain = await ctx.mainCache.match(altPath, { ignoreSearch: true });
-            const fromUser = fromMain ? null : await ctx.userCache.match(altPath, { ignoreSearch: true });
+            const fromUser = (fromMain || CONFIG.userCacheEnabled === false)
+                ? null
+                : await ctx.userCache.match(altPath, { ignoreSearch: true });
             const altCached = fromMain || fromUser;
 
             if (altCached) {
@@ -5018,11 +5039,16 @@ const resolveImageVariantFallback = async (ctx) => {
                             return { response: injectSecurityHeaders(variantResponse), found: true };
                         }
                     } else if (fromUser) {
+                        // 📦🔓 Magazzino disabilitato: salta varianti in chiaro
+                        if (CONFIG.userCacheEnabled === false) {
+                            altCachedFind = false;
+                            continue;
+                        }
                         const altBlob = await altCached.clone().blob();
                         const altStoredHash = altCached.headers.get('X-PWA-Hash');
-                        const isVaultUnlocked = Boolean(encryptionKey);
 
-                        if (isVaultUnlocked && altStoredHash) {
+                        // 🧬 Hash contestuale indipendente dalla Master Key: verifica sempre se presente
+                        if (altStoredHash) {
                             const isAltHashValid = await getHash(altBlob, 'SHA-256', {
                                 mode: 'verify',
                                 expectedHash: altStoredHash,
@@ -5268,9 +5294,14 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     }
 
     const mainCache = await caches.open(CONFIG.cacheName);
+    const userCacheEnabled = CONFIG.userCacheEnabled !== false;
+    // 📦 Apre comunque l'handle (put/delete sicuri); match solo se Magazzino abilitato
     const userCache = await caches.open(CONFIG.userCacheName);
     const existsInMain = await mainCache.match(finalPath, { ignoreSearch: true });
-    const cached = existsInMain || await userCache.match(finalPath, { ignoreSearch: true });
+    const existsInUser = (!existsInMain && userCacheEnabled)
+        ? await userCache.match(finalPath, { ignoreSearch: true })
+        : null;
+    const cached = existsInMain || existsInUser;
 
     const isCoreAsset = CORE_ASSETS_SET.has(finalPath);
     const shouldBeEncrypted = Boolean(isCoreAsset || existsInMain);
@@ -5299,6 +5330,11 @@ const routeFetchRequest = async (event, url, cleanPath) => {
         isExcluded,
         isImageRequest
     };
+
+    // 🧹 TTL Magazzino: passata throttled (non solo su activate)
+    try {
+        event.waitUntil(maybeCleanUserCache());
+    } catch (_) {}
 
     // 🌐 Strategia polimorfa di instradamento rete
     const finalStrategy = assegnaFlussoPolimorfo(cached, self.navigator);
@@ -5409,6 +5445,7 @@ self.addEventListener('install', (event) => {
         console.info("🛠️ SW: Installazione completata, skipWaiting in corso...");
 		self.skipWaiting();
         await caches.open(CONFIG.cacheName);
+        // 📦 Magazzino: apre sempre lo store (per poter purgare se disabilitato in activate)
         await caches.open(CONFIG.userCacheName);
     })());
 });
@@ -5451,9 +5488,13 @@ self.addEventListener('activate', (event) => {
 						console.info("🗄️🔒 SW: Attivazione completata. Caveau presente ma in attesa di sblocco PIN via IPC ( o prima installazione... ).");
 					}
 
-					await cleanUserCache();
+					// 🧹 TTL + eventuale wipe totale se Magazzino disabilitato
+					await cleanUserCache(CONFIG.userCacheEnabled === false);
 				} catch (_) {
 					console.info("ℹ️ SW: Stato stiva in attivazione ( Normale al primo avvio in attesa di PIN ).");
+					try {
+						await cleanUserCache(CONFIG.userCacheEnabled === false);
+					} catch (__) {}
 				}
             })()
         ]).then(() => self.clients.claim())
@@ -6917,7 +6958,8 @@ Object.freeze(getHash);
 
 /**
  * 🧹 MANUTENZIONE ORDINARIA: Purga selettiva e monitoraggio dello spazio di archiviazione (TTL).
- * Analizza le intestazioni di tracciabilità 'X-PWA-Date' per eliminare dal Magazzino i file che hanno superato il Time-To-Live massimo di X giorni.
+ * Analizza le intestazioni di tracciabilità 'X-PWA-Date' per eliminare dal Magazzino i file che hanno superato il Time-To-Live massimo di X giorni
+ * (`CONFIG.userCacheTTL`, default 7). Con `CONFIG.userCacheEnabled === false` forza wipe totale del Magazzino.
  * In caso di saturazione dello storage (QuotaExceededError) o comando di sicurezza, esegue d'ufficio la tabula rasa radicale dell'intera userCache.
  * @param {boolean} [forceAll=false] - Se impostato su true, forza l'azzeramento perentorio e immediato di tutto il Magazzino senza controlli temporali.
  * @returns {Promise<void>}
@@ -6925,34 +6967,96 @@ Object.freeze(getHash);
 const cleanUserCache = async (forceAll = false) => {
     try {
         const cacheName = CONFIG.userCacheName || CONFIG.CACHE_NAME;
-        const ttlDays = CONFIG.userCacheTTL || 7;
+        // 📦🔓 Magazzino spento → sempre wipe completo (niente residui offline in chiaro)
+        const mustWipeAll = forceAll || CONFIG.userCacheEnabled === false;
+        const rawTtl = CONFIG.userCacheTTL;
+        const ttlDays = (typeof rawTtl === 'number' && Number.isFinite(rawTtl) && rawTtl > 0) ? rawTtl : 7;
         const cache = await caches.open(cacheName);
         const requests = await cache.keys();
         const now = Date.now();
         const maxAge = (ttlDays * 24 * 60 * 60 * 1000);
+        let purged = 0;
 
         for (const request of requests) {
-            if (forceAll) {
+            if (mustWipeAll) {
                 await cache.delete(request);
+                purged++;
                 continue;
             }
 
             const response = await cache.match(request);
-            const date = response?.headers.get('X-PWA-Date');
-            if (date && (now - parseInt(date, 10)) > maxAge) {
-                console.info(`📜📦 SW: TTL Scaduto, Del: ${request.url}`);
+            if (!response) continue;
+
+            const dateHdr = response.headers.get('X-PWA-Date');
+            const parsed = dateHdr ? parseInt(dateHdr, 10) : NaN;
+
+            // 📜 Entry con X-PWA-Date valido: elimina se oltre TTL
+            if (Number.isFinite(parsed) && parsed > 0 && (now - parsed) > maxAge) {
+                console.info(`📜📦 SW: TTL Scaduto (${ttlDays}d), Del: ${request.url}`);
                 await cache.delete(request);
+                purged++;
+                continue;
+            }
+
+            // 🧾 Entry legacy senza data di tracciabilità: non toccare (evita wipe accidentale di asset ancora validi)
+            // ma se manca anche X-PWA-Hash è sospetta/vecchia → purga cautelativa
+            if (!Number.isFinite(parsed) || parsed <= 0) {
+                const hasHash = Boolean(response.headers.get('X-PWA-Hash'));
+                if (!hasHash) {
+                    console.info(`📜📦 SW: Entry Magazzino senza X-PWA-Date/Hash, Del: ${request.url}`);
+                    await cache.delete(request);
+                    purged++;
+                }
             }
         }
-        if (forceAll) {
-            console.info("🧹 SW: UserCache svuotata, recupera spazio critico.");
+        if (mustWipeAll) {
+            console.info(`🧹 SW: UserCache svuotata (${purged} entry). forceAll=${forceAll} enabled=${CONFIG.userCacheEnabled !== false}`);
+        } else if (purged > 0) {
+            console.info(`📜📦 SW: TTL Magazzino — eliminate ${purged} entry scadute (TTL=${ttlDays}d).`);
         }
+        lastUserCacheCleanAt = Date.now();
     } catch (e) {
         // ⚠️🏴‍☠️ LOG ANTI-PROFILING: Segnalazione protetta di errore durante la manutenzione della cache
         console.warn("⚠️ SW: Errore durante la pulizia cache utente", createCleanError("CacheWipeError", "Fallimento nell'esecuzione di cleanUserCache"));
     }
 };
 Object.freeze(cleanUserCache);
+
+/** ⏱️ Throttle: ultima passata TTL Magazzino (ms epoch) */
+let lastUserCacheCleanAt = 0;
+let userCacheCleanInFlight = null;
+
+/**
+ * 🧹⏱️ Purga TTL Magazzino con throttle (`CONFIG.userCacheTTLCheckIntervalMs`, default 1h).
+ * Idempotente e safe da chiamare su ogni fetch via `event.waitUntil`.
+ * @param {boolean} [force=false] - Ignora il throttle (es. dopo sblocco vault o test orologio).
+ * @returns {Promise<void>}
+ */
+const maybeCleanUserCache = async (force = false) => {
+    try {
+        const interval = (typeof CONFIG.userCacheTTLCheckIntervalMs === 'number' && CONFIG.userCacheTTLCheckIntervalMs >= 0)
+            ? CONFIG.userCacheTTLCheckIntervalMs
+            : (60 * 60 * 1000);
+        const now = Date.now();
+        if (!force && interval > 0 && (now - lastUserCacheCleanAt) < interval) {
+            return;
+        }
+        if (userCacheCleanInFlight) {
+            return userCacheCleanInFlight;
+        }
+        userCacheCleanInFlight = (async () => {
+            try {
+                await cleanUserCache(CONFIG.userCacheEnabled === false);
+            } finally {
+                userCacheCleanInFlight = null;
+            }
+        })();
+        return userCacheCleanInFlight;
+    } catch (_) {
+        userCacheCleanInFlight = null;
+    }
+};
+Object.freeze(maybeCleanUserCache);
 
 /** v2.6
  * 🖥️🚨 INTERFACCIA DI CORTESIA: Generatore Statico Fallback Digitale (503).

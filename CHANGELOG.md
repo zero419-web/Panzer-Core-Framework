@@ -5,6 +5,37 @@
 
 <br>
 <details>
+<summary><strong>🪖 NOVITÀ v7.9.66+ / Magazzino (<code>📦🔓 userCacheEnabled</code>, <code>userCacheTTL</code>, Hash contestuale & TTL effettivo)</strong></summary>
+
+- 📦🔓 **Flag Magazzino `CONFIG.userCacheEnabled` (default `true`):** <br> Interruttore esplicito sul Magazzino in chiaro. Con `false` il Service Worker opera in modalità **solo Bunker**: nessuna lettura/match/scrittura su `userCache`, nessuna recovery varianti da Magazzino; a `activate` e a ogni passata TTL viene eseguito il wipe completo delle entry residue. Retrocompatibile: default attivo come nelle build precedenti.
+
+   - ℹ️ **Perché è stato fatto:** consente deploy PA che vogliono memorizzare esclusivamente asset cifrati nel Bunker, senza Magazzino offline in chiaro, senza fork del Core.
+
+<br>
+
+- 🗓️ **TTL Magazzino effettivo (`userCacheTTL`, default 7 giorni) + throttle `userCacheTTLCheckIntervalMs`:** <br> La purga non dipende più solo dall’evento `activate`. `cleanUserCache` viene invocata anche:
+  - su ogni `fetch` tramite `maybeCleanUserCache()` con **throttle** (default **1 ora**, configurabile con `userCacheTTLCheckIntervalMs`; `0` = check a ogni fetch, utile in test);
+  - subito dopo sblocco PIN / Passkey (`maybeCleanUserCache(true)`);
+  - in `activate` (come prima), con wipe totale se `userCacheEnabled === false`.
+  <br> Criteri di cancellazione: entry con `X-PWA-Date` oltre `userCacheTTL` giorni; entry legacy **senza** `X-PWA-Date` e **senza** `X-PWA-Hash` (purge cautelativa). Entry con hash valido ma senza data restano.
+
+   - ℹ️ **Perché è stato fatto:** in produzione un SW già attivo non riceve `activate` al semplice avanzamento dell’orologio o al passare dei giorni; il TTL risultava “muto”. Ora la scadenza è operativa anche senza update del worker.
+
+<br>
+
+- 🧬 **Hash contestuale Magazzino — verifica sempre indipendente dal vault:** <br> In `servePlainFromUserCache` e nel recovery varianti, se è presente `X-PWA-Hash` la verifica `getHash(..., mode: 'verify')` avviene **anche a caveau chiuso** (l’impronta non richiede la Master Key). Se l’hash non torna → delete + 404. Se manca l’hash (entry legacy) → DNA check `isValidBlob` come fallback. Scrittura invariata: in `processAndStoreFetchedResponse` si continua a firmare con path, MIME, `X-PWA-Date`, `Last-Modified`.
+
+   - ℹ️ **Perché è stato fatto:** prima, a vault locked, si saltava l’hash e si usava solo il DNA check, più debole contro manomissioni del Magazzino offline. Nessuna rottura delle entry già firmate con la stessa pipeline.
+
+<br>
+
+- ♻️ **Retrocompatibilità:** <br> Default `userCacheEnabled: true`, `userCacheTTL: 7`, stessi header (`X-PWA-Date`, `X-PWA-Hash`, `X-PWA-LastMod`). Bunker, vault, IPC e forensics PDF/SVG non modificati. Unica differenza operativa desiderata: TTL che scade davvero e hash verificato anche offline a caveau chiuso.
+
+</details>
+
+<br>
+
+<details>
 <summary><strong>🪖 NOVITÀ v7.9.66+ (<code>🔬🧬 SW Forensics v5.7, Token-Safe /js, Normalizzazione svg+xml & Override Soglia %PDF-</code>) — UI Theme Runtime, Unlock/Error Page v2.5 & Offline Session UX (<code>UI_THEME</code>, <code>generateUnlockPage</code>, <code>generateErrorPage</code>, <code>SET_UI_THEME</code>)</strong></summary>
 
 - 🎨🔒 **UI Theme Runtime nel Service Worker (`UI_THEME`, `applyUiTheme`, IPC `SET_UI_THEME`):** <br> Introdotto il dizionario runtime `UI_THEME` (`unlock`, `error`, `defPlaceHolderLogo`) applicabile a caldo da payload validato (`applyUiTheme`: solo chiavi note, colori `#hex`/`rgba`, testi sanitizzati senza `<>`). Nuovo comando IPC `SET_UI_THEME` in `ALLOWED_IPC_TYPES` e applicazione anche da `INIT_DB` (`payload.uiTheme` / `defPlaceHolderLogo`). Il percorso placeholder di emergenza può essere sovrascritto da tema (`self.__PANZER_PLACEHOLDER_PATH__`).
