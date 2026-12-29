@@ -46,8 +46,11 @@ description:
       cancellazione totale di emergenza (Tabula Rasa) e bonifica attiva della
       memoria in RAM.
 
-      Il framework include un SDK modulare e una Dashboard PA per Sync Download,
-      monitoraggio telemetrico della cache e gestione documentale protetta.
+      Il framework include un SDK modulare (v2.5) e una Dashboard PA per Sync
+      Download, monitoraggio telemetrico della cache e gestione documentale
+      protetta. L'SDK espone un layer di osservabilità allineato al Core
+      (download ancora da completare, progresso sync, snapshot operativo via
+      IPC) così da pilotare qualsiasi interfaccia grafica senza polling invasivo.
     features:
       - Blueprint Zero-Trust per operatori PA sul campo (Polizia Locale,
         Protezione Civile, Sanità, Controlli).
@@ -60,8 +63,9 @@ description:
       - Bonifica RAM, auto-lock, purga locale atomica e verifica forense binaria
         (DNA Check).
       - Hardening anti-profiling con sterilizzazione errori e jitter temporale.
-      - SDK modulare e Dashboard PA per Sync Download, monitoraggio telemetrico
-        della cache e gestione documentale protetta.
+      - SDK modulare (v2.5) e Dashboard PA per Sync Download, osservabilità delle
+        code di download, monitoraggio telemetrico della cache e gestione
+        documentale protetta.
       - Watermark forense nascosto a matrice 64x64 su atti e pagine rasterizzate
         per la tracciabilità delle fughe, con tool di analisi forense offline e
         audit Break-Glass PIN per recupero e verifica del DEV-ID.
@@ -92,8 +96,11 @@ description:
       sanitization, temporal noise injection), inactivity auto-lock, emergency
       total wipe (Tabula Rasa), and active RAM zeroization.
 
-      The framework includes a modular SDK and a PA Dashboard for Sync Download,
-      cache telemetry monitoring, and protected document workflows.
+      The framework includes a modular SDK (v2.5) and a PA Dashboard for Sync
+      Download, cache telemetry monitoring, and protected document workflows.
+      The SDK adds an observability layer aligned with the Core (remaining
+      downloads, sync progress, operational snapshot over IPC) so any UI can
+      bind without invasive polling.
     features:
       - Zero-Trust security blueprint for PA field operators (Police, Civil
         Protection, Healthcare, Inspections).
@@ -106,8 +113,9 @@ description:
       - Active RAM zeroization, auto-lock, atomic local purge, and forensic
         binary checks (DNA Check).
       - Anti-profiling hardening with error sanitization and timing jitter.
-      - Modular SDK and PA Dashboard for Sync Download, cache telemetry
-        monitoring, and protected document workflows.
+      - Modular SDK (v2.5) and PA Dashboard for Sync Download, download-queue
+        observability, cache telemetry monitoring, and protected document
+        workflows.
       - Hidden 64x64 forensic watermark on rendered records and pages for leak
         attribution, paired with an offline forensic analysis and Break-Glass
         PIN audit tool for payload recovery and DEV-ID verification.
