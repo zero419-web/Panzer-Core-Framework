@@ -23,7 +23,7 @@
 <h1 align="center">🏗️ PANZER SDK & CORE FRAMEWORK</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.4.0.0-1f4e79" alt="SDK Badge">
+  <img src="https://img.shields.io/badge/🌀_PANZER_SDK-v2.5.0.0-1f4e79" alt="SDK Badge">
   <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.7.0-2563eb" alt="App Badge">
   <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.6.4.0-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/🔬🧬_TOOL_FORENSE_PANZER-v4.5-0f766e" alt="Panzer Forensic Tool Badge">
