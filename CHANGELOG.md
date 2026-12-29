@@ -719,8 +719,152 @@
 <br>
 
 <details>
-<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.4.0.0</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.4.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.7.0</code> )</strong></summary>
+<summary><strong>⚙️📦 Espandi Changelog <br> <code>SDK.js</code> ( last. <code>v2.5.0.0</code> ), <code>sandbox_viewer.js</code> ( last. <code>v1.6.4.0</code> ) & DASHBOARD <code>app.js</code> ( last. <code>v2.4.7.0</code> )</strong></summary>
 
+<br>
+<details>
+<summary><strong>📣 SDK NOVITÀ v2.5.0.0 (<code>📡🧭 Observability integrata in SDK.js</code> — code download/upload, eventi UI, health report, retrocompatibile v2.4)</strong></summary>
+
+- 📡🧭 **Layer di osservabilità integrato nel file unico `SDK.js` (non più modulo separato):** <br> Tutto il codice vault, blocker, watchdog, bridge sync e purga di **v2.4.0.0 resta invariato**. In più, nello stesso file, è stato incorporato il layer `PanzerObservabilitySDK` con API pubbliche proxy su `PanzerSDK` (`getPendingDownloads`, `getPendingUploads`, `getQueueSummary`, `getOperationalState`, `getHealthReport`, `onObs` / `offObs`, comandi sync/outbox). Dimensione attesa ~197 KB (base ~135 KB + osservabilità). Opzione `enableObservability: false` per disattivarlo senza cambiare il resto del runtime.
+
+   - ℹ️ **Cosa fa:** una sola istanza `new PanzerSDK({...})` espone sia la sicurezza caveau sia lo stato operativo leggibile da qualsiasi interfaccia grafica.
+
+   - ℹ️ **Perché è stato fatto:** evita di sostituire l’SDK con un file ridotto; l’Ente aggiorna un solo `SDK.js` mantenendo parity con `index` / `data-panzer-sdk` e tutte le API già in produzione.
+
+<br>
+
+- ⬇️📤 **Code osservabili — download rimanenti e upload in coda:** <br>
+  - `getPendingDownloads()` → quanti asset devono **ancora essere scaricati** nel ciclo sync Bunker;
+  - `getPendingUploads()` → quanti record devono **ancora essere spediti** al server (outbox Smart Upload / Core v8.0.0+);
+  - `getQueueSummary()` → `{ downloads: { pendingDownloads, inFlightDownloads, completedDownloads, failedDownloads, retryQueue }, uploads: { pending, inFlight, sent, failed, deferred } }`;
+  - `formatQueueLabel()` → stringa pronta per badge UI (es. `⬇️ 12 da scaricare · 📤 2 da inviare`).
+
+   - ℹ️ **Cosa fa:** alimenta progress bar, contatori e badge operatore senza parsing manuale dei messaggi SW.
+
+   - ℹ️ **Perché è stato fatto:** allinea il client al Core **v8.0.0+** (`UPLOAD_PROGRESS`, coda `X-PWA-LOCKED-UPLOAD`, `RET_DB_UPLOAD`) e al progresso download già emesso con `SYNC_PROGRESS`.
+
+<br>
+
+- 📊🔄 **Ingest automatico dei messaggi SW nel bridge esistente:** <br> In `_setupMessageBridge`, dopo i guard di purga/wipe, ogni `message` del Service Worker è inoltrato a `this.observability.ingestSwMessage(event)` **prima** dello `switch` storico (`SYNC_START` / `SYNC_PROGRESS` / `SYNC_END` / `SYNC_RETRY` / `CORE_UPDATE_RELOAD`). I callback legacy (`onProgress`, `onComplete`, `onSyncStart`, …) restano identici.
+
+   - ℹ️ **Cosa fa:** lo stato osservabile si aggiorna in parallelo alle callback già usate dall’app, senza doppia registrazione del listener SW.
+
+   - ℹ️ **Perché è stato fatto:** zero breaking change sulle integrazioni che ascoltano solo `onProgress` / `onComplete`.
+
+<br>
+
+- 🧭📸 **Snapshot operativo e health (`getOperationalState`, `getSyncStatus`, `getVaultStatus`, `getHealthReport`, `exportObsLogs`):** <br> Stato aggregato versionato (`schemaVersion: 1`) con blocchi `sync`, `outbox`, `vault`, `cache`, `runtime`, `security`. Health classificato `ok` | `degraded` | `critical` con elenco `issues`. Ring buffer log non sensibili (niente PIN / key material).
+
+   - ℹ️ **Cosa fa:** pannelli admin / assistenza PA leggono un contratto stabile invece di ricostruire lo stato da log sparsi.
+
+   - ℹ️ **Perché è stato fatto:** rende l’SDK interfacciabile a “qualunque GUI” (minimal, operatore, diagnostics) come richiesto per deploy multi-ente.
+
+<br>
+
+- 📢🎛️ **Eventi tipizzati (`onObs` / `offObs`):** <br> `sync:start` | `sync:progress` | `sync:end` | `sync:retry` | `sync:asset` | `outbox:changed` | `vault:status` | `vault:locked` | `vault:unlocked` | `cache:anomaly` | `network:change` | `health:update` | `sw:message`. Throttle sui progress (default ~120 ms, configurabile con `obsProgressThrottleMs`).
+
+   - ℹ️ **Cosa fa:** la UI si iscrive agli eventi senza conoscere i tipi IPC grezzi del SW.
+
+   - ℹ️ **Perché è stato fatto:** stesso modello observer già usato in applicazioni PA multi-schermata.
+
+<br>
+
+- 🎮🛰️ **Comandi verso il SW (se abilitati in whitelist Core):** <br> `pauseSync`, `resumeSync`, `cancelSync`, `flushOutbox`, `retryFailedUploads` → `CommandResult { ok, code, message, state }`. Richiesta status `GET_OPERATIONAL_STATUS` / risposte `OPERATIONAL_STATUS_RESULT` (e outbox) quando il SW le espone.
+
+   - ℹ️ **Cosa fa:** controllo operativo oltre la sola lettura (pausa sync, svuota outbox).
+
+   - ℹ️ **Perché è stato fatto:** coerenza con Smart Upload e code lunghe su rete instabile.
+
+<br>
+
+- 🔗🧩 **Aggancio lifecycle host:** <br>
+  - `init()`: dopo `PanzerVaultManager`, chiama `observability.attach()`;
+  - lock vault: `patchVaultState({ unlocked: false, lockReason })`;
+  - `purgeVault()`: `setPurging(true)`, `setWipeConfirmed(true)`, `resetLocalSyncCounters()`;
+  - `destroy()`: `observability.destroy()` e azzeramento riferimento.
+
+   - ℹ️ **Cosa fa:** purga, wipe e destroy restano single-flight e allineati tra sicurezza e osservabilità.
+
+   - ℹ️ **Perché è stato fatto:** evita contatori sync “fantasma” dopo tabula rasa e doppi listener dopo destroy.
+
+<br>
+
+- ⚙️ **Nuove opzioni `PanzerSDKOptions` (tutte opzionali):** <br>
+  - `enableObservability` (default `true`);
+  - `obsStatusTimeoutMs` (default `2500`);
+  - `obsProgressThrottleMs` (default `120`).
+
+   - ℹ️ **Cosa fa:** l’Ente può spegnere o tarare l’osservabilità senza fork.
+
+   - ℹ️ **Perché è stato fatto:** deploy leggeri o test A/B senza rimuovere codice.
+
+<br>
+
+- 📚✨ **JSDoc con emoji** su tipi (`DownloadQueueState`, `OutboxState`, `SyncState`, `OperationalState`, `HealthReport`, …), classi (`PanzerEventBus`, `PanzerObservabilitySDK`) e metodi proxy pubblici di `PanzerSDK`.
+
+   - ℹ️ **Cosa fa:** documentazione in-line allineata allo stile Core / Vault Manager.
+
+   - ℹ️ **Perché è stato fatto:** auditabilità e onboarding sviluppatori PA.
+
+<br>
+
+- ♻️ **Retrocompatibilità v2.4.x:** <br> Stesso export `PanzerSDK` / `PanzerVaultManager`, stessi blocker, stessi messaggi `SYNC_*`, stesse API PIN/PRF/purge. Nessun rename breaking. Se il SW non invia ancora `pendingDownloads` / outbox dettagliato, i contatori sono stimati o a zero e le callback legacy continuano a funzionare. Allineato semanticamente a Core **v8.0.0+** (Smart Upload) e **v7.9.66+** (Bunker/Magazzino).
+
+   - ℹ️ **Perché è stato fatto:** aggiornamento drop-in del solo `SDK.js` senza ritoccare l’app host, salvo uso delle nuove API quando serve.
+
+</details>
+
+<br>
+
+<details>
+<summary><strong>🔌 Esempio minimo (struttura invariata + code)</strong></summary>
+
+```js
+import { PanzerSDK } from './SDK.js';
+
+const sdk = new PanzerSDK({
+  swPath: './ServiceWorker.js',
+  scope: '/',
+  onProgress: (d) => { /* come in v2.4 */ },
+  onComplete: (d) => { /* come in v2.4 */ },
+  onLogMessage: (level, msg) => console.log(level, msg)
+  // enableObservability: true  // default
+});
+
+sdk.onObs('sync:progress', (p) => {
+  ui.dl.textContent = String(p.queue.pendingDownloads);
+  ui.bar.style.width = p.percent + '%';
+});
+
+sdk.onObs('outbox:changed', (o) => {
+  ui.ul.textContent = String(o.pending); // ancora da inviare al server
+});
+
+// On-demand
+sdk.getPendingDownloads();
+sdk.getPendingUploads();
+sdk.formatQueueLabel();
+const health = await sdk.getHealthReport({ refresh: true });
+```
+
+</details>
+
+<br>
+
+<details>
+<summary><strong>🏷️ Versione e file</strong></summary>
+
+| Elemento | Valore |
+|----------|--------|
+| File | `SDK.js` (unico) |
+| Versione SDK | **v2.5.0.0** |
+| Base precedente | **v2.4.0.0** (100% preservata) |
+| Core di riferimento | PANZER **v8.0.0+** (Smart Upload / `UPLOAD_PROGRESS`) |
+| Licenza | EUPL-1.2 |
+
+- ℹ️ **Policy versione:** patch 2.5.x = campi/eventi additivi; 2.6+ solo se si cambia il contratto `schemaVersion` dello snapshot operativo.
+
+</details>
 <br>
 
 <details>
