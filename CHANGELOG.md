@@ -1,9 +1,48 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v7.9.66+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.0.0+</code> )</strong></summary>
 
 <br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v8.0.0+ (<code>📤🔐 Smart Upload / RET_DB</code>, Chiave Effimera Upload, Coda Zero-Trust anche a Caveau Chiuso)</strong></summary>
+
+- 📤🔐 **Smart Upload nel Service Worker (`PANZER_FETCH_LAYER`, `PANZER_CRYPTO_TRANSFER`, `PANZER_SYNC_LAYER`):** <br> Integrato il ciclo completo di intercettazione POST moduli, messa in coda nel Bunker, trans-cifratura volatile e spedizione verso il gateway PA. Path intercettati: `/api/submit-modulo`, `/api/secure-submit`, path che terminano con `submit-modulo`, `__panzer_smart_upload`. Il payload viene impacchettato, cifrato e stivato in cache con header `X-PWA-LOCKED-UPLOAD: TRUE` e `X-PWA-UPLOAD-KEY: EPHEMERAL`. Se la rete è disponibile si tenta l’invio immediato; altrimenti risposta **202 `OFFLINE_QUEUED`** e registrazione Background Sync (`RET_DB_UPLOAD`).
+
+   - ℹ️ **Perché è stato fatto:** consente ai moduli amministrativi e agli allegati di sopravvivere a offline, interruzioni di rete e riavvii SW senza lasciare plaintext sul dispositivo e senza dipendere da un invio “fire-and-forget” del solo frontend.
+
+<br>
+
+- 🔑⏳ **Chiave di sessione temporanea upload (`uploadEphemeralKey`, `ensureUploadEphemeralKey`, `encryptBlobWithKey`):** <br> I record della coda Smart Upload sono cifrati con una **CryptoKey AES-GCM 256-bit non estraibile** dedicata all’upload, **indipendente dalla Master Key del caveau**. La chiave vive in RAM e, per sopravvivere al restart dello SW, il material grezzo è ripristinabile da IndexedDB (`upload_ephemeral_raw` / `upload_ephemeral_meta`) con TTL di **12 ore**. Decrittazione della coda tramite `decryptBlob(..., ephKey)` con fallback legacy sulla Master Key se presente.
+
+   - ℹ️ **Perché è stato fatto:** permette di continuare a svuotare la coda anche a **caveau chiuso** (PIN non inserito / sessione vault locked), come richiesto per scenari smartphone e background, senza esporre la Master Key e senza bloccare l’operatore in attesa dello sblocco.
+
+<br>
+
+- 🤝🔄 **Trans-cifratura e invio Zero-Trust (`PANZER_CRYPTO_TRANSFER.transCrittaESpedisci`):** <br> Handshake `POST …/api/crypto-handshake` → import della session key server (effimera) → decrittazione record coda → ricifratura AES-GCM con IV di sessione → `POST …/api/secure-upload` con header `X-PWA-Transfer-Token`. Bonifica RAM sistematica (`.fill(0)`) su plaintext, buffer di sessione e material chiave nel `finally`. Anti-profiling con `injectTimingNoise` / `waitTillIdle` allineati al Core.
+
+   - ℹ️ **Perché è stato fatto:** nessun pacchetto lascia la PWA con le chiavi locali persistite; il server riceve solo ciphertext legato al token monouso di handshake, in linea con Privacy by Design e rotazione chiavi volatile del Cap. 7.
+
+<br>
+
+- 🗑️✅ **Cancellazione solo su HTTP 200 — retry resiliente:** <br> `cache.delete(vaultUrl)` avviene **esclusivamente** se il gateway risponde **200 OK**. Su offline, timeout, **404**, 4xx/5xx o fallimento handshake il record **resta in coda**. `PANZER_SYNC_LAYER.performUploadSync` scansiona tutte le entry `X-PWA-LOCKED-UPLOAD`, rispetta `getNetworkProfile().limit` per la concorrenza, non abortisce la coda su profilo Low/Verylow e ri-registra `sync` (`RET_DB_UPLOAD`) se restano residui. Trigger automatici: evento `sync`, evento `online`, sblocco PIN riuscito.
+
+   - ℹ️ **Perché è stato fatto:** evita perdita moduli su errori transitori del server o della rete; l’operatore non deve ripetere l’invio manuale e la PA non riceve duplicati “fantasma” cancellati troppo presto lato client.
+
+<br>
+
+- 📡📢 **Telemetria progresso (`UPLOAD_PROGRESS`):** <br> A ogni invio confermato il SW notifica i client visibili con `postMessage({ type: 'UPLOAD_PROGRESS', sent, total, vaultUrl })` per aggiornare UI/progress bar senza polling invasivo.
+
+   - ℹ️ **Perché è stato fatto:** rende osservabile lo svuotamento della coda su device mobili e desktop durante Smart Upload in background.
+
+<br>
+
+- ♻️ **Retrocompatibilità:** <br> Bunker download, vault PIN/PRF, Magazzino, forensics DNA e IPC esistenti **non modificati** nel contratto. Smart Upload è un percorso additivo sul `fetch` POST e sugli eventi `sync`/`online`. Endpoint server attesi (lato Ente): `api/crypto-handshake`, `api/secure-upload` come da specifica Cap. 7. Cache name invariata rispetto a v7.9.66 (`PA_PANZER_ENGINE_v7.9.66` / `user_PA_PANZER_ENGINE_v7.9.66`) salvo eventuale riallineamento deploy Ente.
+
+</details>
+<br>
+
 <details>
 <summary><strong>🪖 NOVITÀ v7.9.66+ / Magazzino (<code>📦🔓 userCacheEnabled</code>, <code>userCacheTTL</code>, Hash contestuale & TTL effettivo)</strong></summary>
 
