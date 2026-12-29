@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v8.0.0+ ( v2.x SDK ⛓️ )
  * Fix: 666
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
@@ -87,10 +87,10 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.66',
+    cacheName:      'PA_PANZER_ENGINE_v8.0.0',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.66',
-    // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
+    userCacheName: 'user_PA_PANZER_ENGINE_v8.0.0',
+    // 🐺🐤 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
 	DEBUG_LOG: true,
@@ -6981,7 +6981,38 @@ Object.freeze(encryptBlobWithKey);
  * 📤🔐 SMART UPLOAD — Trans-cifratura (funziona anche a caveau chiuso)
  * Solo HTTP 200 cancella; 404/5xx/rete → resta in coda.
  */
+/**
+ * 🏴‍☠️📤 Anti-Profiling Smart Upload: errore asettico (no stack) + jitter obbligatorio.
+ * Uniforma i percorsi di fallimento della coda (rete/404/crypto) contro timing e stack leak.
+ * @param {string} name
+ * @param {string} message
+ * @param {number} startForensicTime
+ * @param {number} [baselineMs=50]
+ * @returns {Promise<Readonly<Object>>}
+ */
+const sealUploadForensicPath = async (name, message, startForensicTime, baselineMs = 50) => {
+    const clean = (typeof createCleanError === 'function')
+        ? createCleanError(name, message)
+        : Object.freeze({ name: String(name), message: String(message), stack: undefined });
+    if (typeof injectTimingNoise === 'function') {
+        try { await injectTimingNoise(startForensicTime || performance.now(), baselineMs); } catch (_) {}
+    } else if (typeof sleep === 'function') {
+        try {
+            const jitter = 15 + Math.floor(Math.random() * 40);
+            await sleep(jitter);
+        } catch (_) {}
+    }
+    return clean;
+};
+Object.freeze(sealUploadForensicPath);
+
 const PANZER_CRYPTO_TRANSFER = Object.freeze({
+    /**
+     * 🤝🔐 Trans-cifratura volatile e spedizione. Solo HTTP 200 cancella.
+     * Ogni ramo di fallimento: createCleanError + injectTimingNoise (anti-profiling).
+     * @param {string} vaultUrl
+     * @returns {Promise<boolean>}
+     */
     transCrittaESpedisci: async (vaultUrl) => {
         const startForensicTime = performance.now();
         let plainBuffer = null;
@@ -6992,12 +7023,26 @@ const PANZER_CRYPTO_TRANSFER = Object.freeze({
         try {
             const ephKey = await ensureUploadEphemeralKey();
             if (!ephKey) {
-                console.info("🔑⏳ SW: Chiave effimera upload non disponibile. Retry più tardi.");
+                const clean = await sealUploadForensicPath(
+                    'UploadEphemeralKeyMissing',
+                    'Chiave effimera upload non disponibile in RAM',
+                    startForensicTime, 45
+                );
+                console.info('🔑⏳ SW: Chiave effimera upload non disponibile. Retry più tardi.', clean);
                 return false;
             }
-            if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
+
+            if (typeof waitTillIdle === 'function') {
+                await waitTillIdle(200, 8000);
+            }
+
             if (!(await checkRealOnline('sync'))) {
-                console.info("📡❌ SW: Rete non reale. Upload in attesa.");
+                const clean = await sealUploadForensicPath(
+                    'UploadNetworkOffline',
+                    'Rete non reale: upload sospeso, record in coda',
+                    startForensicTime, 45
+                );
+                console.info('📡❌ SW: Rete non reale. Upload in attesa.', clean);
                 return false;
             }
 
@@ -7011,23 +7056,47 @@ const PANZER_CRYPTO_TRANSFER = Object.freeze({
                     cache: 'no-store'
                 });
             } catch (_) {
-                console.warn("📡⚠️ SW: Handshake non raggiungibile. Record resta in coda.");
+                const clean = await sealUploadForensicPath(
+                    'UploadHandshakeNetworkError',
+                    'Handshake non raggiungibile (rete/DNS/CORS)',
+                    startForensicTime, 55
+                );
+                console.warn('📡⚠️ SW: Handshake non raggiungibile. Record resta in coda.', clean);
                 return false;
             }
+
             if (!handshakeRes || !handshakeRes.ok) {
-                console.warn(`📡⚠️ SW: Handshake HTTP ${handshakeRes ? handshakeRes.status : 'n/a'}. Record resta in coda.`);
+                const clean = await sealUploadForensicPath(
+                    'UploadHandshakeHttpError',
+                    `Handshake HTTP ${handshakeRes ? handshakeRes.status : 'n/a'}`,
+                    startForensicTime, 55
+                );
+                console.warn(`📡⚠️ SW: Handshake HTTP non OK. Record resta in coda.`, clean);
                 return false;
             }
 
             const sessionToken = handshakeRes.headers.get('X-Session-Token') || handshakeRes.headers.get('x-session-token');
             let bodyJson;
-            try { bodyJson = await handshakeRes.json(); } catch (_) {
-                console.warn("📡⚠️ SW: Handshake JSON non valido. Record resta in coda.");
+            try {
+                bodyJson = await handshakeRes.json();
+            } catch (_) {
+                const clean = await sealUploadForensicPath(
+                    'UploadHandshakeJsonError',
+                    'Handshake JSON non valido o non decodificabile',
+                    startForensicTime, 50
+                );
+                console.warn('📡⚠️ SW: Handshake JSON non valido. Record resta in coda.', clean);
                 return false;
             }
+
             const sessionKeyRaw = bodyJson && bodyJson.sessionKeyRaw;
             if (!sessionKeyRaw || typeof sessionKeyRaw !== 'string' || !sessionToken) {
-                console.warn("📡⚠️ SW: Handshake senza sessionKey/token. Record resta in coda.");
+                const clean = await sealUploadForensicPath(
+                    'UploadHandshakeParamsMissing',
+                    'Handshake senza sessionKeyRaw o X-Session-Token',
+                    startForensicTime, 50
+                );
+                console.warn('📡⚠️ SW: Handshake senza sessionKey/token. Record resta in coda.', clean);
                 return false;
             }
 
@@ -7041,7 +7110,12 @@ const PANZER_CRYPTO_TRANSFER = Object.freeze({
             const cache = await caches.open(CONFIG.cacheName);
             const cachedResponse = await cache.match(vaultUrl);
             if (!cachedResponse) {
-                console.warn(`📦⚠️ SW: Record ${vaultUrl} non trovato in Bunker.`);
+                const clean = await sealUploadForensicPath(
+                    'UploadCacheMiss',
+                    'Record coda non trovato nel Bunker',
+                    startForensicTime, 40
+                );
+                console.warn(`📦⚠️ SW: Record ${vaultUrl} non trovato in Bunker.`, clean);
                 return false;
             }
 
@@ -7051,12 +7125,21 @@ const PANZER_CRYPTO_TRANSFER = Object.freeze({
                 decryptedBlob = await decryptBlob(cifratoBlob, encryptionKey);
             }
             if (!decryptedBlob) {
-                console.info("🔒⏳ SW: Decrittazione coda fallita. Record preservato.");
+                const clean = await sealUploadForensicPath(
+                    'UploadDecryptFailed',
+                    'Decrittazione coda fallita (chiave/payload)',
+                    startForensicTime, 55
+                );
+                console.info('🔒⏳ SW: Decrittazione coda fallita. Record preservato.', clean);
                 return false;
             }
             plainBuffer = await decryptedBlob.arrayBuffer();
 
             console.info(`📦🛡️ SW: Trans-crittazione (chiave sessione server) per: ${vaultUrl}`);
+            if (typeof waitTillIdle === 'function') {
+                await waitTillIdle(100, 4000);
+            }
+
             const ivSession = crypto.getRandomValues(new Uint8Array(12));
             const encryptedPayload = await crypto.subtle.encrypt(
                 { name: 'AES-GCM', iv: ivSession }, serverSessionKey, plainBuffer
@@ -7064,14 +7147,17 @@ const PANZER_CRYPTO_TRANSFER = Object.freeze({
             if (plainBuffer) {
                 try { new Uint8Array(plainBuffer).fill(0); } catch (_) {}
                 plainBuffer = null;
+                console.log('🛡️🧹 SW: Bonifica RAM plainBuffer eseguita.');
             }
 
             sessionCipherBuffer = new Uint8Array(ivSession.length + encryptedPayload.byteLength);
             sessionCipherBuffer.set(ivSession);
             sessionCipherBuffer.set(new Uint8Array(encryptedPayload), ivSession.length);
 
-            console.info("🚀 RET_DB: Spedizione telematica in corso...");
-            if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
+            console.info('🚀 RET_DB: Spedizione telematica in corso...');
+            if (typeof waitTillIdle === 'function') {
+                await waitTillIdle(200, 8000);
+            }
 
             const uploadUrl = new URL('api/secure-upload', new URL(CONFIG.ROOT, self.location.origin)).href;
             let serverResponse;
@@ -7086,27 +7172,50 @@ const PANZER_CRYPTO_TRANSFER = Object.freeze({
                     cache: 'no-store'
                 });
             } catch (_) {
-                console.warn("📡⚠️ SW: Upload network error. Record resta in coda.");
+                const clean = await sealUploadForensicPath(
+                    'UploadTransportNetworkError',
+                    'Errore di trasporto su secure-upload',
+                    startForensicTime, 60
+                );
+                console.warn('📡⚠️ SW: Upload network error. Record resta in coda.', clean);
                 return false;
             }
 
-            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
-
             if (serverResponse && serverResponse.status === 200) {
                 await cache.delete(vaultUrl);
+                if (typeof injectTimingNoise === 'function') {
+                    await injectTimingNoise(startForensicTime, 45);
+                }
                 console.info(`🗑️🛡️ RET_DB: Risorsa ${vaultUrl} bonificata e rimossa dal Bunker Cache.`);
                 return true;
             }
-            console.warn(`📡⚠️ SW: Upload HTTP ${serverResponse ? serverResponse.status : 'n/a'}. Record resta in coda.`);
+
+            const clean = await sealUploadForensicPath(
+                'UploadServerNonSuccess',
+                `Upload HTTP ${serverResponse ? serverResponse.status : 'n/a'} — record in coda`,
+                startForensicTime, 55
+            );
+            console.warn('📡⚠️ SW: Upload non 200. Record resta in coda.', clean);
             return false;
+
         } catch (err) {
-            console.warn("🔬⚠️ SW Forensic: Crypto Transfer Exception (isolata).");
-            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 50);
+            const clean = await sealUploadForensicPath(
+                'UploadCryptoTransferException',
+                'Anomalia isolata nel perimetro Zero-Trust Crypto Transfer',
+                startForensicTime, 60
+            );
+            console.warn('🔬⚠️ SW Forensic: Crypto Transfer Exception...', clean);
             return false;
         } finally {
-            if (plainBuffer && plainBuffer.byteLength > 0) { try { new Uint8Array(plainBuffer).fill(0); } catch (_) {} }
-            if (sessionCipherBuffer && sessionCipherBuffer.byteLength > 0) { try { sessionCipherBuffer.fill(0); } catch (_) {} }
-            if (sessionKeyBytes) { try { sessionKeyBytes.fill(0); } catch (_) {} }
+            if (plainBuffer && plainBuffer.byteLength > 0) {
+                try { new Uint8Array(plainBuffer).fill(0); } catch (_) {}
+            }
+            if (sessionCipherBuffer && sessionCipherBuffer.byteLength > 0) {
+                try { sessionCipherBuffer.fill(0); } catch (_) {}
+            }
+            if (sessionKeyBytes) {
+                try { sessionKeyBytes.fill(0); } catch (_) {}
+            }
             serverSessionKey = null;
             plainBuffer = null;
             sessionCipherBuffer = null;
@@ -7133,6 +7242,18 @@ const PANZER_FETCH_LAYER = Object.freeze({
         try {
             console.info(`📦🛡️ SW: Intercettazione forense modulo -> ${event.request.url}`);
             const ephKey = await ensureUploadEphemeralKey();
+            if (!ephKey) {
+                const clean = await sealUploadForensicPath(
+                    'UploadEnqueueKeyMissing',
+                    'Impossibile creare chiave effimera per la coda',
+                    startForensicTime, 50
+                );
+                console.warn('🔑⏳ SW: Enqueue fallito senza chiave effimera.', clean);
+                return new Response(JSON.stringify({ status: 'EXCEPTION_ISOLATED', msg: clean.message }), {
+                    status: 500, headers: { 'Content-Type': 'application/json' }
+                });
+            }
+
             const contentType = (event.request.headers.get('Content-Type') || '').toLowerCase();
             let pacchettoDati;
 
@@ -7192,24 +7313,31 @@ const PANZER_FETCH_LAYER = Object.freeze({
             } catch (_) {}
 
             if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
-            console.info("🌐🔒 SW: In coda Smart Upload (retry finché 200). Caveau non richiesto.");
+            console.info('🌐🔒 SW: In coda Smart Upload (retry finché 200). Caveau non richiesto.');
             return new Response(JSON.stringify({
                 status: 'OFFLINE_QUEUED',
                 msg: 'Preso in carico dallo Smart Upload. Invio prosegue anche a caveau chiuso tramite chiave di sessione temporanea.',
                 vaultKey
             }), { status: 202, headers: { 'Content-Type': 'application/json' } });
         } catch (error) {
-            console.warn("⚠️ SW: Fetch Layer Exception (isolata).");
-            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 50);
-            return new Response(JSON.stringify({ status: 'EXCEPTION_ISOLATED', msg: 'Anomalia isolata nel perimetro Zero-Trust' }), {
+            const clean = await sealUploadForensicPath(
+                'UploadFetchLayerException',
+                'Anomalia isolata nel perimetro Zero-Trust Fetch Upload',
+                startForensicTime, 55
+            );
+            console.warn('⚠️ SW: Fetch Layer Exception...', clean);
+            return new Response(JSON.stringify({ status: 'EXCEPTION_ISOLATED', msg: clean.message }), {
                 status: 500, headers: { 'Content-Type': 'application/json' }
             });
         } finally {
-            if (bufferLavoro && bufferLavoro.byteLength > 0) { try { new Uint8Array(bufferLavoro.buffer).fill(0); } catch (_) {} }
+            if (bufferLavoro && bufferLavoro.byteLength > 0) {
+                try { new Uint8Array(bufferLavoro.buffer).fill(0); } catch (_) {}
+            }
             if (finalData && finalData.byteLength > 0 && finalData !== bufferLavoro) {
                 try { new Uint8Array(finalData.buffer).fill(0); } catch (_) {}
             }
-            bufferLavoro = null; finalData = null;
+            bufferLavoro = null;
+            finalData = null;
         }
     }
 });
@@ -7225,18 +7353,24 @@ const PANZER_SYNC_LAYER = Object.freeze({
 
     performUploadSync: async () => {
         if (PANZER_SYNC_LAYER._uploadInFlight) {
-            console.info("⏳ RET_DB: Sync upload già in corso, skip.");
+            console.info('⏳ RET_DB: Sync upload già in corso, skip.');
             return false;
         }
         PANZER_SYNC_LAYER._uploadInFlight = true;
         const startForensicTime = performance.now();
         try {
             if (!(await checkRealOnline('sync'))) {
-                console.info("📡❌ RET_DB: Offline. Coda preservata.");
+                const clean = await sealUploadForensicPath(
+                    'UploadSyncOffline',
+                    'Sync upload offline: coda preservata',
+                    startForensicTime, 45
+                );
+                console.info('📡❌ RET_DB: Offline. Coda preservata.', clean);
                 return false;
             }
+
             await ensureUploadEphemeralKey();
-            console.info("📦🛡️ SW: Background Sync coda moduli (anche a caveau chiuso)...");
+            console.info('📦🛡️ SW: Background Sync coda moduli (anche a caveau chiuso)...');
 
             const cache = await caches.open(CONFIG.cacheName);
             const requests = await cache.keys();
@@ -7246,7 +7380,8 @@ const PANZER_SYNC_LAYER = Object.freeze({
                 if (res && res.headers.get('X-PWA-LOCKED-UPLOAD') === 'TRUE') codaSpedizione.push(req);
             }
             if (codaSpedizione.length === 0) {
-                console.info("📦✅ RET_DB: Coda upload vuota.");
+                if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 35);
+                console.info('📦✅ RET_DB: Coda upload vuota.');
                 return true;
             }
 
@@ -7258,7 +7393,12 @@ const PANZER_SYNC_LAYER = Object.freeze({
             for (let i = 0; i < codaSpedizione.length; i += maxParallel) {
                 if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
                 if (!(await checkRealOnline('sync'))) {
-                    console.warn("⚠️ RET_DB: Rete persa. Residui restano in coda.");
+                    const clean = await sealUploadForensicPath(
+                        'UploadSyncNetworkLost',
+                        'Rete persa a metà sync: residui in coda',
+                        startForensicTime, 50
+                    );
+                    console.warn('⚠️ RET_DB: Rete persa. Residui restano in coda.', clean);
                     break;
                 }
                 maxParallel = Math.max(1, (getNetworkProfile(self.navigator).limit) || 1);
@@ -7280,7 +7420,9 @@ const PANZER_SYNC_LAYER = Object.freeze({
                                 }
                             } catch (_) {}
                         }
-                    } catch (_) {}
+                    } catch (_) {
+                        // Isolamento: un record non interrompe gli altri; jitter già in transCrittaESpedisci
+                    }
                 }));
             }
 
@@ -7297,12 +7439,17 @@ const PANZER_SYNC_LAYER = Object.freeze({
                     }
                 } catch (_) {}
             } else {
-                console.info("📦✅ RET_DB: Coda completamente svuotata.");
+                console.info('📦✅ RET_DB: Coda completamente svuotata.');
             }
             if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
             return true;
         } catch (error) {
-            console.warn("🔬⚠️ SW Forensic: Sync Layer Exception (isolata).");
+            const clean = await sealUploadForensicPath(
+                'UploadSyncLayerException',
+                'Anomalia isolata nel perimetro Zero-Trust Sync Upload',
+                startForensicTime, 55
+            );
+            console.warn('🔬⚠️ SW Forensic: Sync Layer Exception...', clean);
             return false;
         } finally {
             PANZER_SYNC_LAYER._uploadInFlight = false;
