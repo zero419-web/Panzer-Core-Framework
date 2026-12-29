@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v8.0+ ( v2.x SDK ⛓️ )
  * Fix: 666
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
@@ -87,10 +87,10 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.66',
+    cacheName:      'PA_PANZER_ENGINE_v8.0',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.66',
-    // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
+    userCacheName: 'user_PA_PANZER_ENGINE_v8.0',
+    // 🐺🐤 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
 	DEBUG_LOG: true,
@@ -3028,6 +3028,11 @@ const handleIpcSubmitPin = async (payload, source) => {
                 source?.postMessage({ type: 'PIN_RESULT', success: true });
                 // 🧹 TTL Magazzino subito dopo sblocco (catch-up se orologio/TTL superato offline)
                 try { maybeCleanUserCache(true); } catch (_) {}
+                try {
+                    if (typeof PANZER_SYNC_LAYER !== 'undefined') {
+                        PANZER_SYNC_LAYER.performUploadSync().catch(() => {});
+                    }
+                } catch (_) {}
             } else {
                 const persistedAttempts = failedPinAttempts;
                 const remaining = Math.max(0, 3 - persistedAttempts);
@@ -5407,6 +5412,14 @@ self.addEventListener('fetch', (event) => {
             event.respondWith(handleVaultCloseBeacon(event));
             return;
         }
+
+        // 📤🔐 Smart Upload: POST moduli → coda con chiave effimera (anche a caveau chiuso)
+        if (event.request.method.toUpperCase() === 'POST' &&
+            typeof PANZER_FETCH_LAYER !== 'undefined' &&
+            PANZER_FETCH_LAYER.isSubmitPath(url.pathname)) {
+            event.respondWith(PANZER_FETCH_LAYER.handleModuloSubmission(event));
+            return;
+        }
     } catch (_) {
         return; // 🛑 Blocco difensivo in caso di URL telematico corrotto o non parsabile
     }
@@ -5430,6 +5443,17 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('online', () => {
     console.info("📡📶 SW: Rete rilevata! Pronto per nuovi comandi.");
+    try {
+        if (typeof PANZER_SYNC_LAYER !== 'undefined' && typeof PANZER_SYNC_LAYER.performUploadSync === 'function') {
+            Promise.resolve().then(() => PANZER_SYNC_LAYER.performUploadSync()).catch(() => {});
+        }
+    } catch (_) {}
+});
+
+self.addEventListener('sync', (event) => {
+    if (typeof PANZER_SYNC_LAYER !== 'undefined') {
+        PANZER_SYNC_LAYER.handleSyncEvent(event);
+    }
 });
 
 /**
@@ -6814,6 +6838,478 @@ const decryptBuffer = async (buffer) => {
     }
 };
 Object.freeze(decryptBuffer);
+
+/**
+ * 🔓📦 decryptBlob: wrapper Blob-friendly (chiave opzionale).
+ */
+const decryptBlob = async (encryptedBlob, keyOverride = null, outputType = null) => {
+    if (!encryptedBlob || !(encryptedBlob instanceof Blob)) return null;
+    const activeKey = keyOverride || encryptionKey;
+    if (!activeKey) return null;
+    let raw = null;
+    let plain = null;
+    let data = null;
+    try {
+        raw = await encryptedBlob.arrayBuffer();
+        data = new Uint8Array(raw);
+        if (data.byteLength <= 12) return null;
+        const iv = data.subarray(0, 12);
+        const ciphertext = data.subarray(12);
+        plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, activeKey, ciphertext);
+        const type = outputType || encryptedBlob.type || 'application/octet-stream';
+        return new Blob([plain], { type });
+    } catch (_) {
+        return null;
+    } finally {
+        if (plain instanceof ArrayBuffer) { try { new Uint8Array(plain).fill(0); } catch (_) {} }
+        if (data) { try { data.fill(0); } catch (_) {} }
+        raw = null; plain = null; data = null;
+    }
+};
+Object.freeze(decryptBlob);
+
+/**
+ * 🔑⏳ CHIAVE EFFIMERA UPLOAD (RAM + IDB TTL) — indipendente dal caveau.
+ * Permette di svuotare la coda Smart Upload anche a caveau chiuso.
+ */
+let uploadEphemeralKey = null;
+let uploadEphemeralKeyPromise = null;
+const UPLOAD_EPHEMERAL_TTL_MS = 12 * 60 * 60 * 1000;
+
+const ensureUploadEphemeralKey = async () => {
+    if (uploadEphemeralKey) return uploadEphemeralKey;
+    if (uploadEphemeralKeyPromise) return uploadEphemeralKeyPromise;
+
+    uploadEphemeralKeyPromise = (async () => {
+        let db = null;
+        try {
+            if (typeof openVaultDB === 'function') {
+                db = await openVaultDB();
+                const packed = await new Promise((resolve) => {
+                    try {
+                        const tx = db.transaction("keys", "readonly");
+                        const store = tx.objectStore("keys");
+                        const req = store.get("upload_ephemeral_raw");
+                        const metaReq = store.get("upload_ephemeral_meta");
+                        tx.oncomplete = () => resolve({ raw: req.result, meta: metaReq.result });
+                        tx.onerror = () => resolve({ raw: null, meta: null });
+                        tx.onabort = () => resolve({ raw: null, meta: null });
+                    } catch (_) { resolve({ raw: null, meta: null }); }
+                });
+                if (packed && packed.raw) {
+                    const createdAt = Number((packed.meta || {}).createdAt) || 0;
+                    if (!createdAt || (Date.now() - createdAt) < UPLOAD_EPHEMERAL_TTL_MS) {
+                        const bytes = packed.raw instanceof ArrayBuffer
+                            ? new Uint8Array(packed.raw)
+                            : new Uint8Array(packed.raw.buffer || packed.raw);
+                        uploadEphemeralKey = await crypto.subtle.importKey(
+                            "raw", bytes, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+                        );
+                        try { bytes.fill(0); } catch (_) {}
+                        return uploadEphemeralKey;
+                    }
+                }
+            }
+        } catch (_) {
+        } finally {
+            if (db) { try { db.close(); } catch (_) {} }
+        }
+
+        const material = crypto.getRandomValues(new Uint8Array(32));
+        try {
+            uploadEphemeralKey = await crypto.subtle.importKey(
+                "raw", material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+            );
+            if (typeof openVaultDB === 'function') {
+                let dbw = null;
+                try {
+                    dbw = await openVaultDB();
+                    await new Promise((resolve) => {
+                        try {
+                            const tx = dbw.transaction("keys", "readwrite");
+                            const store = tx.objectStore("keys");
+                            store.put(material.buffer.slice(0), "upload_ephemeral_raw");
+                            store.put({ createdAt: Date.now() }, "upload_ephemeral_meta");
+                            tx.oncomplete = () => resolve();
+                            tx.onerror = () => resolve();
+                            tx.onabort = () => resolve();
+                        } catch (_) { resolve(); }
+                    });
+                } catch (_) {
+                } finally {
+                    if (dbw) { try { dbw.close(); } catch (_) {} }
+                }
+            }
+            console.info("🔑⏳ SW: Chiave effimera Smart Upload creata in RAM (indipendente dal caveau).");
+            return uploadEphemeralKey;
+        } finally {
+            try { material.fill(0); } catch (_) {}
+        }
+    })();
+
+    try {
+        return await uploadEphemeralKeyPromise;
+    } finally {
+        uploadEphemeralKeyPromise = null;
+    }
+};
+Object.freeze(ensureUploadEphemeralKey);
+
+const encryptBlobWithKey = async (blob, key) => {
+    if (!key) throw new Error("UPLOAD_EPHEMERAL_KEY_UNAVAILABLE");
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    let buffer = await blob.arrayBuffer();
+    let ciphertext = null;
+    let combined = null;
+    try {
+        ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, buffer);
+        new Uint8Array(buffer).fill(0);
+        buffer = null;
+        combined = new Uint8Array(iv.length + ciphertext.byteLength);
+        combined.set(iv);
+        combined.set(new Uint8Array(ciphertext), iv.length);
+        return new Blob([combined], { type: blob.type || 'application/octet-stream' });
+    } finally {
+        if (buffer instanceof ArrayBuffer) { try { new Uint8Array(buffer).fill(0); } catch (_) {} }
+        if (ciphertext instanceof ArrayBuffer) { try { new Uint8Array(ciphertext).fill(0); } catch (_) {} }
+        if (combined instanceof Uint8Array) { try { combined.fill(0); } catch (_) {} }
+    }
+};
+Object.freeze(encryptBlobWithKey);
+
+/**
+ * 📤🔐 SMART UPLOAD — Trans-cifratura (funziona anche a caveau chiuso)
+ * Solo HTTP 200 cancella; 404/5xx/rete → resta in coda.
+ */
+const PANZER_CRYPTO_TRANSFER = Object.freeze({
+    transCrittaESpedisci: async (vaultUrl) => {
+        const startForensicTime = performance.now();
+        let plainBuffer = null;
+        let sessionCipherBuffer = null;
+        let serverSessionKey = null;
+        let sessionKeyBytes = null;
+
+        try {
+            const ephKey = await ensureUploadEphemeralKey();
+            if (!ephKey) {
+                console.info("🔑⏳ SW: Chiave effimera upload non disponibile. Retry più tardi.");
+                return false;
+            }
+            if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
+            if (!(await checkRealOnline('sync'))) {
+                console.info("📡❌ SW: Rete non reale. Upload in attesa.");
+                return false;
+            }
+
+            console.info(`🛡️🤝 SW: Handshake crittografico avviato per: ${vaultUrl}`);
+            const handshakeUrl = new URL('api/crypto-handshake', new URL(CONFIG.ROOT, self.location.origin)).href;
+            let handshakeRes;
+            try {
+                handshakeRes = await fetch(handshakeUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    cache: 'no-store'
+                });
+            } catch (_) {
+                console.warn("📡⚠️ SW: Handshake non raggiungibile. Record resta in coda.");
+                return false;
+            }
+            if (!handshakeRes || !handshakeRes.ok) {
+                console.warn(`📡⚠️ SW: Handshake HTTP ${handshakeRes ? handshakeRes.status : 'n/a'}. Record resta in coda.`);
+                return false;
+            }
+
+            const sessionToken = handshakeRes.headers.get('X-Session-Token') || handshakeRes.headers.get('x-session-token');
+            let bodyJson;
+            try { bodyJson = await handshakeRes.json(); } catch (_) {
+                console.warn("📡⚠️ SW: Handshake JSON non valido. Record resta in coda.");
+                return false;
+            }
+            const sessionKeyRaw = bodyJson && bodyJson.sessionKeyRaw;
+            if (!sessionKeyRaw || typeof sessionKeyRaw !== 'string' || !sessionToken) {
+                console.warn("📡⚠️ SW: Handshake senza sessionKey/token. Record resta in coda.");
+                return false;
+            }
+
+            sessionKeyBytes = new Uint8Array(sessionKeyRaw.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
+            serverSessionKey = await crypto.subtle.importKey(
+                'raw', sessionKeyBytes, { name: 'AES-GCM' }, false, ['encrypt']
+            );
+            sessionKeyBytes.fill(0);
+            sessionKeyBytes = null;
+
+            const cache = await caches.open(CONFIG.cacheName);
+            const cachedResponse = await cache.match(vaultUrl);
+            if (!cachedResponse) {
+                console.warn(`📦⚠️ SW: Record ${vaultUrl} non trovato in Bunker.`);
+                return false;
+            }
+
+            const cifratoBlob = await cachedResponse.blob();
+            let decryptedBlob = await decryptBlob(cifratoBlob, ephKey);
+            if (!decryptedBlob && encryptionKey) {
+                decryptedBlob = await decryptBlob(cifratoBlob, encryptionKey);
+            }
+            if (!decryptedBlob) {
+                console.info("🔒⏳ SW: Decrittazione coda fallita. Record preservato.");
+                return false;
+            }
+            plainBuffer = await decryptedBlob.arrayBuffer();
+
+            console.info(`📦🛡️ SW: Trans-crittazione (chiave sessione server) per: ${vaultUrl}`);
+            const ivSession = crypto.getRandomValues(new Uint8Array(12));
+            const encryptedPayload = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv: ivSession }, serverSessionKey, plainBuffer
+            );
+            if (plainBuffer) {
+                try { new Uint8Array(plainBuffer).fill(0); } catch (_) {}
+                plainBuffer = null;
+            }
+
+            sessionCipherBuffer = new Uint8Array(ivSession.length + encryptedPayload.byteLength);
+            sessionCipherBuffer.set(ivSession);
+            sessionCipherBuffer.set(new Uint8Array(encryptedPayload), ivSession.length);
+
+            console.info("🚀 RET_DB: Spedizione telematica in corso...");
+            if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
+
+            const uploadUrl = new URL('api/secure-upload', new URL(CONFIG.ROOT, self.location.origin)).href;
+            let serverResponse;
+            try {
+                serverResponse = await fetch(uploadUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/octet-stream',
+                        'X-PWA-Transfer-Token': sessionToken
+                    },
+                    body: sessionCipherBuffer,
+                    cache: 'no-store'
+                });
+            } catch (_) {
+                console.warn("📡⚠️ SW: Upload network error. Record resta in coda.");
+                return false;
+            }
+
+            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
+
+            if (serverResponse && serverResponse.status === 200) {
+                await cache.delete(vaultUrl);
+                console.info(`🗑️🛡️ RET_DB: Risorsa ${vaultUrl} bonificata e rimossa dal Bunker Cache.`);
+                return true;
+            }
+            console.warn(`📡⚠️ SW: Upload HTTP ${serverResponse ? serverResponse.status : 'n/a'}. Record resta in coda.`);
+            return false;
+        } catch (err) {
+            console.warn("🔬⚠️ SW Forensic: Crypto Transfer Exception (isolata).");
+            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 50);
+            return false;
+        } finally {
+            if (plainBuffer && plainBuffer.byteLength > 0) { try { new Uint8Array(plainBuffer).fill(0); } catch (_) {} }
+            if (sessionCipherBuffer && sessionCipherBuffer.byteLength > 0) { try { sessionCipherBuffer.fill(0); } catch (_) {} }
+            if (sessionKeyBytes) { try { sessionKeyBytes.fill(0); } catch (_) {} }
+            serverSessionKey = null;
+            plainBuffer = null;
+            sessionCipherBuffer = null;
+            sessionKeyBytes = null;
+        }
+    }
+});
+
+const PANZER_FETCH_LAYER = Object.freeze({
+    isSubmitPath: (pathname) => {
+        const p = String(pathname || '').toLowerCase();
+        return (
+            p.includes('/api/submit-modulo') ||
+            p.includes('/api/secure-submit') ||
+            p.endsWith('/submit-modulo') ||
+            p.includes('__panzer_smart_upload')
+        );
+    },
+
+    handleModuloSubmission: async (event) => {
+        const startForensicTime = performance.now();
+        let bufferLavoro = null;
+        let finalData = null;
+        try {
+            console.info(`📦🛡️ SW: Intercettazione forense modulo -> ${event.request.url}`);
+            const ephKey = await ensureUploadEphemeralKey();
+            const contentType = (event.request.headers.get('Content-Type') || '').toLowerCase();
+            let pacchettoDati;
+
+            if (contentType.includes('multipart/form-data') || contentType.includes('application/x-www-form-urlencoded')) {
+                const formData = await event.request.clone().formData();
+                const moduloFile = formData.get('allegato') || formData.get('file') || formData.get('attachment');
+                const moduloDati = formData.get('json_data') || formData.get('dati') || formData.get('payload');
+                const parts = [];
+                if (moduloDati != null) parts.push(typeof moduloDati === 'string' ? moduloDati : JSON.stringify(moduloDati));
+                if (moduloFile instanceof Blob) parts.push(moduloFile);
+                pacchettoDati = new Blob(parts.length ? parts : [await event.request.clone().arrayBuffer()], {
+                    type: 'application/octet-stream'
+                });
+            } else {
+                pacchettoDati = new Blob([await event.request.clone().arrayBuffer()], {
+                    type: contentType || 'application/octet-stream'
+                });
+            }
+
+            if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
+            bufferLavoro = new Uint8Array(await pacchettoDati.arrayBuffer());
+
+            const encryptedBlob = await encryptBlobWithKey(
+                new Blob([bufferLavoro], { type: 'application/octet-stream' }), ephKey
+            );
+            finalData = new Uint8Array(await encryptedBlob.arrayBuffer());
+
+            const newHeaders = new Headers();
+            newHeaders.set('Content-Type', 'application/octet-stream');
+            newHeaders.set('X-PWA-Date', Date.now().toString());
+            newHeaders.set('X-PWA-Encrypted', 'true');
+            newHeaders.set('X-PWA-LOCKED-UPLOAD', 'TRUE');
+            newHeaders.set('X-PWA-UPLOAD-KEY', 'EPHEMERAL');
+
+            const vaultKey = `${CONFIG.ROOT}api/vault/modulo_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+            const cache = await caches.open(CONFIG.cacheName);
+            await cache.put(vaultKey, new Response(finalData, { status: 200, headers: newHeaders }));
+            console.info(`📦🛡️ SW: Modulo sigillato in coda Smart Upload (chiave effimera): ${vaultKey}`);
+
+            const isOnline = await checkRealOnline('fetch');
+            if (isOnline) {
+                const spedito = await PANZER_CRYPTO_TRANSFER.transCrittaESpedisci(vaultKey);
+                if (spedito) {
+                    if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
+                    return new Response(JSON.stringify({
+                        status: 'SUCCESS',
+                        msg: 'Modulo inviato e bonificato d\'ufficio.',
+                        vaultKey
+                    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+                }
+            }
+
+            try {
+                if (self.registration && self.registration.sync) {
+                    await self.registration.sync.register('RET_DB_UPLOAD');
+                }
+            } catch (_) {}
+
+            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
+            console.info("🌐🔒 SW: In coda Smart Upload (retry finché 200). Caveau non richiesto.");
+            return new Response(JSON.stringify({
+                status: 'OFFLINE_QUEUED',
+                msg: 'Preso in carico dallo Smart Upload. Invio prosegue anche a caveau chiuso tramite chiave di sessione temporanea.',
+                vaultKey
+            }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+        } catch (error) {
+            console.warn("⚠️ SW: Fetch Layer Exception (isolata).");
+            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 50);
+            return new Response(JSON.stringify({ status: 'EXCEPTION_ISOLATED', msg: 'Anomalia isolata nel perimetro Zero-Trust' }), {
+                status: 500, headers: { 'Content-Type': 'application/json' }
+            });
+        } finally {
+            if (bufferLavoro && bufferLavoro.byteLength > 0) { try { new Uint8Array(bufferLavoro.buffer).fill(0); } catch (_) {} }
+            if (finalData && finalData.byteLength > 0 && finalData !== bufferLavoro) {
+                try { new Uint8Array(finalData.buffer).fill(0); } catch (_) {}
+            }
+            bufferLavoro = null; finalData = null;
+        }
+    }
+});
+
+const PANZER_SYNC_LAYER = Object.freeze({
+    _uploadInFlight: false,
+
+    handleSyncEvent: async (event) => {
+        if (event.tag === 'RET_DB_UPLOAD' || event.tag === 'panzer-smart-upload') {
+            event.waitUntil(PANZER_SYNC_LAYER.performUploadSync());
+        }
+    },
+
+    performUploadSync: async () => {
+        if (PANZER_SYNC_LAYER._uploadInFlight) {
+            console.info("⏳ RET_DB: Sync upload già in corso, skip.");
+            return false;
+        }
+        PANZER_SYNC_LAYER._uploadInFlight = true;
+        const startForensicTime = performance.now();
+        try {
+            if (!(await checkRealOnline('sync'))) {
+                console.info("📡❌ RET_DB: Offline. Coda preservata.");
+                return false;
+            }
+            await ensureUploadEphemeralKey();
+            console.info("📦🛡️ SW: Background Sync coda moduli (anche a caveau chiuso)...");
+
+            const cache = await caches.open(CONFIG.cacheName);
+            const requests = await cache.keys();
+            const codaSpedizione = [];
+            for (const req of requests) {
+                const res = await cache.match(req);
+                if (res && res.headers.get('X-PWA-LOCKED-UPLOAD') === 'TRUE') codaSpedizione.push(req);
+            }
+            if (codaSpedizione.length === 0) {
+                console.info("📦✅ RET_DB: Coda upload vuota.");
+                return true;
+            }
+
+            let maxParallel = Math.max(1, (getNetworkProfile(self.navigator).limit) || 1);
+            console.info(`🏎️ RET_DB: Concorrenza ${maxParallel}. In coda: ${codaSpedizione.length}`);
+            let inviatiConfermati = 0;
+            const totaliInCoda = codaSpedizione.length;
+
+            for (let i = 0; i < codaSpedizione.length; i += maxParallel) {
+                if (typeof waitTillIdle === 'function') await waitTillIdle(200, 8000);
+                if (!(await checkRealOnline('sync'))) {
+                    console.warn("⚠️ RET_DB: Rete persa. Residui restano in coda.");
+                    break;
+                }
+                maxParallel = Math.max(1, (getNetworkProfile(self.navigator).limit) || 1);
+                const chunk = codaSpedizione.slice(i, i + maxParallel);
+                await Promise.all(chunk.map(async (req) => {
+                    try {
+                        const ok = await PANZER_CRYPTO_TRANSFER.transCrittaESpedisci(req.url);
+                        if (ok) {
+                            inviatiConfermati += 1;
+                            try {
+                                const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+                                for (const client of clientsList) {
+                                    client.postMessage({
+                                        type: 'UPLOAD_PROGRESS',
+                                        sent: inviatiConfermati,
+                                        total: totaliInCoda,
+                                        vaultUrl: req.url
+                                    });
+                                }
+                            } catch (_) {}
+                        }
+                    } catch (_) {}
+                }));
+            }
+
+            let still = 0;
+            for (const req of await cache.keys()) {
+                const res = await cache.match(req);
+                if (res && res.headers.get('X-PWA-LOCKED-UPLOAD') === 'TRUE') still++;
+            }
+            if (still > 0) {
+                console.info(`⏳💤 RET_DB: ${still} record ancora in coda → retry.`);
+                try {
+                    if (self.registration && self.registration.sync) {
+                        await self.registration.sync.register('RET_DB_UPLOAD');
+                    }
+                } catch (_) {}
+            } else {
+                console.info("📦✅ RET_DB: Coda completamente svuotata.");
+            }
+            if (typeof injectTimingNoise === 'function') await injectTimingNoise(startForensicTime, 45);
+            return true;
+        } catch (error) {
+            console.warn("🔬⚠️ SW Forensic: Sync Layer Exception (isolata).");
+            return false;
+        } finally {
+            PANZER_SYNC_LAYER._uploadInFlight = false;
+        }
+    }
+});
+
 
 /** v2.1
  * 🧬 INTEGRITÀ FORENSE & IMPRONTA USER-CACHE: Calcolo e Verifica Checksum.
