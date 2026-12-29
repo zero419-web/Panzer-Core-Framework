@@ -1,11 +1,14 @@
 /**
- * ⚙️🪖🛡️ PanzerSDK - v2.4.0.0
+ * ⚙️🪖🛡️ PanzerSDK - v2.5.0.0
  * 
  * * 👤 Autore: Valentino Aglianó
  * Perito Informatico / Idoneo ASMEL 2025
  * 
  * * 📜 License: EUPL-1.2
  * 🔗 Parity: index_2.html (data-panzer-sdk="SDK_2.js")
+ *
+ * 📡 v2.5.0.0 — Observability integrata (code download/upload, eventi UI, health report).
+ *    Retrocompatibile con v2.4.x: stesse API vault/sync/blocker + layer osservabilità.
  */
 
 /**
@@ -49,6 +52,9 @@
  * @property {number} [lockIdleMs] - ⏱️ Inattività prima del blocco del caveau, in ms (default 10 min, clamp 1-10 min)
  * @property {number} [backgroundLockMs] - ⏱️ Permanenza in background prima del blocco, in ms (default 60 s, clamp 1-60 s)
  * @property {Function} [onVaultLocked] - 🔒 Callback a caveau bloccato (manuale, inattività o scadenza chiave nel SW)
+ * @property {boolean} [enableObservability=true] - 📡 Attiva il layer di osservabilità (code download/upload, eventi, health)
+ * @property {number} [obsStatusTimeoutMs=2500] - ⏱️ Timeout richieste status al SW (osservabilità)
+ * @property {number} [obsProgressThrottleMs=120] - 🎚️ Throttle eventi sync:progress verso la UI
  */
  
 /**
@@ -1797,6 +1803,23 @@ export class PanzerSDK {
             ? options.defPlaceHolderLogo
             : (this.uiTheme && typeof this.uiTheme.defPlaceHolderLogo === 'string' ? this.uiTheme.defPlaceHolderLogo : '');
 
+        // 📡🧭 Layer osservabilità (v2.5) — code download/upload, eventi, health; disattivabile con enableObservability:false
+        this.enableObservability = options.enableObservability !== false;
+        /** @type {PanzerObservabilitySDK|null} */
+        this.observability = null;
+        if (this.enableObservability) {
+            this.observability = new PanzerObservabilitySDK({
+                scope: this.scope,
+                cacheNamePrefix: this.cacheNamePrefix,
+                statusTimeoutMs: options.obsStatusTimeoutMs,
+                progressThrottleMs: options.obsProgressThrottleMs,
+                onLogMessage: (level, msg) => {
+                    try { this.onLogMessage(level, msg); } catch (_) {}
+                },
+                hostSdk: this
+            });
+        }
+
         if (this.autoInit) {
             this.init();
         }
@@ -1841,8 +1864,15 @@ export class PanzerSDK {
                 const lockLogNow = Date.now();
                 if ((!this.vaultManager || !this.vaultManager._lockedWhileHidden) && (lockLogNow - (this._lastLockLogAt || 0)) >= 2000) {
                     this._lastLockLogAt = lockLogNow;
-                    this.onLogMessage('warn', '🛡🧹️ SDK: Sessione terminata e RAM bonificata.');
+                    this.onLogMessage('warn', '🛡️🗄️ SDK: Sessione terminata e RAM bonificata.');
                 }
+                // 📡 Allinea stato vault nel layer osservabilità
+                try {
+                    this.observability?.patchVaultState({
+                        unlocked: false,
+                        lockReason: String(reason || 'locked')
+                    });
+                } catch (_) {}
                 this.onVaultLocked(reason);
             },
             (mode, msg) => {
@@ -1852,6 +1882,12 @@ export class PanzerSDK {
             },
             { lockIdleMs: this.lockIdleMs, backgroundLockMs: this.backgroundLockMs, sdk: this }
         );
+
+        // 📡 Collega observer dopo vaultManager (hostSdk.vaultManager disponibile)
+        if (this.observability && typeof this.observability.attach === 'function') {
+            this.observability.attach();
+            this.onLogMessage('info', '📡 SDK: Layer osservabilità attivo (code download/upload + eventi UI).');
+        }
 
     }
 
@@ -1910,6 +1946,12 @@ export class PanzerSDK {
         });
         document.body.style.overflow = '';
         if (document.documentElement) document.documentElement.style.overflow = '';
+
+        // 📡 Rilascia layer osservabilità
+        if (this.observability && typeof this.observability.destroy === 'function') {
+            try { this.observability.destroy(); } catch (_) {}
+            this.observability = null;
+        }
 
         this.onLogMessage('info', '🛑 SDK: Istanza distrutta e risorse rilasciate correttamente.');
     }
@@ -2604,6 +2646,13 @@ export class PanzerSDK {
             // 🛡️ Messaggi di sync in ritardo: non devono "resuscitare" i flag dopo purga/wipe
             if ((this._isPurging || this._wipeConfirmed) && String(data.type).startsWith('SYNC_')) return;
 
+            // 📡 Inoltra TUTTI i messaggi SW al layer osservabilità (code, outbox, vault status, …)
+            try {
+                if (this.observability && typeof this.observability.ingestSwMessage === 'function') {
+                    this.observability.ingestSwMessage(event);
+                }
+            } catch (_) {}
+
             if (String(data.type).startsWith('SYNC_')) {
                 this._syncRequestedAt = 0;
                 this._lastSyncMsgAt = Date.now();
@@ -2787,6 +2836,11 @@ export class PanzerSDK {
             // per neutralizzare qualsiasi check già in volo e impedire il popup di wipe forzato.
             this._isPurging = true;
             this._wipeConfirmed = true;
+            try {
+                this.observability?.setPurging(true);
+                this.observability?.setWipeConfirmed(true, 'purga_volontaria');
+                this.observability?.resetLocalSyncCounters();
+            } catch (_) {}
             // Il watchdog resta programmato ma è inerte con questi flag; se la purga fallisce riprende da solo.
             try { localStorage.setItem('panzer_purge_at_v1', String(Date.now())); } catch (_) {}
             this._dismissSubordinateModals();
@@ -2990,4 +3044,1720 @@ export class PanzerSDK {
         window.addEventListener('pagehide', this._boundPageHide);
     }
 
+
+    /* ----------------------------------------------------------------------
+     * 📡🧭 OBSERVABILITY API (v2.5) — proxy verso this.observability
+     * Mantiene compatibilità: se enableObservability:false, metodi no-op sicuri.
+     * ------------------------------------------------------------------- */
+
+    /**
+     * ⏳ Quanti download devono ancora essere eseguiti nel ciclo sync.
+     * @returns {number}
+     */
+    getPendingDownloads() {
+        return this.observability ? this.observability.getPendingDownloads() : 0;
+    }
+
+    /**
+     * 📬 Quanti upload sono ancora in coda verso il server (outbox Smart Upload).
+     * @returns {number}
+     */
+    getPendingUploads() {
+        return this.observability ? this.observability.getPendingUploads() : 0;
+    }
+
+    /**
+     * 📦 Riepilogo code download + upload.
+     * @returns {{downloads: Object, uploads: Object}}
+     */
+    getQueueSummary() {
+        if (this.observability) return this.observability.getQueueSummary();
+        return {
+            downloads: { pendingDownloads: 0, inFlightDownloads: 0, completedDownloads: 0, failedDownloads: 0, retryQueue: 0 },
+            uploads: { pending: 0, inFlight: 0, failed: 0, deferred: 0, sent: 0 }
+        };
+    }
+
+    /**
+     * 🧭 Snapshot operativo completo (sync, outbox, vault, cache, runtime, security).
+     * @param {Object} [opts]
+     * @param {boolean} [opts.refresh=false]
+     * @returns {Promise<Object>}
+     */
+    async getOperationalState(opts) {
+        if (this.observability) return this.observability.getOperationalState(opts);
+        return { schemaVersion: 1, updatedAt: Date.now(), note: 'observability_disabled' };
+    }
+
+    /**
+     * 🔄 Solo stato sync.
+     * @param {Object} [opts]
+     * @returns {Promise<Object>}
+     */
+    async getSyncStatus(opts) {
+        if (this.observability) return this.observability.getSyncStatus(opts);
+        return { active: this._isSyncing, phase: this._isSyncing ? 'download' : 'idle', percent: 0 };
+    }
+
+    /**
+     * 🔐 Solo stato vault (osservabilità + timer locali).
+     * @param {Object} [opts]
+     * @returns {Promise<Object>}
+     */
+    async getVaultStatus(opts) {
+        if (this.observability) return this.observability.getVaultStatus(opts);
+        const t = this.vaultManager?.getRemainingTimes?.() || { idleMs: 0, ttlMs: null };
+        return { unlocked: false, remainingIdleMs: t.idleMs, remainingSessionMs: t.ttlMs };
+    }
+
+    /**
+     * 🏥 Health report ok|degraded|critical.
+     * @param {Object} [opts]
+     * @returns {Promise<Object>}
+     */
+    async getHealthReport(opts) {
+        if (this.observability) return this.observability.getHealthReport(opts);
+        return { level: 'ok', issues: ['observability_disabled'], generatedAt: Date.now() };
+    }
+
+    /**
+     * 📜 Export log ring non sensibili.
+     * @returns {Array}
+     */
+    exportObsLogs() {
+        return this.observability ? this.observability.exportLogs() : [];
+    }
+
+    /**
+     * 🔔 Iscrizione eventi osservabilità (sync:progress, outbox:changed, …).
+     * @param {string} event
+     * @param {Function} fn
+     * @returns {Function} off
+     */
+    onObs(event, fn) {
+        if (this.observability) return this.observability.on(event, fn);
+        return () => {};
+    }
+
+    /**
+     * 🔕 Disiscrizione eventi osservabilità.
+     * @param {string} event
+     * @param {Function} fn
+     * @returns {void}
+     */
+    offObs(event, fn) {
+        if (this.observability) this.observability.off(event, fn);
+    }
+
+    /**
+     * ⏸️ Pausa sync (se supportato dal SW).
+     * @returns {Promise<Object>}
+     */
+    async pauseSync() {
+        return this.observability ? this.observability.pauseSync() : { ok: false, code: 'OBS_OFF' };
+    }
+
+    /**
+     * ▶️ Resume sync.
+     * @returns {Promise<Object>}
+     */
+    async resumeSync() {
+        return this.observability ? this.observability.resumeSync() : { ok: false, code: 'OBS_OFF' };
+    }
+
+    /**
+     * 🛑 Cancel sync.
+     * @returns {Promise<Object>}
+     */
+    async cancelSync() {
+        return this.observability ? this.observability.cancelSync() : { ok: false, code: 'OBS_OFF' };
+    }
+
+    /**
+     * 📤 Flush outbox upload.
+     * @returns {Promise<Object>}
+     */
+    async flushOutbox() {
+        return this.observability ? this.observability.flushOutbox() : { ok: false, code: 'OBS_OFF' };
+    }
+
+    /**
+     * 🔄 Retry upload falliti.
+     * @returns {Promise<Object>}
+     */
+    async retryFailedUploads() {
+        return this.observability ? this.observability.retryFailedUploads() : { ok: false, code: 'OBS_OFF' };
+    }
+
+    /**
+     * 🧪 Label umana code (per badge UI).
+     * @returns {string}
+     */
+    formatQueueLabel() {
+        return this.observability ? formatQueueLabel(this.observability) : '';
+    }
+
+
 }
+
+
+/* ============================================================================
+ * 📡🧭 PANZER OBSERVABILITY LAYER (integrato in SDK v2.5.0.0)
+ * Facciata code download/upload + eventi + health — vedi changelog v3 layer / SDK 2.5
+ * ========================================================================== */
+
+/**
+ * ⚙️🪖🛡️ PanzerSDK Observability & Control Layer — v3.0.0
+ *
+ * 👤 Autore: Valentino Aglianó
+ * 📜 License: EUPL-1.2
+ *
+ * 🎯 SCOPO
+ * Facciata professionale di osservabilità e controllo sul Service Worker Panzer.
+ * Espone a QUALSIASI interfaccia grafica:
+ *   - quanti download devono ancora essere eseguiti
+ *   - quanti upload sono ancora in coda verso il server
+ *   - fase sync, percentuali, ETA, profili di rete
+ *   - stato vault / sessione / PRF / cache / watchdog
+ *   - eventi tipizzati + snapshot on-demand + comandi
+ *
+ * 🔗 INTEGRAZIONE
+ * - Usare insieme a SDK.js (PanzerVaultManager + PanzerSDK base) e ServiceWorker.js
+ * - Il SW deve emettere SYNC_PROGRESS arricchito e rispondere a GET_OPERATIONAL_STATUS
+ * - Se l'outbox upload non è ancora implementato nel SW → contatori a 0, shape già stabili
+ *
+ * 🧩 CONTRATTO UI
+ * 1) Minimal  → percent, pendingDownloads, unlocked, online
+ * 2) Operator → code, falliti, retry, ETA, profilo rete, tentativi PIN/PRF
+ * 3) Admin    → getHealthReport(), export log, versioni cache
+ */
+
+/* ============================================================================
+ * 📦 TIPI / TYPEDEFS (JSDoc) — contratto stabile verso la GUI
+ * ========================================================================== */
+
+/**
+ * 🧱 @typedef {'idle'|'scan'|'download'|'encrypt'|'store'|'finalize'|'retry_wait'|'paused'|'cancelled'|'error'} SyncPhase
+ * Fasi del ciclo di sincronizzazione Bunker.
+ */
+
+/**
+ * 🌐 @typedef {'Ultrafast'|'Fast'|'Medium'|'Low'|'Verylow'|string|null} NetworkProfile
+ * Profilo di rete adattivo usato dal Service Worker.
+ */
+
+/**
+ * 📥 @typedef {Object} DownloadQueueState
+ * @property {number} pendingDownloads   - ⏳ Asset ancora da scaricare
+ * @property {number} inFlightDownloads  - 🚀 Download paralleli in corso
+ * @property {number} completedDownloads - ✅ Download completati in questo ciclo
+ * @property {number} failedDownloads    - ❌ Download falliti (non ancora in retry o definitivi)
+ * @property {number} retryQueue         - 🔄 Elementi in coda di ritentativo
+ */
+
+/**
+ * 📤 @typedef {Object} OutboxState
+ * Coda upload verso server (outbox). Se non implementata nel SW → enabled:false e zeri.
+ * @property {boolean} enabled
+ * @property {number} pending            - 📬 Ancora da inviare
+ * @property {number} inFlight           - 🚀 In invio
+ * @property {number} sent               - ✅ Inviati con successo (sessione / totale esposto dal SW)
+ * @property {number} failed             - ❌ Falliti
+ * @property {number} deferred           - 🧊 Rimandati (offline / rate-limit)
+ * @property {number|null} nextAttemptAt - ⏱️ Timestamp prossimo tentativo automatico
+ * @property {Array<{id:string,type:string,createdAt:number,attempts:number,lastError?:string}>} [items]
+ */
+
+/**
+ * 📊 @typedef {Object} SyncTotals
+ * @property {number} assetsPlanned
+ * @property {number} assetsDone
+ * @property {number} assetsFailed
+ * @property {number} assetsSkipped
+ * @property {number|null} bytesPlanned
+ * @property {number} bytesDone
+ */
+
+/**
+ * 🔄 @typedef {Object} SyncState
+ * @property {boolean} active
+ * @property {SyncPhase} phase
+ * @property {number} syncId
+ * @property {number|null} startedAt
+ * @property {number} updatedAt
+ * @property {SyncTotals} totals
+ * @property {DownloadQueueState} queue
+ * @property {{path:string,attempt:number,maxAttempts:number,profile:NetworkProfile}|null} [current]
+ * @property {number|null} etaMs
+ * @property {number} percent
+ * @property {{code:string,message:string,path?:string}|null} [lastError]
+ */
+
+/**
+ * 🔐 @typedef {Object} VaultState
+ * @property {boolean} configured
+ * @property {boolean} unlocked
+ * @property {boolean} prfEnabled
+ * @property {boolean} prfLocked
+ * @property {number|null} pinAttemptsLeft
+ * @property {number|null} prfAttemptsLeft
+ * @property {boolean} rateLimited
+ * @property {number} rateLimitWaitMs
+ * @property {number|null} remainingSessionMs
+ * @property {number} remainingIdleMs
+ * @property {string} [lockReason]
+ * @property {boolean} silentLock
+ */
+
+/**
+ * 🗄️ @typedef {Object} CacheState
+ * @property {string|null} bunkerName
+ * @property {string|null} userCacheName
+ * @property {boolean} userCacheEnabled
+ * @property {number|null} bunkerEntries
+ * @property {number|null} userCacheEntries
+ * @property {number|null} lastTtlCleanAt
+ * @property {'ok'|'missing'|'wiped'|'unknown'} integrity
+ */
+
+/**
+ * ⚙️ @typedef {Object} RuntimeState
+ * @property {'controlled'|'ready_no_controller'|'unsupported'|'error'} swState
+ * @property {string} scope
+ * @property {boolean} online
+ * @property {boolean|null} realOnline
+ * @property {NetworkProfile} networkProfile
+ * @property {boolean} logicEnabled
+ * @property {boolean} pendingCoreReload
+ */
+
+/**
+ * 🛡️ @typedef {Object} SecurityState
+ * @property {number} watchdogFailures
+ * @property {boolean} wipeConfirmed
+ * @property {boolean} purging
+ * @property {string} [lastAnomaly]
+ * @property {number} [lastLockAt]
+ * @property {number} [lastUnlockAt]
+ */
+
+/**
+ * 🧭 @typedef {Object} OperationalState
+ * Snapshot completo leggibile da qualsiasi GUI.
+ * @property {number} schemaVersion
+ * @property {number} updatedAt
+ * @property {SyncState} sync
+ * @property {OutboxState} outbox
+ * @property {VaultState} vault
+ * @property {CacheState} cache
+ * @property {RuntimeState} runtime
+ * @property {SecurityState} security
+ */
+
+/**
+ * 🏥 @typedef {Object} HealthReport
+ * @property {'ok'|'degraded'|'critical'} level
+ * @property {string[]} issues
+ * @property {OperationalState} state
+ * @property {number} generatedAt
+ */
+
+/**
+ * 🎛️ @typedef {Object} CommandResult
+ * @property {boolean} ok
+ * @property {string} [code]
+ * @property {string} [message]
+ * @property {OperationalState} [state]
+ */
+
+/* ============================================================================
+ * 🏭 FACTORY STATO DI DEFAULT (immutabile come template)
+ * ========================================================================== */
+
+/**
+ * 🧬 Crea uno stato operativo “pulito” di partenza.
+ * Usato all’avvio e al reset post-purge / post-wipe.
+ * @returns {OperationalState}
+ */
+function createDefaultOperationalState() {
+    const now = Date.now();
+    return {
+        schemaVersion: 1,
+        updatedAt: now,
+        sync: {
+            active: false,
+            phase: 'idle',
+            syncId: 0,
+            startedAt: null,
+            updatedAt: now,
+            totals: {
+                assetsPlanned: 0,
+                assetsDone: 0,
+                assetsFailed: 0,
+                assetsSkipped: 0,
+                bytesPlanned: null,
+                bytesDone: 0
+            },
+            queue: {
+                pendingDownloads: 0,
+                inFlightDownloads: 0,
+                completedDownloads: 0,
+                failedDownloads: 0,
+                retryQueue: 0
+            },
+            current: null,
+            etaMs: null,
+            percent: 0,
+            lastError: null
+        },
+        outbox: {
+            enabled: false,
+            pending: 0,
+            inFlight: 0,
+            sent: 0,
+            failed: 0,
+            deferred: 0,
+            nextAttemptAt: null,
+            items: []
+        },
+        vault: {
+            configured: false,
+            unlocked: false,
+            prfEnabled: false,
+            prfLocked: false,
+            pinAttemptsLeft: null,
+            prfAttemptsLeft: null,
+            rateLimited: false,
+            rateLimitWaitMs: 0,
+            remainingSessionMs: null,
+            remainingIdleMs: 0,
+            lockReason: undefined,
+            silentLock: false
+        },
+        cache: {
+            bunkerName: null,
+            userCacheName: null,
+            userCacheEnabled: true,
+            bunkerEntries: null,
+            userCacheEntries: null,
+            lastTtlCleanAt: null,
+            integrity: 'unknown'
+        },
+        runtime: {
+            swState: ('serviceWorker' in navigator) ? 'ready_no_controller' : 'unsupported',
+            scope: '/',
+            online: (typeof navigator !== 'undefined') ? navigator.onLine : true,
+            realOnline: null,
+            networkProfile: null,
+            logicEnabled: false,
+            pendingCoreReload: false
+        },
+        security: {
+            watchdogFailures: 0,
+            wipeConfirmed: false,
+            purging: false,
+            lastAnomaly: undefined,
+            lastLockAt: undefined,
+            lastUnlockAt: undefined
+        }
+    };
+}
+
+/* ============================================================================
+ * 📢 EVENT BUS LEGGERO (pub/sub tipizzato)
+ * ========================================================================== */
+
+/**
+ * 📡 Mini event-emitter senza dipendenze esterne.
+ * Permette a qualsiasi GUI di iscriversi senza conoscere l’IPC del SW.
+ */
+class PanzerEventBus {
+    constructor() {
+        /** @private @type {Map<string, Set<Function>>} */
+        this._handlers = new Map();
+    }
+
+    /**
+     * 🔔 Registra un listener per un evento tipizzato.
+     * @param {string} event - Es. 'sync:progress', 'outbox:changed', 'vault:locked'
+     * @param {Function} fn - Callback (payload) => void
+     * @returns {Function} Funzione `off` per disiscriversi
+     */
+    on(event, fn) {
+        if (typeof event !== 'string' || typeof fn !== 'function') {
+            return () => {};
+        }
+        if (!this._handlers.has(event)) {
+            this._handlers.set(event, new Set());
+        }
+        this._handlers.get(event).add(fn);
+        return () => this.off(event, fn);
+    }
+
+    /**
+     * 🔕 Rimuove un listener.
+     * @param {string} event
+     * @param {Function} fn
+     * @returns {void}
+     */
+    off(event, fn) {
+        const set = this._handlers.get(event);
+        if (!set) return;
+        set.delete(fn);
+        if (set.size === 0) this._handlers.delete(event);
+    }
+
+    /**
+     * 📣 Emette un evento a tutti i listener registrati.
+     * Errori nei callback non spezzano gli altri listener.
+     * @param {string} event
+     * @param {*} [payload]
+     * @returns {void}
+     */
+    emit(event, payload) {
+        const set = this._handlers.get(event);
+        if (!set || set.size === 0) return;
+        for (const fn of Array.from(set)) {
+            try {
+                fn(payload);
+            } catch (err) {
+                // 🪵 Non propagare errori UI nel cuore dell’SDK
+                if (typeof console !== 'undefined' && console.warn) {
+                    console.warn('⚠️📡 PanzerEventBus: listener error on', event, err);
+                }
+            }
+        }
+    }
+
+    /**
+     * 🧹 Rimuove tutti i listener (destroy istanza).
+     * @returns {void}
+     */
+    clear() {
+        this._handlers.clear();
+    }
+}
+
+/* ============================================================================
+ * 🧠 CORE — PanzerObservabilitySDK
+ * ========================================================================== */
+
+/**
+ * 🪖 Classe principale di osservabilità e controllo.
+ *
+ * 💡 Uso tipico:
+ * ```js
+ * import { PanzerObservabilitySDK } from './PanzerSDK_Observability_v3.js';
+ * const obs = new PanzerObservabilitySDK({ scope: '/', onLogMessage: console.log });
+ * obs.attach(); // collega bridge SW + rete
+ * obs.on('sync:progress', (p) => updateUI(p.queue.pendingDownloads));
+ * const n = obs.getPendingDownloads();
+ * ```
+ */
+export class PanzerObservabilitySDK {
+    /**
+     * 🏗️ Costruisce il layer di osservabilità.
+     * @param {Object} [options]
+     * @param {string} [options.scope='/'] - 🌐 Scope PWA (allineato al SW)
+     * @param {string} [options.cacheNamePrefix='PA_PANZER_ENGINE_v'] - 📌 Prefisso cache Bunker
+     * @param {number} [options.statusTimeoutMs=2500] - ⏱️ Timeout richieste status al SW
+     * @param {number} [options.progressThrottleMs=120] - 🎚️ Coalescing eventi progress verso la UI
+     * @param {Function} [options.onLogMessage] - 🪵 (level, msg) => void
+     * @param {Object} [options.hostSdk] - 🔗 Istanza PanzerSDK base (opzionale, per vault/timer)
+     */
+    constructor(options = {}) {
+        /** @private */
+        this.scope = typeof options.scope === 'string' ? options.scope : '/';
+        /** @private */
+        this.cacheNamePrefix = typeof options.cacheNamePrefix === 'string'
+            ? options.cacheNamePrefix
+            : 'PA_PANZER_ENGINE_v';
+        /** @private */
+        this.statusTimeoutMs = Number.isFinite(options.statusTimeoutMs) ? options.statusTimeoutMs : 2500;
+        /** @private */
+        this.progressThrottleMs = Number.isFinite(options.progressThrottleMs) ? options.progressThrottleMs : 120;
+        /** @private */
+        this.onLogMessage = typeof options.onLogMessage === 'function'
+            ? options.onLogMessage
+            : () => {};
+        /** @private @type {Object|null} */
+        this.hostSdk = options.hostSdk || null;
+
+        /** @private @type {OperationalState} */
+        this._state = createDefaultOperationalState();
+        this._state.runtime.scope = this.scope;
+
+        /** @private */
+        this._bus = new PanzerEventBus();
+
+        /** @private @type {Function|null} */
+        this._boundSwMessage = null;
+        /** @private @type {Function|null} */
+        this._boundOnline = null;
+        /** @private @type {Function|null} */
+        this._boundOffline = null;
+        /** @private @type {Function|null} */
+        this._boundControllerChange = null;
+
+        /** @private Throttle progress UI */
+        this._lastProgressEmitAt = 0;
+        /** @private Pending progress payload da flushare */
+        this._pendingProgressPayload = null;
+        /** @private */
+        this._progressFlushTimer = null;
+
+        /** @private Ring buffer log (max 200, niente dati sensibili) */
+        this._logRing = [];
+        /** @private */
+        this._logRingMax = 200;
+
+        /** @private */
+        this._attached = false;
+        /** @private Contatore requestId per status IPC */
+        this._reqSeq = 0;
+        /** @private Map requestId → { resolve, timer } */
+        this._pendingStatus = new Map();
+    }
+
+    /* ----------------------------------------------------------------------
+     * 🔌 LIFECYCLE — attach / destroy
+     * ------------------------------------------------------------------- */
+
+    /**
+     * 🔌 Collega bridge Service Worker, listener rete e controllerchange.
+     * Idempotente: chiamate successive non duplicano i listener.
+     * @returns {this}
+     */
+    attach() {
+        if (this._attached) return this;
+
+        // 🌐 Rete
+        this._boundOnline = () => {
+            this._patchState({ runtime: { online: true } });
+            this._bus.emit('network:change', { online: true, realOnline: this._state.runtime.realOnline });
+            this._log('info', '🌐 SDK-Obs: Online.');
+        };
+        this._boundOffline = () => {
+            this._patchState({ runtime: { online: false } });
+            this._bus.emit('network:change', { online: false, realOnline: this._state.runtime.realOnline });
+            this._log('warn', '📴 SDK-Obs: Offline.');
+        };
+        window.addEventListener('online', this._boundOnline);
+        window.addEventListener('offline', this._boundOffline);
+
+        // 🪖 Messaggi SW
+        if ('serviceWorker' in navigator) {
+            this._boundSwMessage = (event) => this._onSwMessage(event);
+            navigator.serviceWorker.addEventListener('message', this._boundSwMessage);
+
+            this._boundControllerChange = () => {
+                this._refreshRuntimeSwState();
+                this._log('info', '🔄 SDK-Obs: controllerchange — runtime aggiornato.');
+            };
+            navigator.serviceWorker.addEventListener('controllerchange', this._boundControllerChange);
+            this._refreshRuntimeSwState();
+        } else {
+            this._patchState({ runtime: { swState: 'unsupported' } });
+        }
+
+        this._attached = true;
+        this._log('success', '✅ SDK-Obs: Layer osservabilità collegato.');
+        return this;
+    }
+
+    /**
+     * 🛑 Scollega listener e svuota code interne.
+     * @returns {void}
+     */
+    destroy() {
+        if (this._boundOnline) {
+            window.removeEventListener('online', this._boundOnline);
+            this._boundOnline = null;
+        }
+        if (this._boundOffline) {
+            window.removeEventListener('offline', this._boundOffline);
+            this._boundOffline = null;
+        }
+        if ('serviceWorker' in navigator) {
+            if (this._boundSwMessage) {
+                navigator.serviceWorker.removeEventListener('message', this._boundSwMessage);
+                this._boundSwMessage = null;
+            }
+            if (this._boundControllerChange) {
+                navigator.serviceWorker.removeEventListener('controllerchange', this._boundControllerChange);
+                this._boundControllerChange = null;
+            }
+        }
+        if (this._progressFlushTimer) {
+            clearTimeout(this._progressFlushTimer);
+            this._progressFlushTimer = null;
+        }
+        // 🧹 Rifiuta status pendenti
+        for (const [, entry] of this._pendingStatus) {
+            clearTimeout(entry.timer);
+            try { entry.resolve(null); } catch (_) {}
+        }
+        this._pendingStatus.clear();
+        this._bus.clear();
+        this._attached = false;
+        this._log('info', '🛑 SDK-Obs: Distrutto e risorse rilasciate.');
+    }
+
+    /* ----------------------------------------------------------------------
+     * 📢 EVENTI PUBBLICI
+     * ------------------------------------------------------------------- */
+
+    /**
+     * 🔔 Iscrive la GUI a un evento tipizzato.
+     * Eventi consigliati:
+     * - sync:start | sync:progress | sync:end | sync:retry | sync:error | sync:asset
+     * - outbox:changed | outbox:item
+     * - vault:status | vault:locked | vault:unlocked
+     * - cache:anomaly | network:change | health:update | sw:message
+     * @param {string} event
+     * @param {Function} fn
+     * @returns {Function} off()
+     */
+    on(event, fn) {
+        return this._bus.on(event, fn);
+    }
+
+    /**
+     * 🔕 Disiscrive un listener.
+     * @param {string} event
+     * @param {Function} fn
+     * @returns {void}
+     */
+    off(event, fn) {
+        this._bus.off(event, fn);
+    }
+
+    /* ----------------------------------------------------------------------
+     * 📖 LETTURA STATO — ciò che la GUI deve sempre poter sapere
+     * ------------------------------------------------------------------- */
+
+    /**
+     * 🧭 Snapshot completo dello stato operativo.
+     * @param {Object} [opts]
+     * @param {boolean} [opts.refresh=false] - 🔄 Se true, richiede GET_OPERATIONAL_STATUS al SW
+     * @returns {Promise<OperationalState>}
+     */
+    async getOperationalState(opts = {}) {
+        const refresh = opts.refresh === true;
+        if (refresh) {
+            await this.#pullSwOperationalStatus();
+        }
+        // 🪞 Allinea idle/TTL dal hostSdk se presente
+        this.#syncVaultTimersFromHost();
+        return this.#cloneState();
+    }
+
+    /**
+     * ⏳ Quanti download devono ancora essere eseguiti nel ciclo sync corrente.
+     * @returns {number}
+     */
+    getPendingDownloads() {
+        return Number(this._state.sync.queue.pendingDownloads) || 0;
+    }
+
+    /**
+     * 📬 Quanti upload sono ancora in coda verso il server (outbox).
+     * @returns {number}
+     */
+    getPendingUploads() {
+        return Number(this._state.outbox.pending) || 0;
+    }
+
+    /**
+     * 📦 Riepilogo code download + upload (una sola chiamata per badge UI).
+     * @returns {{ downloads: DownloadQueueState, uploads: { pending:number, inFlight:number, failed:number, deferred:number, sent:number } }}
+     */
+    getQueueSummary() {
+        const q = this._state.sync.queue;
+        const o = this._state.outbox;
+        return {
+            downloads: {
+                pendingDownloads: q.pendingDownloads,
+                inFlightDownloads: q.inFlightDownloads,
+                completedDownloads: q.completedDownloads,
+                failedDownloads: q.failedDownloads,
+                retryQueue: q.retryQueue
+            },
+            uploads: {
+                pending: o.pending,
+                inFlight: o.inFlight,
+                failed: o.failed,
+                deferred: o.deferred,
+                sent: o.sent
+            }
+        };
+    }
+
+    /**
+     * 🔄 Solo blocco sync (fase, percent, code, ETA).
+     * @param {Object} [opts]
+     * @param {boolean} [opts.refresh=false]
+     * @returns {Promise<SyncState>}
+     */
+    async getSyncStatus(opts = {}) {
+        const st = await this.getOperationalState(opts);
+        return st.sync;
+    }
+
+    /**
+     * 🔐 Solo blocco vault/sessione.
+     * @param {Object} [opts]
+     * @param {boolean} [opts.refresh=false]
+     * @returns {Promise<VaultState>}
+     */
+    async getVaultStatus(opts = {}) {
+        const st = await this.getOperationalState(opts);
+        return st.vault;
+    }
+
+    /**
+     * 🏥 Report salute aggregato per pannelli admin / assistenza PA.
+     * @param {Object} [opts]
+     * @param {boolean} [opts.refresh=true]
+     * @returns {Promise<HealthReport>}
+     */
+    async getHealthReport(opts = {}) {
+        const refresh = opts.refresh !== false;
+        const state = await this.getOperationalState({ refresh });
+        /** @type {string[]} */
+        const issues = [];
+
+        if (state.runtime.swState === 'unsupported') {
+            issues.push('Service Worker non supportato dal browser.');
+        } else if (state.runtime.swState !== 'controlled') {
+            issues.push('Service Worker senza controller attivo.');
+        }
+        if (!state.runtime.online) {
+            issues.push('Browser offline.');
+        }
+        if (state.security.wipeConfirmed) {
+            issues.push('Wipe/stiva compromessa confermata.');
+        }
+        if (state.security.purging) {
+            issues.push('Purga volontaria in corso.');
+        }
+        if (state.cache.integrity === 'missing' || state.cache.integrity === 'wiped') {
+            issues.push(`Integrità cache: ${state.cache.integrity}.`);
+        }
+        if (state.sync.phase === 'error' && state.sync.lastError) {
+            issues.push(`Sync in errore: ${state.sync.lastError.message}`);
+        }
+        if (state.outbox.failed > 0) {
+            issues.push(`Outbox: ${state.outbox.failed} upload falliti.`);
+        }
+        if (state.vault.prfLocked) {
+            issues.push('PRF/Passkey sospesa: richiesto PIN.');
+        }
+        if (state.runtime.pendingCoreReload) {
+            issues.push('Reload core SW in sospeso.');
+        }
+
+        let level = 'ok';
+        if (issues.some((i) => /wipe|compromessa|unsupported|senza controller/i.test(i))) {
+            level = 'critical';
+        } else if (issues.length > 0) {
+            level = 'degraded';
+        }
+
+        const report = {
+            level,
+            issues,
+            state,
+            generatedAt: Date.now()
+        };
+        this._bus.emit('health:update', report);
+        return report;
+    }
+
+    /**
+     * 📜 Esporta gli ultimi log non sensibili (ring buffer) per assistenza.
+     * @returns {Array<{ts:number,level:string,message:string}>}
+     */
+    exportLogs() {
+        return this._logRing.map((e) => ({ ...e }));
+    }
+
+    /* ----------------------------------------------------------------------
+     * 🎮 COMANDI VERSO IL SERVICE WORKER
+     * ------------------------------------------------------------------- */
+
+    /**
+     * 🚀 Richiede uno status operativo completo al SW (GET_OPERATIONAL_STATUS).
+     * @returns {Promise<CommandResult>}
+     */
+    async requestOperationalRefresh() {
+        const data = await this.#pullSwOperationalStatus();
+        return {
+            ok: data !== null,
+            code: data ? 'OK' : 'TIMEOUT_OR_NO_SW',
+            message: data ? 'Status aggiornato.' : 'SW non ha risposto in tempo.',
+            state: this.#cloneState()
+        };
+    }
+
+    /**
+     * ⏸️ Chiede al SW di mettere in pausa il sync (se supportato).
+     * @returns {Promise<CommandResult>}
+     */
+    async pauseSync() {
+        return this.#postCommand('PAUSE_SYNC', {}, 'sync:pause');
+    }
+
+    /**
+     * ▶️ Riprende il sync in pausa.
+     * @returns {Promise<CommandResult>}
+     */
+    async resumeSync() {
+        return this.#postCommand('RESUME_SYNC', {}, 'sync:resume');
+    }
+
+    /**
+     * 🛑 Annulla il ciclo di sync corrente.
+     * @returns {Promise<CommandResult>}
+     */
+    async cancelSync() {
+        return this.#postCommand('CANCEL_SYNC', {}, 'sync:cancel');
+    }
+
+    /**
+     * 📤 Forza lo svuotamento/invio dell’outbox upload.
+     * @returns {Promise<CommandResult>}
+     */
+    async flushOutbox() {
+        return this.#postCommand('FLUSH_OUTBOX', {}, 'outbox:flush');
+    }
+
+    /**
+     * 🔄 Ritenta gli upload falliti in outbox.
+     * @returns {Promise<CommandResult>}
+     */
+    async retryFailedUploads() {
+        return this.#postCommand('RETRY_OUTBOX', {}, 'outbox:retry');
+    }
+
+    /**
+     * 🧹 Invalida lato client i contatori sync (es. dopo purge).
+     * Non tocca il SW: usare insieme a purgeVault del host SDK.
+     * @returns {void}
+     */
+    resetLocalSyncCounters() {
+        const now = Date.now();
+        this._patchState({
+            sync: {
+                active: false,
+                phase: 'idle',
+                startedAt: null,
+                updatedAt: now,
+                totals: {
+                    assetsPlanned: 0,
+                    assetsDone: 0,
+                    assetsFailed: 0,
+                    assetsSkipped: 0,
+                    bytesPlanned: null,
+                    bytesDone: 0
+                },
+                queue: {
+                    pendingDownloads: 0,
+                    inFlightDownloads: 0,
+                    completedDownloads: 0,
+                    failedDownloads: 0,
+                    retryQueue: 0
+                },
+                current: null,
+                etaMs: null,
+                percent: 0,
+                lastError: null
+            }
+        });
+        this._bus.emit('sync:end', { reset: true, state: this._state.sync });
+        this._log('info', '🧹 SDK-Obs: Contatori sync locali azzerati.');
+    }
+
+    /**
+     * 🗑️ Segna purga in corso nello stato (la GUI può disabilitare azioni).
+     * @param {boolean} value
+     * @returns {void}
+     */
+    setPurging(value) {
+        this._patchState({ security: { purging: Boolean(value) } });
+    }
+
+    /**
+     * 🚨 Segna wipe confermato (allineare al watchdog del host SDK).
+     * @param {boolean} value
+     * @param {string} [anomaly]
+     * @returns {void}
+     */
+    setWipeConfirmed(value, anomaly) {
+        this._patchState({
+            security: {
+                wipeConfirmed: Boolean(value),
+                lastAnomaly: anomaly || this._state.security.lastAnomaly
+            },
+            cache: {
+                integrity: value ? 'wiped' : this._state.cache.integrity
+            }
+        });
+        if (value) {
+            this._bus.emit('cache:anomaly', { type: 'wipe', message: anomaly || 'Wipe confermato' });
+        }
+    }
+
+    /**
+     * 🔐 Aggiorna lo stato vault da eventi host (lock/unlock) senza girare sul SW.
+     * @param {Partial<VaultState>} partial
+     * @returns {void}
+     */
+    patchVaultState(partial) {
+        if (!partial || typeof partial !== 'object') return;
+        this._patchState({ vault: { ...partial } });
+        this._bus.emit('vault:status', this._state.vault);
+        if (partial.unlocked === true) {
+            this._patchState({ security: { lastUnlockAt: Date.now() } });
+            this._bus.emit('vault:unlocked', this._state.vault);
+        }
+        if (partial.unlocked === false) {
+            this._patchState({ security: { lastLockAt: Date.now() } });
+            this._bus.emit('vault:locked', {
+                reason: partial.lockReason || 'unknown',
+                vault: this._state.vault
+            });
+        }
+    }
+
+    /* ----------------------------------------------------------------------
+     * 📥 INGESTIONE MANUALE (se il host SDK inoltra già i SYNC_*)
+     * ------------------------------------------------------------------- */
+
+    /**
+     * 📨 Consente al host PanzerSDK di inoltrare un messaggio SW già ricevuto,
+     * evitando doppio listener se si preferisce un unico bridge.
+     * @param {MessageEvent|Object} eventOrData
+     * @returns {void}
+     */
+    ingestSwMessage(eventOrData) {
+        if (!eventOrData) return;
+        if (eventOrData.data) {
+            this._onSwMessage(eventOrData);
+        } else {
+            this._onSwMessage({ data: eventOrData, origin: window.location.origin });
+        }
+    }
+
+    /* ----------------------------------------------------------------------
+     * 🔒 PRIVATI — bridge, merge, comandi
+     * ------------------------------------------------------------------- */
+
+    /**
+     * 🪵 Log interno + ring buffer (niente PIN / buffer / path troppo lunghi).
+     * @private
+     * @param {string} level
+     * @param {string} message
+     * @returns {void}
+     */
+    _log(level, message) {
+        const entry = { ts: Date.now(), level: String(level), message: String(message).slice(0, 500) };
+        this._logRing.push(entry);
+        if (this._logRing.length > this._logRingMax) {
+            this._logRing.shift();
+        }
+        try {
+            this.onLogMessage(level, message);
+        } catch (_) {}
+    }
+
+    /**
+     * 🪞 Copia difensiva dello stato (GUI non muta l’interno).
+     * @private
+     * @returns {OperationalState}
+     */
+    #cloneState() {
+        try {
+            return structuredClone(this._state);
+        } catch (_) {
+            return JSON.parse(JSON.stringify(this._state));
+        }
+    }
+
+    /**
+     * 🧩 Merge superficiale multi-livello dei blocchi noti di stato.
+     * @private
+     * @param {Object} partial
+     * @returns {void}
+     */
+    _patchState(partial) {
+        if (!partial || typeof partial !== 'object') return;
+        const s = this._state;
+        s.updatedAt = Date.now();
+
+        if (partial.sync) {
+            const p = partial.sync;
+            if (p.totals) Object.assign(s.sync.totals, p.totals);
+            if (p.queue) Object.assign(s.sync.queue, p.queue);
+            const { totals, queue, ...rest } = p;
+            Object.assign(s.sync, rest);
+            s.sync.updatedAt = Date.now();
+        }
+        if (partial.outbox) {
+            const p = partial.outbox;
+            if (Array.isArray(p.items)) s.outbox.items = p.items.slice(0, 20);
+            const { items, ...rest } = p;
+            Object.assign(s.outbox, rest);
+        }
+        if (partial.vault) Object.assign(s.vault, partial.vault);
+        if (partial.cache) Object.assign(s.cache, partial.cache);
+        if (partial.runtime) Object.assign(s.runtime, partial.runtime);
+        if (partial.security) Object.assign(s.security, partial.security);
+        if (typeof partial.schemaVersion === 'number') s.schemaVersion = partial.schemaVersion;
+    }
+
+    /**
+     * 🎮 Stato controller SW.
+     * @private
+     * @returns {void}
+     */
+    _refreshRuntimeSwState() {
+        if (!('serviceWorker' in navigator)) {
+            this._patchState({ runtime: { swState: 'unsupported' } });
+            return;
+        }
+        const controlled = Boolean(navigator.serviceWorker.controller);
+        this._patchState({
+            runtime: {
+                swState: controlled ? 'controlled' : 'ready_no_controller'
+            }
+        });
+    }
+
+    /**
+     * ⏱️ Copia remainingIdleMs / session dal host PanzerVaultManager se collegato.
+     * @private
+     * @returns {void}
+     */
+    #syncVaultTimersFromHost() {
+        try {
+            const vm = this.hostSdk && this.hostSdk.vaultManager;
+            if (!vm || typeof vm.getRemainingTimes !== 'function') return;
+            const t = vm.getRemainingTimes();
+            this._patchState({
+                vault: {
+                    remainingIdleMs: Number(t.idleMs) || 0,
+                    remainingSessionMs: t.ttlMs == null ? this._state.vault.remainingSessionMs : t.ttlMs
+                }
+            });
+        } catch (_) {}
+    }
+
+    /**
+     * 📨 Handler centrale messaggi Service Worker.
+     * @private
+     * @param {MessageEvent} event
+     * @returns {void}
+     */
+    _onSwMessage(event) {
+        const data = event && event.data;
+        if (!data || typeof data !== 'object') return;
+
+        // 🛡️ Origine (quando disponibile)
+        if (event.origin && event.origin !== window.location.origin) return;
+
+        const type = String(data.type || '');
+
+        // 📬 Risposte status in coda
+        if (
+            type === 'OPERATIONAL_STATUS_RESULT' ||
+            type === 'SYNC_STATUS_RESULT' ||
+            type === 'OUTBOX_STATUS_RESULT' ||
+            type === 'COMMAND_RESULT'
+        ) {
+            const rid = data.requestId;
+            if (rid && this._pendingStatus.has(rid)) {
+                const entry = this._pendingStatus.get(rid);
+                this._pendingStatus.delete(rid);
+                clearTimeout(entry.timer);
+                entry.resolve(data);
+            }
+        }
+
+        switch (type) {
+            case 'SYNC_START':
+                this.#handleSyncStart(data);
+                break;
+            case 'SYNC_PROGRESS':
+                this.#handleSyncProgress(data);
+                break;
+            case 'SYNC_END':
+                this.#handleSyncEnd(data);
+                break;
+            case 'SYNC_RETRY':
+                this.#handleSyncRetry(data);
+                break;
+            case 'CORE_UPDATE_RELOAD':
+                this._patchState({ runtime: { pendingCoreReload: true } });
+                this._log('warn', '🔄 SDK-Obs: CORE_UPDATE_RELOAD segnalato dal SW.');
+                break;
+            case 'VAULT_STATUS_RESULT':
+                this.#handleVaultStatus(data);
+                break;
+            case 'VAULT_LOCKED':
+                this.patchVaultState({
+                    unlocked: false,
+                    lockReason: data.reason || 'sw_locked',
+                    remainingSessionMs: 0
+                });
+                break;
+            case 'OPERATIONAL_STATUS_RESULT':
+                this.#applyOperationalPayload(data);
+                break;
+            case 'OUTBOX_STATUS_RESULT':
+            case 'OUTBOX_CHANGED':
+                this.#handleOutbox(data);
+                break;
+            default:
+                // 🐞 Evento grezzo opzionale per pannello dev
+                this._bus.emit('sw:message', data);
+                break;
+        }
+    }
+
+    /**
+     * 🚀 SYNC_START → reset contatori e notifica UI.
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #handleSyncStart(data) {
+        const total = Number(data.total) || 0;
+        const syncId = Number(data.syncId) || (this._state.sync.syncId + 1);
+        const now = Date.now();
+        this._patchState({
+            sync: {
+                active: true,
+                phase: 'scan',
+                syncId,
+                startedAt: now,
+                updatedAt: now,
+                totals: {
+                    assetsPlanned: total,
+                    assetsDone: 0,
+                    assetsFailed: 0,
+                    assetsSkipped: 0,
+                    bytesPlanned: null,
+                    bytesDone: 0
+                },
+                queue: {
+                    pendingDownloads: total,
+                    inFlightDownloads: 0,
+                    completedDownloads: 0,
+                    failedDownloads: 0,
+                    retryQueue: 0
+                },
+                current: null,
+                etaMs: null,
+                percent: 0,
+                lastError: null
+            }
+        });
+        this._log('sync', `🚀 SDK-Obs: Sync avviato (syncId=${syncId}, total=${total}).`);
+        this._bus.emit('sync:start', {
+            syncId,
+            total,
+            pendingDownloads: total,
+            state: this._state.sync
+        });
+    }
+
+    /**
+     * 📊 SYNC_PROGRESS → aggiorna code e percentuali (con throttle verso la UI).
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #handleSyncProgress(data) {
+        const d = data.details && typeof data.details === 'object' ? data.details : data;
+        const planned = this.#num(d.assetsPlanned, this._state.sync.totals.assetsPlanned);
+        const done = this.#num(d.assetsDone, this._state.sync.totals.assetsDone);
+        const failed = this.#num(d.assetsFailed, this._state.sync.totals.assetsFailed);
+        const skipped = this.#num(d.assetsSkipped, this._state.sync.totals.assetsSkipped);
+
+        // ⏳ pendingDownloads: preferisci valore esplicito dal SW, altrimenti stima
+        let pending = d.pendingDownloads;
+        if (!Number.isFinite(pending)) {
+            pending = Math.max(0, planned - done - failed - skipped);
+        }
+
+        const percent = Number.isFinite(d.percent)
+            ? Math.min(100, Math.max(0, d.percent))
+            : (planned > 0 ? Math.min(100, Math.round((done / planned) * 100)) : this._state.sync.percent);
+
+        /** @type {Object} */
+        const syncPatch = {
+            active: true,
+            phase: d.phase || this._state.sync.phase || 'download',
+            percent,
+            etaMs: Number.isFinite(d.etaMs) ? d.etaMs : this._state.sync.etaMs,
+            totals: {
+                assetsPlanned: planned,
+                assetsDone: done,
+                assetsFailed: failed,
+                assetsSkipped: skipped,
+                bytesPlanned: d.bytesPlanned != null ? Number(d.bytesPlanned) : this._state.sync.totals.bytesPlanned,
+                bytesDone: this.#num(d.bytesDone, this._state.sync.totals.bytesDone)
+            },
+            queue: {
+                pendingDownloads: Math.max(0, Number(pending) || 0),
+                inFlightDownloads: this.#num(d.inFlightDownloads, this._state.sync.queue.inFlightDownloads),
+                completedDownloads: this.#num(d.completedDownloads, done),
+                failedDownloads: this.#num(d.failedDownloads, failed),
+                retryQueue: this.#num(d.retryQueue, this._state.sync.queue.retryQueue)
+            }
+        };
+
+        if (d.currentPath || d.path) {
+            syncPatch.current = {
+                path: String(d.currentPath || d.path),
+                attempt: this.#num(d.attempt, 1),
+                maxAttempts: this.#num(d.maxAttempts, 5),
+                profile: d.networkProfile || d.profile || this._state.runtime.networkProfile
+            };
+        }
+        if (d.networkProfile || d.profile) {
+            this._patchState({
+                runtime: { networkProfile: d.networkProfile || d.profile }
+            });
+        }
+        if (typeof d.syncId === 'number') {
+            syncPatch.syncId = d.syncId;
+        }
+
+        this._patchState({ sync: syncPatch });
+
+        // 🎚️ Throttle emit verso GUI
+        const payload = {
+            syncId: this._state.sync.syncId,
+            phase: this._state.sync.phase,
+            percent: this._state.sync.percent,
+            etaMs: this._state.sync.etaMs,
+            totals: { ...this._state.sync.totals },
+            queue: { ...this._state.sync.queue },
+            current: this._state.sync.current,
+            networkProfile: this._state.runtime.networkProfile
+        };
+        this.#throttleProgressEmit(payload);
+
+        if (d.path || d.currentPath) {
+            this._bus.emit('sync:asset', {
+                path: d.currentPath || d.path,
+                status: d.assetStatus || 'progress',
+                attempt: syncPatch.current ? syncPatch.current.attempt : 1
+            });
+        }
+    }
+
+    /**
+     * ✅ SYNC_END
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #handleSyncEnd(data) {
+        const details = data.details || {};
+        this._patchState({
+            sync: {
+                active: false,
+                phase: 'finalize',
+                percent: 100,
+                etaMs: 0,
+                queue: {
+                    pendingDownloads: 0,
+                    inFlightDownloads: 0,
+                    completedDownloads: this.#num(details.assetsDone, this._state.sync.totals.assetsDone),
+                    failedDownloads: this.#num(details.assetsFailed, this._state.sync.totals.assetsFailed),
+                    retryQueue: 0
+                },
+                totals: {
+                    assetsDone: this.#num(details.assetsDone, this._state.sync.totals.assetsDone),
+                    assetsFailed: this.#num(details.assetsFailed, this._state.sync.totals.assetsFailed),
+                    assetsPlanned: this.#num(details.assetsPlanned, this._state.sync.totals.assetsPlanned),
+                    assetsSkipped: this.#num(details.assetsSkipped, this._state.sync.totals.assetsSkipped),
+                    bytesDone: this.#num(details.bytesDone, this._state.sync.totals.bytesDone),
+                    bytesPlanned: details.bytesPlanned != null
+                        ? Number(details.bytesPlanned)
+                        : this._state.sync.totals.bytesPlanned
+                },
+                current: null,
+                lastError: null
+            }
+        });
+        // 🔔 Flush eventuale progress in coda
+        this.#flushProgressNow();
+        this._log('success', '✅ SDK-Obs: Sincronizzazione completata.');
+        this._bus.emit('sync:end', {
+            details,
+            state: this._state.sync,
+            queue: this.getQueueSummary()
+        });
+        // 🔄 Torna idle dopo un tick (la UI vede prima finalize al 100%)
+        setTimeout(() => {
+            if (!this._state.sync.active) {
+                this._patchState({ sync: { phase: 'idle' } });
+            }
+        }, 300);
+    }
+
+    /**
+     * ⚠️ SYNC_RETRY (rete assente / instabile)
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #handleSyncRetry(data) {
+        this._patchState({
+            sync: {
+                active: false,
+                phase: 'retry_wait',
+                lastError: {
+                    code: 'SYNC_RETRY',
+                    message: (data && data.message) || 'Rete assente o instabile. In attesa di riconnessione.'
+                }
+            }
+        });
+        this._log('warn', '⚠️ SDK-Obs: Sync in retry_wait (rete).');
+        this._bus.emit('sync:retry', {
+            reason: data,
+            queue: { ...this._state.sync.queue },
+            state: this._state.sync
+        });
+    }
+
+    /**
+     * 🔐 VAULT_STATUS_RESULT
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #handleVaultStatus(data) {
+        this._patchState({
+            vault: {
+                configured: Boolean(data.configured),
+                unlocked: Boolean(data.unlocked),
+                remainingSessionMs: Number.isFinite(data.remainingMs) ? data.remainingMs : this._state.vault.remainingSessionMs,
+                prfLocked: Boolean(data.prfLocked),
+                pinAttemptsLeft: Number.isFinite(data.pinAttemptsLeft) ? data.pinAttemptsLeft : this._state.vault.pinAttemptsLeft,
+                prfAttemptsLeft: Number.isFinite(data.prfAttemptsLeft) ? data.prfAttemptsLeft : this._state.vault.prfAttemptsLeft
+            }
+        });
+        if (Number.isFinite(data.maxVaultIdleMs) && this.hostSdk && this.hostSdk.vaultManager) {
+            try {
+                this.hostSdk.vaultManager.syncMaxIdleFromVault(data.maxVaultIdleMs);
+            } catch (_) {}
+        }
+        this.#syncVaultTimersFromHost();
+        this._bus.emit('vault:status', this._state.vault);
+    }
+
+    /**
+     * 📤 Aggiornamento outbox (status o push OUTBOX_CHANGED).
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #handleOutbox(data) {
+        const src = data.outbox && typeof data.outbox === 'object' ? data.outbox : data;
+        this._patchState({
+            outbox: {
+                enabled: src.enabled !== false,
+                pending: this.#num(src.pending, this._state.outbox.pending),
+                inFlight: this.#num(src.inFlight, this._state.outbox.inFlight),
+                sent: this.#num(src.sent, this._state.outbox.sent),
+                failed: this.#num(src.failed, this._state.outbox.failed),
+                deferred: this.#num(src.deferred, this._state.outbox.deferred),
+                nextAttemptAt: src.nextAttemptAt != null ? Number(src.nextAttemptAt) : this._state.outbox.nextAttemptAt,
+                items: Array.isArray(src.items) ? src.items.slice(0, 20) : this._state.outbox.items
+            }
+        });
+        this._bus.emit('outbox:changed', {
+            pending: this._state.outbox.pending,
+            inFlight: this._state.outbox.inFlight,
+            failed: this._state.outbox.failed,
+            deferred: this._state.outbox.deferred,
+            sent: this._state.outbox.sent,
+            outbox: { ...this._state.outbox }
+        });
+    }
+
+    /**
+     * 🧭 Applica payload OPERATIONAL_STATUS_RESULT (merge selettivo).
+     * @private
+     * @param {Object} data
+     * @returns {void}
+     */
+    #applyOperationalPayload(data) {
+        if (!data || typeof data !== 'object') return;
+        if (data.sync) this._patchState({ sync: data.sync });
+        if (data.outbox) this.#handleOutbox({ outbox: data.outbox });
+        if (data.vault) this._patchState({ vault: data.vault });
+        if (data.cache) this._patchState({ cache: data.cache });
+        if (data.runtime) this._patchState({ runtime: data.runtime });
+        if (data.security) this._patchState({ security: data.security });
+        if (Number.isFinite(data.schemaVersion)) {
+            this._patchState({ schemaVersion: data.schemaVersion });
+        }
+        this._refreshRuntimeSwState();
+        this.#syncVaultTimersFromHost();
+        this._bus.emit('health:update', {
+            level: 'ok',
+            issues: [],
+            state: this.#cloneState(),
+            generatedAt: Date.now(),
+            source: 'operational_status'
+        });
+    }
+
+    /**
+     * 🎚️ Coalescing eventi sync:progress.
+     * @private
+     * @param {Object} payload
+     * @returns {void}
+     */
+    #throttleProgressEmit(payload) {
+        this._pendingProgressPayload = payload;
+        const now = Date.now();
+        const elapsed = now - this._lastProgressEmitAt;
+        if (elapsed >= this.progressThrottleMs) {
+            this.#flushProgressNow();
+            return;
+        }
+        if (!this._progressFlushTimer) {
+            this._progressFlushTimer = setTimeout(() => {
+                this._progressFlushTimer = null;
+                this.#flushProgressNow();
+            }, Math.max(0, this.progressThrottleMs - elapsed));
+        }
+    }
+
+    /**
+     * 📣 Flush immediato progress verso la GUI.
+     * @private
+     * @returns {void}
+     */
+    #flushProgressNow() {
+        if (!this._pendingProgressPayload) return;
+        this._lastProgressEmitAt = Date.now();
+        const payload = this._pendingProgressPayload;
+        this._pendingProgressPayload = null;
+        this._bus.emit('sync:progress', payload);
+    }
+
+    /**
+     * 🔢 Helper numero finito con fallback.
+     * @private
+     * @param {*} v
+     * @param {number} fallback
+     * @returns {number}
+     */
+    #num(v, fallback) {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : (Number.isFinite(fallback) ? fallback : 0);
+    }
+
+    /**
+     * 📨 Invia comando generico al SW e attende COMMAND_RESULT (se supportato).
+     * @private
+     * @param {string} type
+     * @param {Object} [extra]
+     * @param {string} [logTag]
+     * @returns {Promise<CommandResult>}
+     */
+    async #postCommand(type, extra = {}, logTag = '') {
+        if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
+            return {
+                ok: false,
+                code: 'NO_CONTROLLER',
+                message: 'Service Worker controller non attivo.',
+                state: this.#cloneState()
+            };
+        }
+        const requestId = this.#nextRequestId();
+        const result = await new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                this._pendingStatus.delete(requestId);
+                // ⏱️ Molti comandi sono fire-and-forget: timeout ≠ fallimento duro
+                resolve({ type: 'COMMAND_RESULT', success: true, timedOut: true, requestId });
+            }, this.statusTimeoutMs);
+            this._pendingStatus.set(requestId, {
+                resolve,
+                timer
+            });
+            try {
+                navigator.serviceWorker.controller.postMessage({
+                    type,
+                    requestId,
+                    ...extra
+                });
+            } catch (err) {
+                clearTimeout(timer);
+                this._pendingStatus.delete(requestId);
+                resolve({
+                    type: 'COMMAND_RESULT',
+                    success: false,
+                    error: err && err.message ? err.message : 'postMessage failed',
+                    requestId
+                });
+            }
+        });
+
+        const ok = result && (result.success !== false) && !result.error;
+        if (logTag) {
+            this._log(ok ? 'info' : 'warn', `🎮 SDK-Obs: comando ${type} → ${ok ? 'ok' : 'ko'}`);
+        }
+        // 🔄 Dopo un comando, prova un refresh soft
+        if (ok) {
+            try { await this.#pullSwOperationalStatus(); } catch (_) {}
+        }
+        return {
+            ok: Boolean(ok),
+            code: result && result.code ? String(result.code) : (ok ? 'OK' : 'ERROR'),
+            message: result && result.error ? String(result.error) : (ok ? 'Comando accettato.' : 'Comando fallito.'),
+            state: this.#cloneState()
+        };
+    }
+
+    /**
+     * 🧭 Richiede OPERATIONAL_STATUS al SW e applica il risultato.
+     * @private
+     * @returns {Promise<Object|null>}
+     */
+    async #pullSwOperationalStatus() {
+        if (!('serviceWorker' in navigator)) return null;
+        try {
+            await navigator.serviceWorker.ready;
+        } catch (_) {
+            return null;
+        }
+        if (!navigator.serviceWorker.controller) {
+            this._refreshRuntimeSwState();
+            return null;
+        }
+        const requestId = this.#nextRequestId();
+        const data = await new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                this._pendingStatus.delete(requestId);
+                resolve(null);
+            }, this.statusTimeoutMs);
+            this._pendingStatus.set(requestId, { resolve, timer });
+            try {
+                navigator.serviceWorker.controller.postMessage({
+                    type: 'GET_OPERATIONAL_STATUS',
+                    requestId
+                });
+            } catch (_) {
+                clearTimeout(timer);
+                this._pendingStatus.delete(requestId);
+                resolve(null);
+            }
+        });
+        if (data && data.type === 'OPERATIONAL_STATUS_RESULT') {
+            this.#applyOperationalPayload(data);
+            return data;
+        }
+        return data;
+    }
+
+    /**
+     * 🆔 Genera requestId univoco per correlare le risposte IPC.
+     * @private
+     * @returns {string}
+     */
+    #nextRequestId() {
+        this._reqSeq += 1;
+        const rand = (typeof crypto !== 'undefined' && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : String(Math.random()).slice(2);
+        return `obs-${Date.now()}-${this._reqSeq}-${rand}`;
+    }
+}
+
+/* ============================================================================
+ * 🧰 HELPER DI INTEGRAZIONE RAPIDA CON HOST SDK
+ * ========================================================================== */
+
+/**
+ * 🔗 Collega PanzerObservabilitySDK a un’istanza PanzerSDK già esistente.
+ * - Inoltra onLogMessage
+ * - Espone `hostSdk.observability`
+ * - Opzionale: avvolge il bridge messaggi se `wireMessages=true`
+ *
+ * @param {Object} hostSdk - Istanza PanzerSDK (con vaultManager, onLogMessage, …)
+ * @param {Object} [options] - Opzioni del costruttore Observability (+ wireMessages)
+ * @returns {PanzerObservabilitySDK}
+ *
+ * @example
+ * const obs = attachObservability(panzerSdk, { scope: '/', wireMessages: true });
+ * obs.on('sync:progress', (p) => {
+ *   console.log('Rimanenti:', p.queue.pendingDownloads);
+ * });
+ */
+export function attachObservability(hostSdk, options = {}) {
+    const obs = new PanzerObservabilitySDK({
+        ...options,
+        hostSdk,
+        onLogMessage: options.onLogMessage || (hostSdk && hostSdk.onLogMessage) || (() => {})
+    });
+    obs.attach();
+
+    if (hostSdk && typeof hostSdk === 'object') {
+        hostSdk.observability = obs;
+    }
+
+    // 📡 Se richiesto, non si intercetta il bridge host: si documenta ingestSwMessage
+    // L’integratore può chiamare obs.ingestSwMessage(event) dal proprio _boundMessage.
+    if (options.wireMessages === true && hostSdk && typeof hostSdk === 'object') {
+        const prev = hostSdk._obsIngestHook;
+        hostSdk._obsIngestHook = (event) => {
+            try { obs.ingestSwMessage(event); } catch (_) {}
+            if (typeof prev === 'function') prev(event);
+        };
+        obs._log('info', '🔗 SDK-Obs: hook ingest disponibile su hostSdk._obsIngestHook — richiamarlo dal bridge SW.');
+    }
+
+    return obs;
+}
+
+/**
+ * 🧪 Utility: formatta un riepilogo umano delle code per label UI.
+ * @param {PanzerObservabilitySDK} obs
+ * @returns {string}
+ *
+ * @example
+ * "⬇️ 12 da scaricare · 🚀 3 in volo · 📤 2 da inviare"
+ */
+export function formatQueueLabel(obs) {
+    if (!obs || typeof obs.getQueueSummary !== 'function') return '';
+    const q = obs.getQueueSummary();
+    const parts = [];
+    parts.push(`⬇️ ${q.downloads.pendingDownloads} da scaricare`);
+    if (q.downloads.inFlightDownloads > 0) {
+        parts.push(`🚀 ${q.downloads.inFlightDownloads} in volo`);
+    }
+    if (q.downloads.failedDownloads > 0) {
+        parts.push(`❌ ${q.downloads.failedDownloads} falliti`);
+    }
+    if (q.downloads.retryQueue > 0) {
+        parts.push(`🔄 ${q.downloads.retryQueue} in retry`);
+    }
+    parts.push(`📤 ${q.uploads.pending} da inviare`);
+    if (q.uploads.inFlight > 0) {
+        parts.push(`📬 ${q.uploads.inFlight} in invio`);
+    }
+    if (q.uploads.failed > 0) {
+        parts.push(`💥 ${q.uploads.failed} upload falliti`);
+    }
+    return parts.join(' · ');
+}
+
