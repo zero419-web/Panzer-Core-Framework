@@ -14,10 +14,10 @@
 
 ***
 
-![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v7.x+-1f4e79)
+![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v8.x+-1f4e79)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg" width="180" alt="Core Logo - Panzer v7.x+">
+  <img src="https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg" width="180" alt="Core Logo - Panzer v8.x+">
 </p>
 
 <h1 align="center">🏗️ PANZER SDK & CORE FRAMEWORK</h1>
@@ -27,7 +27,7 @@
   <img src="https://img.shields.io/badge/📊_PANZER_APP-v2.4.7.0-2563eb" alt="App Badge">
   <img src="https://img.shields.io/badge/🔒👁️_SANDBOX_VIEWER-v1.6.4.0-6d28d9" alt="Sandbox Viewer Badge">
   <img src="https://img.shields.io/badge/🔬🧬_TOOL_FORENSE_PANZER-v4.5-0f766e" alt="Panzer Forensic Tool Badge">
-  <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v7.9.66+-4f4f00" alt="Core Badge">
+  <img src="https://img.shields.io/badge/⚙️🪖_CORE_PANZER-v8.0.0+-4f4f00" alt="Core Badge">
   <img src="https://img.shields.io/badge/RefArch-📱_PWA_x_PA-af0000" alt="RefArch Badge">
   <img src="https://img.shields.io/badge/Licenza-🇪🇺_EUPL_v1.2-0055a5" alt="License Badge">
 </p>
@@ -36,7 +36,7 @@
   <summary>💡 <strong>Cosa puoi testare nella demo live</strong></summary>
 <br>
 
-* **🌐 La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬 (con contatore biometrico dedicato non distruttivo da 9 tentativi, intervallo minimo anti-hammering di 500 ms, gestione `prfLocked` e sospensione temporanea senza distruzione del caveau), gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** con ECC `RS(28, 22)` + `CRC32` ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto, il **Break Tool (sperimentale)** per test controllati di interruzione/breakpoint e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](/PANZER_ANALISI_FORENSE_DEMO.html) `v4.x` ) con **auto-calibrazione prospettica** (`detectScreenQuad` / `calibratePerspective` / `gridStrengthSquare`), catena di aggancio reticolo/foto/tessere, residuo *High-Pass* con riquadro verde e modale dettaglio tag `openTagModal`, validazione formati/magic bytes/fallback decodifica e calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`🖥️ Rileva PC` o selezione manuale).
+* **🌐 La demo live permette di testare immediatamente:** la Resilienza di rete, la Modalità Bunker 🗄️, la simulazione Lie-Fi 🤥🛜, lo sblocco tramite **PIN o WebAuthn PRF / Passkey** 🔐🧬 (con contatore biometrico dedicato non distruttivo da 9 tentativi, intervallo minimo anti-hammering di 500 ms, gestione `prfLocked` e sospensione temporanea senza distruzione del caveau), gli avvisi dedicati di **chiusura Caveau**, **inattività / limite massimo di consultazione del visore**, la consultazione isolata dei documenti nel visore sandbox 🔒👁️ (con **PDF.js** confinato nell'`iframe` sandboxato, canale `MessageChannel` autenticato, **watermark forense 64×64** con ECC `RS(28, 22)` + `CRC32` ancorato al `DEV-ID` e kill-switch anti-tampering DOM), il Download 📥 simultaneo delle risorse dal Manifesto, lo **Smart Upload** 📤 (coda moduli cifrata con chiave effimera, invio anche a caveau chiuso, retry finché HTTP 200), il **Break Tool (sperimentale)** per test controllati di interruzione/breakpoint e la **verifica forense offline** ([`PANZER_ANALISI_FORENSE_DEMO.html`](/PANZER_ANALISI_FORENSE_DEMO.html) `v4.x` ) con **auto-calibrazione prospettica** (`detectScreenQuad` / `calibratePerspective` / `gridStrengthSquare`), catena di aggancio reticolo/foto/tessere, residuo *High-Pass* con riquadro verde e modale dettaglio tag `openTagModal`, validazione formati/magic bytes/fallback decodifica e calcolo/confronto del `DEV-ID` da PIN + parametri dispositivo (`🖥️ Rileva PC` o selezione manuale).
 
 </details>
 
@@ -187,7 +187,7 @@ K9#mP2$vL8@xQ4!zR7&wN3*tY6^bH1+j
 ```mermaid
 flowchart TD
     User([👮‍♂️ Operatore PA]) -->|PIN / Passkey PRF| UI[🖥️ Dashboard App & SDK<br/>app.js v2.4.7.0 / SDK.js v2.4.0.0]
-    UI -->|PostMessage IPC<br/>Origin & Path Guard| SW{⚙️ Core Engine<br/>ServiceWorker.js v7.9.66+}
+    UI -->|PostMessage IPC<br/>Origin & Path Guard| SW{⚙️ Core Engine<br/>ServiceWorker.js v8.0.0+}
     
     SW -->|Fetch Interception| Net{🌐 Rete / Lie-Fi}
     Net -->|Online| Server[(🏛️ Server / Repository Ente)]
@@ -349,7 +349,7 @@ location ~* \.(webmanifest|js)$ {
 
 - 📦 1. Componenti da Includere nello Scope
 
-   * **`ServiceWorker.js`** (`v7.9.66+`): intercetta il traffico, gestisce il caveau cifrato, la verifica forense `SW Forensics v5.7` con decodifica streaming multi-chunk PDF, catene di filtri ordinate (`ASCIIHexDecode`, `ASCII85Decode`, `RunLengthDecode`, `LZWDecode`, `FlateDecode` con gestione alias/offuscamenti e limite `MAX_OUTPUT_BYTES`), controllo token-safe (`/js` tramite `isPdfNameToken` / `pdfShortPatterns`), normalizzazione MIME `svg+xml` → `svg` e override su firma `%PDF-`, la politica DNA PDF configurabile (`CONFIG.minSizeMap.pdf` con `rejectUndecodableFilters`, `rejectOnDecompressFailure`, `rejectSignedIfUndecodable` e `rejectOnInspectionLimit`), il ramo firma digitale `PAdES / CAdES / P7M`, gli helper PRF centralizzati con anti-hammering (`CONFIG.PRF_MIN_INTERVAL_MS`, `getMaxPrfAttempts`, `getPrfMinIntervalMs`, `touchPrfAttemptGate`, `GET_PRF_CONFIG` con `prfLocked`, `REPORT_PRF_FAILURE`), l'unificazione del lockout PIN via `registerPinFailure` in `getStoredKey`, l'epoca atomica di sync (`activeSyncId`), la serializzazione critica (`enqueuePinOperation`, `globalPlaceholderPromise`), la separazione errori PIN/PRF con contatore biometrico dedicato (`MAX_PRF_ATTEMPTS = 9`), il timer attivo `sessionExpiryTimer` + `vaultLockEpoch` e verifiche anti-CSRF su `fetch`, il filtro online selettivo a caveau chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`), la pagina di sblocco con nonce CSP, il ripristino chiave via `sessionKeyStore` e la continuità della chiave dedicata durante i download massivi di sync (`performSync` / `smartDownload` / `encryptBlob`).
+   * **`ServiceWorker.js`** (`v8.0.0+`): intercetta il traffico, gestisce il caveau cifrato, la verifica forense `SW Forensics v5.7` con decodifica streaming multi-chunk PDF, catene di filtri ordinate (`ASCIIHexDecode`, `ASCII85Decode`, `RunLengthDecode`, `LZWDecode`, `FlateDecode` con gestione alias/offuscamenti e limite `MAX_OUTPUT_BYTES`), controllo token-safe (`/js` tramite `isPdfNameToken` / `pdfShortPatterns`), normalizzazione MIME `svg+xml` → `svg` e override su firma `%PDF-`, la politica DNA PDF configurabile (`CONFIG.minSizeMap.pdf` con `rejectUndecodableFilters`, `rejectOnDecompressFailure`, `rejectSignedIfUndecodable` e `rejectOnInspectionLimit`), il ramo firma digitale `PAdES / CAdES / P7M`, gli helper PRF centralizzati con anti-hammering (`CONFIG.PRF_MIN_INTERVAL_MS`, `getMaxPrfAttempts`, `getPrfMinIntervalMs`, `touchPrfAttemptGate`, `GET_PRF_CONFIG` con `prfLocked`, `REPORT_PRF_FAILURE`), l'unificazione del lockout PIN via `registerPinFailure` in `getStoredKey`, l'epoca atomica di sync (`activeSyncId`), la serializzazione critica (`enqueuePinOperation`, `globalPlaceholderPromise`), la separazione errori PIN/PRF con contatore biometrico dedicato (`MAX_PRF_ATTEMPTS = 9`), il timer attivo `sessionExpiryTimer` + `vaultLockEpoch` e verifiche anti-CSRF su `fetch`, il filtro online selettivo a caveau chiuso (`CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY`), la pagina di sblocco con nonce CSP, il ripristino chiave via `sessionKeyStore` e la continuità della chiave dedicata durante i download massivi di sync (`performSync` / `smartDownload` / `encryptBlob`).
 
    * **`js/SDK.js`** (`v2.4.0.0` / `VaultManager v1.2.3`): bridge client (ES6) per la registrazione del Service Worker, i timer/lock lato client (`INACTIVITY_LIMIT_MS`, `BACKGROUND_LOCK_MS`, `VIEWER_IDLE_MS`), l'allineamento PRF end-to-end (`_getPrfConfigFromSW`, `getPrfConfig`, `_sendPrfUnlockToSW`, `_reportPrfFailureToSW` e esito strutturato `unlockVaultWithFallback`) e la gestione delle sessioni.
 
@@ -521,7 +521,7 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 <br>
 
 <details>
-<summary><strong>🔹 1. Espandi Core Engine ( `ServiceWorker.js` - v7.9.66+ )</strong></summary>
+<summary><strong>🔹 1. Espandi Core Engine ( `ServiceWorker.js` - v8.0.0+ )</strong></summary>
 <br>
 
 - **🔐🔑 Pin-Protected & PRF Key Wrapping (`PBKDF2` / `HKDF` + `AES-GCM 256-bit`):** <br> La Master Key è protetta a riposo su IndexedDB (`PWA_Vault`) tramite `wrapped_master_key` derivato dal PIN (`CONFIG.PBKDF2_PIN_Iterations: 900000, iterazioni PBKDF2, SHA-256`, con validazione robustezza PIN `validateNonTrivialPin` tra 16 e 32 caratteri e lockout unificato via `registerPinFailure` in `getStoredKey`) e supporta l'associazione opzionale di una credenziale **WebAuthn PRF** (`prf_wrapped_master_key` derivata via `HKDF-SHA256` con dominio `PANZER_WEBAUTHN_PRF_KEK_V1` e salt casuale), con separazione esplicita degli errori PIN/PRF, helper centralizzati anti-hammering (`CONFIG.PRF_MIN_INTERVAL_MS`, `getMaxPrfAttempts`, `getPrfMinIntervalMs`, `touchPrfAttemptGate`, `GET_PRF_CONFIG` con `prfLocked`, `REPORT_PRF_FAILURE`), contatore biometrico non distruttivo (`MAX_PRF_ATTEMPTS = 9`), blocco anti-sovrascrittura su setup già configurato, bonifica RAM garantita in `finally` e slicing esatto delle viste (`byteOffset` / `byteLength`).
@@ -539,6 +539,9 @@ Il sistema si compone di tre livelli integrati: il **Service Worker (`ServiceWor
 - **🛡️📴 Offline Bunker Mode, Canary Loopback, Pagina di Sblocco & Emergency Wipe:** <br> Verifica tramite test canarino (`CONFIG.vaultCanaryText`: `'KANARY_OK_PANZER_KEY'`, con bonifica in `finally` dei relativi buffer), pagina di sblocco HTML (`generateUnlockPage` v2.5) tematica (`UI_THEME.unlock` / `SET_UI_THEME`) con verifica sessione offline prima del form PIN, nonce CSP casuale (`default-src 'none'`) e gestione `prfLocked` / `REPORT_PRF_FAILURE`, fallback di cortesia (`generateErrorPage` v2.5) tematico con segnalazione email a nonce monouso, tolleranza ai fallimenti temporanei e, in caso di violazione confermata o 3 tentativi errati di PIN, attivazione della distruzione totale (*Tabula Rasa ☢️*): azzeramento chiavi e buffer in RAM (`globalPlaceholderBlob`, `globalPlaceholderPromise`), cancellazione di `Cache Storage` (`PA_PANZER_ENGINE_v7.9.66` / `user_PA_PANZER_ENGINE_v7.9.66` via `await CoreAssets_Destroy_Caches()`) e `indexedDB.deleteDatabase("PWA_Vault")`.
 
 - **🔀📡 Architettura di Instradamento, Cache Hit Layer & Security Headers (`injectSecurityHeaders`):** <br> Instradamento compartimentato su `mainCache` (`Bunker` cifrato) e `userCache` (`Magazzino` con TTL, whitelist rigida `userCacheAllowedExt` e impronta vincolata a contesto/salt `PANZER_USERCACHE_SALT_V1` / `X-PWA-Hash`), bonifica ordinata dei buffer decifrati su cache hit, varianti immagine e placeholder, discriminazione mirata `isVaultError` (`VAULT_LOCKED_NO_KEY`), fallback HTML coerente (`generateErrorPage`), gestione `HEAD` su `503` e iniezione automatica delle intestazioni HTTP difensive (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `X-XSS-Protection` e CSP base) con gestione esplicita di `204`/`304` e guardia su `response.bodyUsed`.
+
+
+- **📤🔐 Smart Upload / RET_DB (`PANZER_FETCH_LAYER`, `PANZER_CRYPTO_TRANSFER`, `PANZER_SYNC_LAYER` — v8.0.0+):** <br> Intercettazione POST moduli (`/api/submit-modulo`, `/api/secure-submit`, `__panzer_smart_upload`), cifratura con **chiave effimera upload** (`uploadEphemeralKey` / `ensureUploadEphemeralKey`, AES-GCM 256-bit non estraibile, indipendente dalla Master Key del caveau, material ripristinabile da IndexedDB con TTL 12h), stivaggio in Bunker con `X-PWA-LOCKED-UPLOAD: TRUE` e `X-PWA-UPLOAD-KEY: EPHEMERAL`, risposta **202 `OFFLINE_QUEUED`** se offline o server non pronto. Trans-cifratura Zero-Trust: handshake `api/crypto-handshake` → session key server → `api/secure-upload` con `X-PWA-Transfer-Token`, bonifica RAM (`.fill(0)`) nel `finally`. **Cancellazione della risorsa solo su HTTP 200**; su 404/5xx/timeout/rete il record resta in coda e viene ritentato via Background Sync (`RET_DB_UPLOAD`), evento `online` e dopo sblocco PIN. Svuotamento coda **anche a caveau chiuso**. Telemetria client `UPLOAD_PROGRESS` (`sent` / `total` / `vaultUrl`). Parallelismo adattivo tramite `getNetworkProfile()`.
 
 - **✉️↔️📬 Canale IPC PostMessage Hardened:** <br> Origin guard (`event.origin === self.origin`), verifica coerente dell'origine sui messaggi in ingresso, lista esplicita dei comandi autorizzati (`ALLOWED_IPC_TYPES`: `INIT_DB`, `LOCK_VAULT`, `SUBMIT_PIN`, `CHANGE_PIN`, `CHECK_VAULT_STATUS`, `GET_PRF_CONFIG`, `UNLOCK_PRF`, `REGISTER_PRF`, `REPORT_PRF_FAILURE`), coda mutex FIFO `enqueuePinOperation` su mutazioni di stato/PIN/PRF, `validateAndSanitizeAssetPath` (`MAX_PATH_LENGTH = 400`, anti-SSRF e anti-path traversal), controllo anticipato `MAX_ALLOWED_ASSETS = 500` con emissione `SYNC_RETRY` e `universalScanner` (`MAX_NODES_LIMIT = 999`, profondità max 12).
 
