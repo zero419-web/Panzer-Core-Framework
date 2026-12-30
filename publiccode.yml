@@ -2,8 +2,8 @@ publiccodeYmlVersion: 0.7.0
 name: Panzer-Core-Framework
 url: https://github.com/zero419-web/Panzer-Core-Framework
 landingURL: https://zero419-web.github.io/Panzer-Core-Framework/
-softwareVersion: 8.0.0
-releaseDate: 2026-12-29
+softwareVersion: 8.0.3
+releaseDate: 2026-12-30
 logo: https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/Panzer-Core-Framework_Logo_PA.svg
 platforms:
   - web
@@ -51,6 +51,12 @@ description:
       protetta. L'SDK espone un layer di osservabilità allineato al Core
       (download ancora da completare, progresso sync, snapshot operativo via
       IPC) così da pilotare qualsiasi interfaccia grafica senza polling invasivo.
+
+      Lo Smart Upload conserva i verbali in uscita in una coda cifrata
+      (IndexedDB) e li rimuove solo dopo la ricevuta del gateway. L'invio usa
+      un handshake con chiave di sessione effimera e può proseguire a caveau
+      chiuso tramite un accesso temporaneo alla chiave tenuto in RAM, finché il
+      browser mantiene attivo il Service Worker.
     features:
       - Blueprint Zero-Trust per operatori PA sul campo (Polizia Locale,
         Protezione Civile, Sanità, Controlli).
@@ -69,6 +75,8 @@ description:
       - Watermark forense nascosto a matrice 64x64 su atti e pagine rasterizzate
         per la tracciabilità delle fughe, con tool di analisi forense offline e
         audit Break-Glass PIN per recupero e verifica del DEV-ID.
+      - Smart Upload con coda cifrata, handshake a chiave effimera, ricevuta di
+        consegna, gateway PHP e invio a caveau chiuso.
   en:
     shortDescription: Zero-Trust & Zero-Dependency security blueprint for PA field
       operators with Offline-First PWA, encrypted vault, and isolated Sandbox
@@ -101,6 +109,12 @@ description:
       The SDK adds an observability layer aligned with the Core (remaining
       downloads, sync progress, operational snapshot over IPC) so any UI can
       bind without invasive polling.
+
+      Smart Upload keeps outgoing reports in an encrypted queue (IndexedDB) and
+      removes them only after a gateway receipt. Delivery uses a handshake with
+      an ephemeral session key and can continue while the vault is locked,
+      through temporary in-RAM access to the key, for as long as the browser
+      keeps the Service Worker alive.
     features:
       - Zero-Trust security blueprint for PA field operators (Police, Civil
         Protection, Healthcare, Inspections).
@@ -119,6 +133,8 @@ description:
       - Hidden 64x64 forensic watermark on rendered records and pages for leak
         attribution, paired with an offline forensic analysis and Break-Glass
         PIN audit tool for payload recovery and DEV-ID verification.
+      - Smart Upload with encrypted queue, ephemeral-key handshake, delivery
+        receipt, PHP gateway, and sending while the vault is locked.
 legal:
   license: EUPL-1.2
   mainCopyrightOwner: Valentino Aglianò
