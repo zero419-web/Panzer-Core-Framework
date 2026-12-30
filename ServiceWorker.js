@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v7.9.66+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v8.0.3 ( v2.x SDK ⛓️ )
  * Fix: 666
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
@@ -87,9 +87,9 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v7.9.66',
+    cacheName:      'PA_PANZER_ENGINE_v8.0.2_SOP3',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v7.9.66',
+    userCacheName: 'user_PA_PANZER_ENGINE_v8.0.2_SOP3',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -126,8 +126,24 @@ const CONFIG = {
         'UNLOCK_PRF',
         'REGISTER_PRF',
         'REPORT_PRF_FAILURE',
-        'SET_UI_THEME'
+        'SET_UI_THEME',
+        'SEAL_RECORD',
+        'OPEN_RECORD',
+        'OUTBOX_ENQUEUE',
+        'OUTBOX_FLUSH',
+        'OUTBOX_LIST'
     ],
+    // 📤 Smart Upload (Capitolo 7): coda cifrata dei verbali in uscita
+    outbox: {
+        // false = il server riceve lo stesso formato di oggi su api/index.php
+        // true  = handshake + ricifratura del Capitolo 7 (richiede il gateway PHP)
+        handshake: true,
+        endpoint: 'api/index.php',
+        handshakeUrl: 'api/crypto-handshake',
+        secureUrl: 'api/secure-upload',
+        maxBytes: 50 * 1024 * 1024,
+        syncTag: 'RET_DB_UPLOAD'
+    },
     // 📦🔓 Magazzino (user cache) abilitato. false = solo Bunker cifrato: nessuna lettura/scrittura/match su userCache
     // (le entry eventualmente già presenti vengono purgate al prossimo activate / check TTL).
     userCacheEnabled: true,
@@ -2193,6 +2209,7 @@ let activeCoreAssets = [
     BASE_PATH,
     BASE_PATH + 'index.html'
 ];
+// (l'elenco completo arriva dalla pagina con INIT_DB)
 
 /**
  * 🔗 FLUSSI: Normalizzatore Strict degli URI Telematici.
@@ -4285,6 +4302,41 @@ const handleIpcInitDb = async (payload) => {
 Object.freeze(handleIpcInitDb);
 
 /**
+ * 🗃️🔐 Cifratura / decifratura dei record applicativi (pratiche di sopralluogo e allegati)
+ * con la Master Key del caveau (AES-GCM 256). La chiave non lascia mai il Service Worker.
+ * L'identificativo del record è usato come AAD: un blocco cifrato non può essere spostato
+ * su un altro record. A caveau chiuso la richiesta è rifiutata con `VAULT_LOCKED`.
+ */
+const handleIpcRecord = async (mode, payload, source) => {
+    const { requestId, recordKey, buffer, iv } = payload;
+    const reply = (body, transfer) => source?.postMessage({ type: 'RECORD_RESULT', requestId, ...body }, transfer || []);
+    try {
+        if (typeof requestId !== 'string' || typeof recordKey !== 'string' || recordKey.length > 120 ||
+            !(buffer instanceof ArrayBuffer) || buffer.byteLength > 80 * 1024 * 1024) {
+            reply({ success: false, error: 'BAD_REQUEST' });
+            return;
+        }
+        if (!(await ensureUnlockedOrRestoreSession())) {
+            reply({ success: false, error: 'VAULT_LOCKED' });
+            return;
+        }
+        const additionalData = new TextEncoder().encode('sopralluoghi:v1:' + recordKey);
+        if (mode === 'seal') {
+            const newIv = crypto.getRandomValues(new Uint8Array(12));
+            const out = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: newIv, additionalData }, encryptionKey, buffer);
+            new Uint8Array(buffer).fill(0);
+            reply({ success: true, buffer: out, iv: newIv }, [out]);
+        } else {
+            const out = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(iv), additionalData }, encryptionKey, buffer);
+            reply({ success: true, buffer: out }, [out]);
+        }
+    } catch (_) {
+        reply({ success: false, error: mode === 'seal' ? 'SEAL_FAILED' : 'OPEN_FAILED' });
+    }
+};
+Object.freeze(handleIpcRecord);
+
+/**
  * 📡🔀 Router centrale dei comandi IPC: smista ciascun messaggio validato al relativo
  * handler modulare isolato.
  * @param {Object} eventDataSnapshot - Snapshot immutabile del payload IPC ricevuto.
@@ -4294,6 +4346,7 @@ Object.freeze(handleIpcInitDb);
 const dispatchIpcCommand = async (eventDataSnapshot, source) => {
     switch (eventDataSnapshot.type) {
         case 'LOCK_VAULT':
+            try { await smartUpload.arm(); } catch (_) {} // lasciapassare pronto prima del blocco
             await handleIpcLockVault();
             return;
         case 'CHECK_VAULT_STATUS':
@@ -4320,6 +4373,12 @@ const dispatchIpcCommand = async (eventDataSnapshot, source) => {
         case 'INIT_DB':
             await handleIpcInitDb(eventDataSnapshot);
             return;
+        case 'SEAL_RECORD':
+            await handleIpcRecord('seal', eventDataSnapshot, source);
+            return;
+        case 'OPEN_RECORD':
+            await handleIpcRecord('open', eventDataSnapshot, source);
+            return;
         case 'SET_UI_THEME':
             try {
                 if (typeof applyUiTheme === 'function') {
@@ -4334,6 +4393,266 @@ const dispatchIpcCommand = async (eventDataSnapshot, source) => {
 Object.freeze(dispatchIpcCommand);
 
 /**
+ * 📤 SMART UPLOAD (Capitolo 7): coda cifrata, jitter, bonifica buffer e invio con conferma.
+ * La coda sta in un IndexedDB dedicato ('PANZER_Outbox'), non in Cache Storage: la purga di INIT_DB
+ * e il cambio di versione delle cache non cancellano i verbali non ancora inviati.
+ * Formato in chiaro di ogni record: [4 byte lunghezza meta][meta JSON {"dati":…}][corpo]
+ */
+const smartUpload = (() => {
+    const cfg = CONFIG.outbox;
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    const aad = (id) => enc.encode('outbox:v1:' + id);
+    const wipe = (b) => { try { if (b) new Uint8Array(b.buffer || b).fill(0); } catch (_) {} };
+
+    // Una transazione per operazione; `op` restituisce la richiesta di cui serve il risultato
+    const store = async (mode, op) => {
+        const db = await new Promise((res, rej) => {
+            const r = indexedDB.open('PANZER_Outbox', 1);
+            r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' });
+            r.onsuccess = () => res(r.result);
+            r.onerror = () => rej(r.error);
+        });
+        try {
+            return await new Promise((res, rej) => {
+                const tx = db.transaction('q', mode);
+                const req = op(tx.objectStore('q'));
+                tx.oncomplete = () => res(req.result);
+                tx.onerror = tx.onabort = () => rej(tx.error);
+            });
+        } finally {
+            db.close();
+        }
+    };
+
+    // Tocca il record solo se nel frattempo l'app non lo ha sostituito (stesso id, contenuto nuovo)
+    const settle = (item, apply) => store('readwrite', (s) => {
+        const req = s.get(item.id);
+        req.onsuccess = () => { if (req.result && req.result.rev === item.rev) apply(s); };
+        return req;
+    });
+
+    const broadcast = async (msg) => {
+        const list = await self.clients.matchAll({ type: 'window' });
+        list.forEach((c) => c.postMessage(msg));
+    };
+
+    // 🔑 Lasciapassare in RAM: la CryptoKey (non esportabile) resta chiusa in una funzione che sa aprire
+    // solo i record di questa coda. Si elimina a coda vuota, dopo LEASE_MS o con la bonifica d'emergenza.
+    const LEASE_MS = 60 * 60 * 1000;
+    let lease = null;
+
+    const forget = () => { lease = null; };
+    const leased = () => {
+        if (lease && Date.now() > lease.until) forget();
+        return lease;
+    };
+    const grant = () => {
+        const key = encryptionKey;
+        if (!key) return;
+        lease = {
+            until: Date.now() + LEASE_MS,
+            open: (item) => crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: item.iv, additionalData: aad(item.id) }, key, item.data)
+        };
+    };
+    // A caveau aperto rinnova il lasciapassare, se c'è qualcosa da spedire
+    const arm = async () => {
+        const items = await store('readonly', (s) => s.getAll());
+        if (items.length && (await ensureUnlockedOrRestoreSession())) grant();
+    };
+
+    const pack = (meta, body) => {
+        const m = enc.encode(JSON.stringify({ dati: meta }));
+        const out = new Uint8Array(4 + m.length + body.byteLength);
+        new DataView(out.buffer).setUint32(0, m.length, false);
+        out.set(m, 4);
+        out.set(new Uint8Array(body), 4 + m.length);
+        wipe(m);
+        return out;
+    };
+
+    const enqueue = async ({ id, buffer, contentType, headers }) => {
+        let plain = null;
+        try {
+            if (typeof id !== 'string' || !id || id.length > 120 ||
+                !(buffer instanceof ArrayBuffer) || buffer.byteLength > cfg.maxBytes) {
+                throw new Error('BAD_REQUEST');
+            }
+            if (!(await ensureUnlockedOrRestoreSession())) throw new Error('VAULT_LOCKED');
+            plain = pack({ contentType: contentType || 'application/json', headers: headers || {} }, buffer);
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const data = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv, additionalData: aad(id) }, encryptionKey, plain);
+            const rev = crypto.randomUUID();
+            await store('readwrite', (s) => s.put({
+                id, iv, data, rev, ts: Date.now(), attempts: 0, lastStatus: null
+            }));
+            grant();
+        } finally {
+            wipe(plain);
+            wipe(buffer);
+        }
+    };
+
+    const timeout = () => AbortSignal.timeout(getNetworkProfile(self.navigator).timeout * 1000);
+
+    const sendPlain = (id, meta, body) => {
+        const headers = new Headers(meta.headers);
+        headers.set('Content-Type', meta.contentType);
+        headers.set('X-PWA-Upload-Id', encodeURIComponent(id));
+        return fetch(BASE_PATH + cfg.endpoint, { method: 'POST', cache: 'no-store', headers, body, signal: timeout() });
+    };
+
+    // 🤝 Capitolo 7, sez. 5: chiave effimera e token monouso, ricifratura, conferma esplicita del gateway
+    const sendSecure = async (id, plain) => {
+        const uploadId = encodeURIComponent(id);
+        const hs = await fetch(BASE_PATH + cfg.handshakeUrl, {
+            method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: timeout()
+        });
+        if (!hs.ok) return hs;
+        const token = hs.headers.get('X-Session-Token') || '';
+        const { sessionKeyRaw } = await hs.json();
+        if (!/^[0-9a-f]{32}$/.test(token) || !/^[0-9a-f]{64}$/.test(sessionKeyRaw || '')) {
+            throw new Error('BAD_HANDSHAKE');
+        }
+        let raw = null;
+        let packed = null;
+        try {
+            raw = new Uint8Array(sessionKeyRaw.match(/.{2}/g).map((h) => parseInt(h, 16)));
+            const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt']);
+            wipe(raw);
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            // L'ID dell'invio è legato al tag GCM: se viene alterato in transito il server rifiuta
+            const out = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv, additionalData: enc.encode(uploadId) }, key, plain);
+            packed = new Uint8Array(12 + out.byteLength);
+            packed.set(iv);
+            packed.set(new Uint8Array(out), 12);
+            await waitTillIdle(50);
+            const res = await fetch(BASE_PATH + cfg.secureUrl, {
+                method: 'POST',
+                cache: 'no-store',
+                credentials: 'same-origin',
+                redirect: 'error',
+                headers: {
+                    'Content-Type': 'application/octet-stream',
+                    'X-PWA-Transfer-Token': token,
+                    'X-PWA-Upload-Id': uploadId
+                },
+                body: packed,
+                signal: timeout()
+            });
+            // Un 200 senza ricevuta del gateway non autorizza la cancellazione del record
+            if (res.ok && res.headers.get('X-PWA-Ack') !== uploadId) return new Response(null, { status: 502 });
+            return res;
+        } finally {
+            wipe(raw);
+            wipe(packed);
+        }
+    };
+
+    const sendOne = async (item) => {
+        let plain = null;
+        let status = 0;
+        try {
+            const open = await ensureUnlockedOrRestoreSession();
+            const pass = leased();
+            if (!open && !pass) return false;
+            plain = new Uint8Array(open
+                ? await crypto.subtle.decrypt(
+                    { name: 'AES-GCM', iv: item.iv, additionalData: aad(item.id) }, encryptionKey, item.data)
+                : await pass.open(item));
+            const len = new DataView(plain.buffer).getUint32(0, false);
+            const meta = JSON.parse(dec.decode(plain.subarray(4, 4 + len))).dati;
+
+            // Jitter: 250-600 ms casuali, come relayEnteRequest
+            await sleep(250 + (crypto.getRandomValues(new Uint16Array(1))[0] % 351));
+
+            const res = cfg.handshake
+                ? await sendSecure(item.id, plain)
+                : await sendPlain(item.id, meta, plain.subarray(4 + len));
+            status = res.status;
+            // Si cancella solo con conferma vera: un redirect (es. pagina di login) non vale
+            if (res.ok && !res.redirected) {
+                await settle(item, (s) => s.delete(item.id));
+                return true;
+            }
+        } catch (_) {
+            // rete, timeout o decifratura: il record resta in coda
+        } finally {
+            wipe(plain);
+        }
+        await settle(item, (s) => s.put({ ...item, attempts: item.attempts + 1, lastStatus: status }));
+        return false;
+    };
+
+    let running = null;
+    const flush = () => {
+        if (running) return running;
+        running = (async () => {
+            // Prima i record con meno tentativi: uno sempre rifiutato non blocca gli altri
+            await arm();
+            const open = await ensureUnlockedOrRestoreSession();
+            const all = await store('readonly', (s) => s.getAll());
+            // A caveau chiuso si parte solo con un lasciapassare valido
+            const queue = (open || leased() ? [...all] : [])
+                .sort((a, b) => a.attempts - b.attempts || a.ts - b.ts);
+            let sent = 0;
+            if (queue.length && (await checkRealOnline('fetch'))) {
+                for (let i = 0; i < queue.length;) {
+                    const chunk = queue.slice(i, i + getNetworkProfile(self.navigator).limit);
+                    i += chunk.length;
+                    const results = await Promise.all(chunk.map(sendOne));
+                    sent += results.filter(Boolean).length;
+                    await broadcast({ type: 'UPLOAD_PROGRESS', sent, total: queue.length });
+                    if (!results.some(Boolean)) break; // server o rete giù: si riprova dopo
+                    await waitTillIdle(50);
+                }
+            }
+            if (!(await store('readonly', (s) => s.getAll())).length) forget(); // coda vuota: chiave rilasciata
+            return { sent, pending: all.length - sent };
+        })().finally(() => { running = null; });
+        return running;
+    };
+
+    // Un invio già in corso non vede i record arrivati dopo: si aspetta e si ripassa
+    const flushFresh = async () => {
+        if (running) await running.catch(() => {});
+        return flush();
+    };
+
+    const handle = async (data, source) => {
+        const reply = (body) => source?.postMessage({ type: 'OUTBOX_RESULT', requestId: data.requestId, ...body });
+        try {
+            if (data.type === 'OUTBOX_ENQUEUE') {
+                await enqueue(data);
+                reply({ success: true, queued: true });
+                try { await self.registration.sync?.register(cfg.syncTag); } catch (_) {}
+                await flushFresh();
+            } else if (data.type === 'OUTBOX_FLUSH') {
+                reply({ success: true, ...(await flushFresh()) });
+            } else {
+                const all = await store('readonly', (s) => s.getAll());
+                reply({ success: true, items: all.map(({ id, ts, attempts, lastStatus }) => ({ id, ts, attempts, lastStatus })) });
+            }
+        } catch (e) {
+            reply({ success: false, error: String(e?.message || e) });
+        }
+    };
+
+    return Object.freeze({ handle, flush, flushFresh, arm, forget });
+})();
+
+// 🔁 Background Sync (dove il browser lo supporta): se restano record, il browser riprova
+self.addEventListener('sync', (event) => {
+    if (event.tag !== CONFIG.outbox.syncTag) return;
+    event.waitUntil(smartUpload.flushFresh().then(({ pending }) => {
+        if (pending) throw new Error('OUTBOX_PENDING');
+    }));
+});
+
+/**
  * 📡 REGISTRO DI CANALE: Canale di Comunicazione Inter-Processo (IPC / PostMessage).
  * Intercetta i comandi operativi e i payload relazionali trasmessi dal frontend,
  * validando origine e whitelist prima di delegare l'esecuzione a `dispatchIpcCommand`.
@@ -4346,9 +4665,20 @@ self.addEventListener('message', (event) => {
     const eventDataSnapshot = event.data;
     const messageSource = event.source;
 
+    // 📤 Comandi della coda di invio
+    if (eventDataSnapshot.type.startsWith('OUTBOX_')) {
+        event.waitUntil(smartUpload.handle(eventDataSnapshot, messageSource));
+        return;
+    }
+
     // ✅ Aggancia il lavoro asincrono a waitUntil per evitare la terminazione prematura del worker
     event.waitUntil(
-        dispatchIpcCommand(eventDataSnapshot, messageSource).catch((err) => {
+        dispatchIpcCommand(eventDataSnapshot, messageSource).then(() => {
+            // 🔓 Dopo uno sblocco riuscito riparte la coda rimasta in attesa
+            if (['SUBMIT_PIN', 'UNLOCK_PRF'].includes(eventDataSnapshot.type) && encryptionKey) {
+                return smartUpload.flush();
+            }
+        }).catch((err) => {
             if (!syncAbortController || syncAbortController.signal?.aborted) {
                 isSyncing = false;
             }
@@ -4434,7 +4764,7 @@ const injectSecurityHeaders = (response) => {
 
     // 🧱 Isolamento del browsing context (anti Spectre / window.opener) e blocco API sensibili non usate
     newHeaders.set('Cross-Origin-Opener-Policy', 'same-origin');
-    newHeaders.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    newHeaders.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(), usb=()');
 
     // 🔒 HSTS solo su HTTPS (su http sarebbe ignorato)
     if (self.location.protocol === 'https:') {
@@ -5347,7 +5677,7 @@ const routeFetchRequest = async (event, url, cleanPath) => {
 
     // 🏷️ Logo e icona dell'app sono pubblici: a caveau chiuso non sono decifrabili (403), quindi prima la rete
     const isVaultClosedPublicBrand = !encryptionKey &&
-        ['Panzer-Core-Framework_Logo_PA.svg', 'icon.png'].some(name => cleanReqPath === normalize(name).toLowerCase());
+        ['icon.png', 'css/sopralluoghi.css'].some(name => cleanReqPath === normalize(name).toLowerCase());
 
     if (finalStrategy === 'NetworkFirst' || !cached || isNewInstallation || isVaultClosedCodeOnlineOnly || isVaultClosedPublicBrand) {
         const netRes = await fetchAndRevalidateFromNetwork(event, ctx, true);
@@ -5391,12 +5721,33 @@ Object.freeze(routeFetchRequest);
  * @param {FetchEvent} event - Evento di recupero della risorsa telematica.
  * @returns {void}
  */
+/**
+ * 📤 Inoltra una richiesta all'API dell'Ente dopo un ritardo casuale (250-600 ms).
+ * @param {Request} request
+ * @returns {Promise<Response>}
+ */
+async function relayEnteRequest(request) {
+    try {
+        const delay = 250 + (crypto.getRandomValues(new Uint16Array(1))[0] % 351);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        return await fetch(request, { cache: 'no-store' });
+    } catch (_) {
+        return Response.error(); // errore sterile: l'app lascia il verbale in coda e riprova
+    }
+}
+
 self.addEventListener('fetch', (event) => {
     let url;
     let cleanPath;
     try {
         url = new URL(event.request.url);
         cleanPath = normalize(url.pathname);
+
+        // 📤 Invio verbali: lo esegue il Service Worker, con jitter anti-profiling. Solo rete, mai cache.
+        if (url.origin === self.location.origin && url.pathname.endsWith('/api/index.php') && event.request.method === 'POST') {
+            event.respondWith(relayEnteRequest(event.request));
+            return;
+        }
 
         if (!isAllowedFetchRequest(event, url)) {
             return; // ⏩ Delegato direttamente al browser
@@ -5409,6 +5760,11 @@ self.addEventListener('fetch', (event) => {
         }
     } catch (_) {
         return; // 🛑 Blocco difensivo in caso di URL telematico corrotto o non parsabile
+    }
+
+    // 🏛️ API dell'Ente e pagina ufficio: SOLO RETE, mai intercettate né salvate in cache
+    if (url.pathname.startsWith(normalize(BASE_PATH) + 'api/') || url.pathname.includes('/api/')) {
+        return;
     }
 
     // 🧰🌐 Pagina di servizio: SOLO RETE, mai letta né scritta in cache
@@ -5430,6 +5786,7 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('online', () => {
     console.info("📡📶 SW: Rete rilevata! Pronto per nuovi comandi.");
+    smartUpload.flush().catch(() => {});
 });
 
 /**
@@ -5568,6 +5925,7 @@ Object.freeze(CoreAssets_Destroy_Caches);
  * @returns {Promise<boolean>} Conferma di avvenuta cancellazione dei registri locali.
  */
 const Destroy_ALL_Caches = async (err = null) => {
+    smartUpload.forget();
 	globalPlaceholderBlob = null;
 	globalPlaceholderPromise = null;
 	globalAbortController.abort();
