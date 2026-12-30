@@ -1,8 +1,47 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.0.0+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.0.3+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v8.0.3+ (<code>🤝🔐 Handshake Smart Upload attivo</code>, Gateway PHP, Lasciapassare RAM & Coda a Caveau Chiuso)</strong></summary>
+
+- 🤝🔐 **Handshake e trans-cifratura attivati (`CONFIG.outbox.handshake: true`, `sendSecure`):** <br> Ogni record della coda viene spedito con chiave di sessione effimera: `POST api/crypto-handshake` → ricifratura AES-GCM → `POST api/secure-upload` con `X-PWA-Transfer-Token`. L’ID dell’invio è autenticato nel tag GCM (AAD), token e chiave ricevuti vengono validati nel formato e i redirect sono rifiutati.
+
+   - ℹ️ **Perché è stato fatto:** allinea il Service Worker al flusso del Cap. 7. L’handshake è uno strato aggiuntivo dentro HTTPS: non protegge se HTTPS è compromesso.
+
+<br>
+
+- 🧾✅ **Cancellazione solo con ricevuta del gateway (`X-PWA-Ack`):** <br> Il record viene rimosso dalla coda soltanto se la risposta è positiva e riporta l’ID dell’invio. Un 200 generico (proxy, captive portal, pagina di errore) non basta.
+
+   - ℹ️ **Perché è stato fatto:** evita di perdere verbali per una falsa conferma.
+
+<br>
+
+- 🏛️🌉 **Gateway server (`api/gateway.php`):** <br> Token monouso con scadenza casuale di 300–420 s, consumato prima della decifratura, e consegna ad `api/index.php` nello stesso formato dell’invio diretto. Richiede PHP 8 con cURL, le regole di instradamento e `UPSTREAM_URL` impostato.
+
+   - ℹ️ **Perché è stato fatto:** attiva il protocollo senza riscrivere la logica di ricezione esistente.
+
+<br>
+
+- 🔑⏳ **Lasciapassare in RAM e invio a caveau chiuso (`grant`, `arm`, `forget`):** <br> A caveau aperto il SW racchiude la `CryptoKey` non esportabile in una funzione che apre solo i record della coda. Il riferimento viene eliminato a coda vuota, dopo un’ora dall’ultimo rinnovo (controllo al primo utilizzo) o con `Destroy_ALL_Caches`. Prima di `LOCK_VAULT` il lasciapassare viene preparato.
+
+   - ℹ️ **Perché è stato fatto:** permette di svuotare la coda dopo il blocco del caveau.
+   - ⚠️ **Compromesso:** finché la coda non è vuota la chiave resta raggiungibile in RAM dal lasciapassare; JavaScript non consente di sovrascriverla.
+
+<br>
+
+- 📡🔁 **Requisito lato pagina (ritentativo):** <br> Per ritentare con l’app aperta la pagina deve inviare periodicamente `OUTBOX_FLUSH` (es. ogni 20 secondi). Se il browser ferma il SW, il lasciapassare si perde: i record restano in `PANZER_Outbox` e ripartono al prossimo sblocco.
+
+<br>
+
+- ♻️ **Rispetto alla voce v8.0.0+:** <br> Nel SW attuale la coda sta nell’IndexedDB `PANZER_Outbox`, cifrata con la Master Key. L’invio a caveau chiuso usa il lasciapassare in RAM e non una chiave di upload salvata con TTL di 12 ore.
+
+- 🧪 **Stato dei test:** <br> Sintassi JavaScript verificata e coda provata con simulazioni. **Gateway PHP e prova su browser reale ancora da eseguire.**
+
+</details>
 <br>
 
 <details>
