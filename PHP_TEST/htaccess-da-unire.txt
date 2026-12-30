@@ -1,0 +1,3 @@
+# Apache: instrada i due endpoint del Capitolo 7 sul gateway
+RewriteEngine On
+RewriteRule ^(crypto-handshake|secure-upload)$ gateway.php [L]
