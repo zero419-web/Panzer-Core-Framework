@@ -1,8 +1,54 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.0.3+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.1.0+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v8.1.0+ (<code>♻️ Migrazione Bunker</code>, <code>🧾 IPC schema + unlock gate</code>, <code>🔗🔐 AAD path/Content-Type</code>)</strong></summary>
+
+- 🏷️🗄️ **Nuovi nomi cache (`CONFIG.cacheName` / `userCacheName`):** <br> Bunker e Magazzino passano a `PA_PANZER_ENGINE_v8.1.0` e `user_PA_PANZER_ENGINE_v8.1.0`. I precedenti `…_v8.0.3` restano in `legacyCacheName` / `legacyUserCacheName` solo per la migrazione una tantum.
+
+   - ℹ️ **Perché è stato fatto:** separa nettamente il perimetro cache della build corrente da quello legacy, evitando collisioni di watchdog e di TTL sul Magazzino.
+
+<br>
+
+- ♻️🔐 **Migrazione Bunker one-shot (`migrateBunker`, flag IndexedDB `bunker_v81_migrated`):** <br> A caveau aperto (Master Key in RAM) sposta le sole entry cifrate (`X-PWA-Encrypted: true`) dalla cache legacy al Bunker 8.1, risigillandole se necessario; ignora i plaintext; non lascia la cache vecchia vuota a metà (il watchdog SDK la scambierebbe per un wipe). Il flag in `PWA_Vault` / store `keys` evita re-import se una cache legacy ricompare. Su spazio esaurito la migrazione resta incompleta e riproverà al prossimo sblocco/fetch. In migrazione le voci non ancora sigillate con AAD vengono ri-cifrate con `bunkerAad`.
+
+   - ℹ️ **Perché è stato fatto:** consente l’aggiornamento in-place degli Enti già su v8.0.3 senza riscaricare l’intero manifesto né perdere il Bunker offline.
+
+<br>
+
+- 📦🔓 **Migrazione Magazzino (`moveUserCache`):** <br> Sposta le entry del Magazzino in chiaro dalla cache user legacy a `user_PA_PANZER_ENGINE_v8.1.0` e rimuove la cache precedente, anche a caveau chiuso.
+
+   - ℹ️ **Perché è stato fatto:** allinea il Magazzino allo stesso schema di versione del Bunker senza richiedere sblocco PIN.
+
+<br>
+
+- 🧾🛡️ **IPC: validazione schema oltre all’origine (`validateIpcSchema`, `isValidIpcEvent`):** <br> Oltre a origin guard e whitelist `ALLOWED_IPC_TYPES`, ogni messaggio è controllato campo-per-campo (tipi, lunghezze massime buffer PIN/PRF, presenza di `requestId`, forma di `OUTBOX_*`, `SET_UI_THEME`, `INIT_DB`, ecc.). Payload fuori schema → rifiuto con `rejectIpc` e bonifica dei buffer sensibili ricevuti.
+
+   - ℹ️ **Perché è stato fatto:** un client same-origin compromesso non può più inviare comandi “validi di nome” ma con campi anomali o buffer illimitati.
+
+<br>
+
+- 🔓🚫 **IPC: caveau sbloccato obbligatorio (`IPC_REQUIRES_UNLOCK`):** <br> `INIT_DB`, `SET_UI_THEME`, `OUTBOX_ENQUEUE`, `OUTBOX_FLUSH` e `OUTBOX_LIST` sono rifiutati se la Master Key non è in RAM. Per la coda outbox il vincolo non resta più solo in fase di accodamento: vale su tutta la famiglia `OUTBOX_*`.
+
+   - ℹ️ **Perché è stato fatto:** evita sync, cambio tema SW e operazioni di coda a caveau chiuso, riducendo superficie d’abuso con worker ancora attivo.
+
+<br>
+
+- 🔗🔐 **Bunker AAD su percorso e Content-Type (`bunkerAad`, `encryptBlob` / `decryptCached`, `X-PWA-AAD: 1`):** <br> `encryptBlob` accetta `additionalData`; le voci nuove del Bunker sono cifrate AES-GCM con AAD `["bunker:v1", pathname, contentType]` e marcate `X-PWA-AAD: 1`. In lettura `decryptCached` ricostruisce lo stesso AAD da URL e header: uno scambio di ciphertext tra URL (o un Content-Type alterato) fa fallire GCM. `isSealed` / `matchSealed` trattano come valide solo le voci cifrate **e** legate al percorso; le altre vengono rimosse.
+
+   - ℹ️ **Perché è stato fatto:** senza AAD un attaccante con accesso alla Cache Storage poteva spostare un blob cifrato su un’altra chiave URL e farlo servire al posto del documento legittimo.
+
+<br>
+
+- ♻️ **Rispetto a v8.0.3+:** <br> Smart Upload / outbox, forensics DNA e vault PIN/PRF restano sul contratto precedente. Cambiano namespace cache, migrazione automatica, **hardening IPC (schema + unlock gate)** e **binding crittografico path/MIME del Bunker**.
+
+- 🧪 **Stato dei test:** <br> Percorsi presenti nel Core (`ServiceWorker.js`); migrazione e decifratura AAD vanno verificati su browser reale con Bunker già popolato in v8.0.3.
+
+</details>
 <br>
 
 <details>
@@ -964,6 +1010,12 @@ const health = await sdk.getHealthReport({ refresh: true });
 - 🔑📴 **Coordinamento offline / restore sessione in avvio (`app.js` `v2.4.7.0`):** <br> `initVaultCheck` ritenta `checkStatus` fino a 5 volte con backoff prima di aprire `showPinModal`, evitando falsi “caveau bloccato” quando il Service Worker sta ancora ripristinando la session key da IndexedDB (tipico su refresh offline Android/Chrome).
 
    - ℹ️ **Perché è stato fatto:** elimina la richiesta PIN superflua quando la sessione è ancora valida ma non ancora ripristinata in RAM al primo paint.
+
+<br>
+
+- 🔄✅ **Auto-sync allo sblocco del caveau (`app.js` `v2.4.7.0`, preferenza `panzer_autosync_on_unlock_v1`):** <br> Toggle UI `#PA-autosync-on-unlock` persistito in `localStorage`. Se attivo, allo sblocco (o al completamento del caricamento manifesto se lo sblocco è già avvenuto) viene avviata la sincronizzazione stiva (`initDB`) con coda/retry se il manifesto non è ancora disponibile; se disattivo, nessun sync automatico.
+
+   - ℹ️ **Perché è stato fatto:** consente all’operatore di tenere la stiva aggiornata al rientro senza un clic manuale su Sync, senza imporre il comportamento a chi preferisce il controllo manuale.
 
 </details>
 <br>
