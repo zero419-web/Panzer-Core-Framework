@@ -4037,7 +4037,9 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
             }
         },
         onSyncRetry: (details) => {
-            setStatusBadge('📡📥🔄 Retry Rete...', 'badge-warn');
+            if (details?.error === 'VAULT_LOCKED') setStatusBadge('🔒 Caveau chiuso: sblocca e ripeti', 'badge-warn');
+            else if (details?.error === 'BAD_REQUEST') setStatusBadge('⚠️ Richiesta sync non valida', 'badge-error');
+            else setStatusBadge('📡📥🔄 Retry Rete...', 'badge-warn');
             if (details) {
                 if (details.retries !== undefined) metricRetries.textContent = details.retries;
                 if (details.request_failed !== undefined) metricFailed.textContent = details.request_failed;

@@ -2706,7 +2706,9 @@ export class PanzerSDK {
                     if (this._syncTimeoutTimer) clearTimeout(this._syncTimeoutTimer);
                     this._isSyncing = false;
                     this.onSyncRetry(data);
-                    this.onLogMessage('warn', '⚠️🌐 SW: Rete assente o instabile. In attesa di riconnessione... 🔄');
+                    this.onLogMessage('warn', data.error === 'VAULT_LOCKED' ? '🔒 SW: Caveau chiuso. Sblocca e ripeti la sincronizzazione.'
+                        : data.error === 'BAD_REQUEST' ? '⚠️📨 SW: Richiesta di sincronizzazione non valida.'
+                        : '⚠️🌐 SW: Rete assente o instabile. In attesa di riconnessione... 🔄');
                     this.lastUiUpdate = 0;
                     break;
 
@@ -3929,7 +3931,7 @@ export class PanzerObservabilitySDK {
      * @returns {Promise<CommandResult>}
      */
     async flushOutbox() {
-        return this.#postCommand('FLUSH_OUTBOX', {}, 'outbox:flush');
+        return this.#postCommand('OUTBOX_FLUSH', {}, 'outbox:flush', 60000);
     }
 
     /**
@@ -3937,7 +3939,7 @@ export class PanzerObservabilitySDK {
      * @returns {Promise<CommandResult>}
      */
     async retryFailedUploads() {
-        return this.#postCommand('RETRY_OUTBOX', {}, 'outbox:retry');
+        return this.#postCommand('OUTBOX_FLUSH', {}, 'outbox:retry', 60000);
     }
 
     /**
@@ -4173,6 +4175,7 @@ export class PanzerObservabilitySDK {
             type === 'OPERATIONAL_STATUS_RESULT' ||
             type === 'SYNC_STATUS_RESULT' ||
             type === 'OUTBOX_STATUS_RESULT' ||
+            type === 'OUTBOX_RESULT' ||
             type === 'COMMAND_RESULT'
         ) {
             const rid = data.requestId;
@@ -4574,7 +4577,11 @@ export class PanzerObservabilitySDK {
      * @param {string} [logTag]
      * @returns {Promise<CommandResult>}
      */
-    async #postCommand(type, extra = {}, logTag = '') {
+    async #postCommand(type, extra = {}, logTag = '', timeoutMs = this.statusTimeoutMs) {
+        // PAUSE/RESUME/CANCEL_SYNC: il Service Worker non li gestisce, meglio dirlo subito
+        if (type !== 'OUTBOX_FLUSH') {
+            return { ok: false, code: 'UNSUPPORTED', message: 'Comando non supportato dal Service Worker.', state: this.#cloneState() };
+        }
         if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
             return {
                 ok: false,
@@ -4588,8 +4595,8 @@ export class PanzerObservabilitySDK {
             const timer = setTimeout(() => {
                 this._pendingStatus.delete(requestId);
                 // ⏱️ Molti comandi sono fire-and-forget: timeout ≠ fallimento duro
-                resolve({ type: 'COMMAND_RESULT', success: true, timedOut: true, requestId });
-            }, this.statusTimeoutMs);
+                resolve({ type: 'COMMAND_RESULT', success: false, code: 'TIMEOUT', error: 'Nessuna risposta in tempo: esito sconosciuto.', requestId });
+            }, timeoutMs);
             this._pendingStatus.set(requestId, {
                 resolve,
                 timer
@@ -4652,20 +4659,16 @@ export class PanzerObservabilitySDK {
             }, this.statusTimeoutMs);
             this._pendingStatus.set(requestId, { resolve, timer });
             try {
-                navigator.serviceWorker.controller.postMessage({
-                    type: 'GET_OPERATIONAL_STATUS',
-                    requestId
-                });
+                // Il SW espone la coda di invio con OUTBOX_LIST
+                navigator.serviceWorker.controller.postMessage({ type: 'OUTBOX_LIST', requestId });
             } catch (_) {
                 clearTimeout(timer);
                 this._pendingStatus.delete(requestId);
                 resolve(null);
             }
         });
-        if (data && data.type === 'OPERATIONAL_STATUS_RESULT') {
-            this.#applyOperationalPayload(data);
-            return data;
-        }
+        if (!data || data.success !== true || !Array.isArray(data.items)) return null;
+        this.#applyOperationalPayload({ outbox: { pending: data.items.length, items: data.items } });
         return data;
     }
 
