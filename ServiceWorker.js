@@ -141,7 +141,10 @@ const CONFIG = {
         endpoint: 'api/index.php',
         handshakeUrl: 'api/crypto-handshake',
         secureUrl: 'api/secure-upload',
-        maxBytes: 50 * 1024 * 1024,
+        maxBytes: 1024 * 1024 * 1024,     // tetto per singolo file (1 GB)
+        singleBytes: 50 * 1024 * 1024,    // fino a qui invio in un blocco (formato invariato)
+        chunkBytes: 8 * 1024 * 1024,      // oltre: invio a blocchi, con ripresa
+        retryMs: 10 * 60 * 1000,          // ritento finché la coda non è vuota
         syncTag: 'RET_DB_UPLOAD'
     },
     // 📦🔓 Magazzino (user cache) abilitato. false = solo Bunker cifrato: nessuna lettura/scrittura/match su userCache
@@ -4406,17 +4409,22 @@ const smartUpload = (() => {
     const wipe = (b) => { try { if (b) new Uint8Array(b.buffer || b).fill(0); } catch (_) {} };
 
     // Una transazione per operazione; `op` restituisce la richiesta di cui serve il risultato
-    const store = async (mode, op) => {
+    // 'q' = indice degli invii, 'c' = blocchi cifrati, 'k' = chiave della sola coda
+    const store = async (mode, op, name = 'q') => {
         const db = await new Promise((res, rej) => {
-            const r = indexedDB.open('PANZER_Outbox', 1);
-            r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' });
+            const r = indexedDB.open('PANZER_Outbox', 2);
+            r.onupgradeneeded = () => {
+                for (const n of ['q', 'c', 'k']) {
+                    if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' });
+                }
+            };
             r.onsuccess = () => res(r.result);
             r.onerror = () => rej(r.error);
         });
         try {
             return await new Promise((res, rej) => {
-                const tx = db.transaction('q', mode);
-                const req = op(tx.objectStore('q'));
+                const tx = db.transaction(name, mode);
+                const req = op(tx.objectStore(name));
                 tx.oncomplete = () => res(req.result);
                 tx.onerror = tx.onabort = () => rej(tx.error);
             });
@@ -4426,86 +4434,131 @@ const smartUpload = (() => {
     };
 
     // Tocca il record solo se nel frattempo l'app non lo ha sostituito (stesso id, contenuto nuovo)
-    const settle = (item, apply) => store('readwrite', (s) => {
-        const req = s.get(item.id);
-        req.onsuccess = () => { if (req.result && req.result.rev === item.rev) apply(s); };
-        return req;
-    });
+    const settle = async (item, apply) => {
+        let same = false;
+        await store('readwrite', (s) => {
+            const req = s.get(item.id);
+            req.onsuccess = () => { if (req.result && req.result.rev === item.rev) { same = true; apply(s); } };
+            return req;
+        });
+        return same;
+    };
 
     const broadcast = async (msg) => {
         const list = await self.clients.matchAll({ type: 'window' });
         list.forEach((c) => c.postMessage(msg));
     };
 
-    // 🔑 Lasciapassare in RAM: la CryptoKey (non esportabile) resta chiusa in una funzione che sa aprire
-    // solo i record di questa coda. Si elimina a coda vuota, dopo LEASE_MS o con la bonifica d'emergenza.
-    const LEASE_MS = 60 * 60 * 1000;
-    let lease = null;
+    // 🔑 Chiave della coda: AES-GCM non esportabile, distinta dalla Master Key. Resta in IndexedDB
+    // finché ci sono invii, così la coda parte anche a caveau chiuso e dopo il riavvio del worker.
+    let keyPromise = null;
+    const queueKey = () => {
+        if (!keyPromise) {
+            keyPromise = (async () => {
+                const saved = await store('readonly', (s) => s.get('queue'), 'k');
+                if (saved) return saved.key;
+                const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+                await store('readwrite', (s) => s.put({ id: 'queue', key }), 'k');
+                return key;
+            })().catch((e) => { keyPromise = null; throw e; });
+        }
+        return keyPromise;
+    };
 
-    const forget = () => { lease = null; };
-    const leased = () => {
-        if (lease && Date.now() > lease.until) forget();
-        return lease;
+    const partAad = (id, rev, i, parts) => enc.encode(`outbox:v2:${id}:${rev}:${i}:${parts}`);
+    const writing = new Set(); // rev in fase di scrittura: non sono blocchi orfani
+
+    const dropParts = async (rev, parts) => {
+        for (let i = 0; i < parts; i++) await store('readwrite', (s) => s.delete(`${rev}:${i}`), 'c');
     };
-    const grant = () => {
-        const key = encryptionKey;
-        if (!key) return;
-        lease = {
-            until: Date.now() + LEASE_MS,
-            open: (item) => crypto.subtle.decrypt(
-                { name: 'AES-GCM', iv: item.iv, additionalData: aad(item.id) }, key, item.data)
-        };
+
+    // Cifra un blocco per volta: un file da 1 GB non viene mai caricato intero in RAM
+    const saveItem = async (id, whole, parts, partSize) => {
+        const rev = crypto.randomUUID();
+        const key = await queueKey();
+        writing.add(rev);
+        try {
+            for (let i = 0; i < parts; i++) {
+                let plain = null;
+                try {
+                    plain = new Uint8Array(await whole.slice(i * partSize, (i + 1) * partSize).arrayBuffer());
+                    const iv = crypto.getRandomValues(new Uint8Array(12));
+                    const data = await crypto.subtle.encrypt(
+                        { name: 'AES-GCM', iv, additionalData: partAad(id, rev, i, parts) }, key, plain);
+                    await store('readwrite', (s) => s.put({ id: `${rev}:${i}`, iv, data }), 'c');
+                } finally {
+                    wipe(plain);
+                }
+            }
+            const old = await store('readonly', (s) => s.get(id));
+            await store('readwrite', (s) => s.put({ id, rev, v: 2, parts, next: 0, ts: Date.now(), attempts: 0, lastStatus: null }));
+            if (old?.v === 2) await dropParts(old.rev, old.parts);
+        } catch (e) {
+            await dropParts(rev, parts).catch(() => {});
+            throw e;
+        } finally {
+            writing.delete(rev);
+        }
     };
-    // A caveau aperto rinnova il lasciapassare, se c'è qualcosa da spedire
+
+    // Record della versione precedente (cifrati con la Master Key): convertiti al primo sblocco
     const arm = async () => {
         const items = await store('readonly', (s) => s.getAll());
-        if (items.length && (await ensureUnlockedOrRestoreSession())) grant();
+        const legacy = items.filter((x) => x.v !== 2);
+        if (!legacy.length || !(await ensureUnlockedOrRestoreSession())) return;
+        for (const item of legacy) {
+            let plain = null;
+            try {
+                plain = new Uint8Array(await crypto.subtle.decrypt(
+                    { name: 'AES-GCM', iv: item.iv, additionalData: aad(item.id) }, encryptionKey, item.data));
+                await saveItem(item.id, new Blob([plain]), 1, plain.byteLength);
+            } catch (_) {
+                // resta com'è, si riprova al prossimo sblocco
+            } finally {
+                wipe(plain);
+            }
+        }
     };
 
-    const pack = (meta, body) => {
-        const m = enc.encode(JSON.stringify({ dati: meta }));
-        const out = new Uint8Array(4 + m.length + body.byteLength);
-        new DataView(out.buffer).setUint32(0, m.length, false);
-        out.set(m, 4);
-        out.set(new Uint8Array(body), 4 + m.length);
-        wipe(m);
-        return out;
+    // Bonifica d'emergenza: via chiave e coda
+    const forget = () => {
+        keyPromise = null;
+        return Promise.all(['k', 'q', 'c'].map((n) => store('readwrite', (s) => s.clear(), n))).catch(() => {});
     };
 
-    const enqueue = async ({ id, buffer, contentType, headers }) => {
-        let plain = null;
+    const enqueue = async ({ id, buffer, blob, contentType, headers }) => {
         try {
-            if (typeof id !== 'string' || !id || id.length > 120 ||
-                !(buffer instanceof ArrayBuffer) || buffer.byteLength > cfg.maxBytes) {
+            const body = blob instanceof Blob ? blob : (buffer instanceof ArrayBuffer ? buffer : null);
+            const size = body instanceof Blob ? body.size : body?.byteLength;
+            if (typeof id !== 'string' || !id || id.length > 120 || !body ||
+                size > (cfg.handshake ? cfg.maxBytes : cfg.singleBytes)) {
                 throw new Error('BAD_REQUEST');
             }
             if (!(await ensureUnlockedOrRestoreSession())) throw new Error('VAULT_LOCKED');
-            plain = pack({ contentType: contentType || 'application/json', headers: headers || {} }, buffer);
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const data = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv, additionalData: aad(id) }, encryptionKey, plain);
-            const rev = crypto.randomUUID();
-            await store('readwrite', (s) => s.put({
-                id, iv, data, rev, ts: Date.now(), attempts: 0, lastStatus: null
-            }));
-            grant();
+            const m = enc.encode(JSON.stringify({ dati: { contentType: contentType || 'application/json', headers: headers || {} } }));
+            const len = new Uint8Array(4);
+            new DataView(len.buffer).setUint32(0, m.length, false);
+            const whole = new Blob([len, m, body]);
+            const partSize = size <= cfg.singleBytes ? whole.size : cfg.chunkBytes;
+            await saveItem(id, whole, Math.ceil(whole.size / partSize), partSize);
         } finally {
-            wipe(plain);
             wipe(buffer);
         }
     };
 
-    const timeout = () => AbortSignal.timeout(getNetworkProfile(self.navigator).timeout * 1000);
+    // Il tempo massimo cresce con il blocco (soglia: 64 KB/s)
+    const timeout = (bytes = 0) => AbortSignal.timeout(
+        Math.max(getNetworkProfile(self.navigator).timeout, Math.ceil(bytes / 65536)) * 1000);
 
     const sendPlain = (id, meta, body) => {
         const headers = new Headers(meta.headers);
         headers.set('Content-Type', meta.contentType);
         headers.set('X-PWA-Upload-Id', encodeURIComponent(id));
-        return fetch(BASE_PATH + cfg.endpoint, { method: 'POST', cache: 'no-store', headers, body, signal: timeout() });
+        return fetch(BASE_PATH + cfg.endpoint, { method: 'POST', cache: 'no-store', headers, body, signal: timeout(body.byteLength) });
     };
 
     // 🤝 Capitolo 7, sez. 5: chiave effimera e token monouso, ricifratura, conferma esplicita del gateway
-    const sendSecure = async (id, plain) => {
+    const sendSecure = async (id, plain, part = null) => {
         const uploadId = encodeURIComponent(id);
         const hs = await fetch(BASE_PATH + cfg.handshakeUrl, {
             method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: timeout()
@@ -4525,7 +4578,8 @@ const smartUpload = (() => {
             const iv = crypto.getRandomValues(new Uint8Array(12));
             // L'ID dell'invio è legato al tag GCM: se viene alterato in transito il server rifiuta
             const out = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv, additionalData: enc.encode(uploadId) }, key, plain);
+                { name: 'AES-GCM', iv, additionalData: enc.encode(part
+                    ? `${uploadId}|${part.rev}|${part.i}|${part.parts}` : uploadId) }, key, plain);
             packed = new Uint8Array(12 + out.byteLength);
             packed.set(iv);
             packed.set(new Uint8Array(out), 12);
@@ -4538,13 +4592,18 @@ const smartUpload = (() => {
                 headers: {
                     'Content-Type': 'application/octet-stream',
                     'X-PWA-Transfer-Token': token,
-                    'X-PWA-Upload-Id': uploadId
+                    'X-PWA-Upload-Id': uploadId,
+                    ...(part && {
+                        'X-PWA-Rev': part.rev,
+                        'X-PWA-Chunk-Index': String(part.i),
+                        'X-PWA-Chunk-Total': String(part.parts)
+                    })
                 },
                 body: packed,
-                signal: timeout()
+                signal: timeout(packed.byteLength)
             });
             // Un 200 senza ricevuta del gateway non autorizza la cancellazione del record
-            if (res.ok && res.headers.get('X-PWA-Ack') !== uploadId) return new Response(null, { status: 502 });
+            if (res.ok && res.headers.get('X-PWA-Ack') !== (part ? `${uploadId}:${part.i}` : uploadId)) return new Response(null, { status: 502 });
             return res;
         } finally {
             wipe(raw);
@@ -4553,55 +4612,75 @@ const smartUpload = (() => {
     };
 
     const sendOne = async (item) => {
-        let plain = null;
+        if (item.v !== 2) return false; // record vecchio: attende lo sblocco (arm)
         let status = 0;
+        let next = item.next;
         try {
-            const open = await ensureUnlockedOrRestoreSession();
-            const pass = leased();
-            if (!open && !pass) return false;
-            plain = new Uint8Array(open
-                ? await crypto.subtle.decrypt(
-                    { name: 'AES-GCM', iv: item.iv, additionalData: aad(item.id) }, encryptionKey, item.data)
-                : await pass.open(item));
-            const len = new DataView(plain.buffer).getUint32(0, false);
-            const meta = JSON.parse(dec.decode(plain.subarray(4, 4 + len))).dati;
+            const key = await queueKey();
+            for (let i = next; i < item.parts; i++) {
+                let plain = null;
+                try {
+                    const c = await store('readonly', (s) => s.get(`${item.rev}:${i}`), 'c');
+                    if (!c) return false; // sostituito nel frattempo
+                    plain = new Uint8Array(await crypto.subtle.decrypt(
+                        { name: 'AES-GCM', iv: c.iv, additionalData: partAad(item.id, item.rev, i, item.parts) }, key, c.data));
 
-            // Jitter: 250-600 ms casuali, come relayEnteRequest
-            await sleep(250 + (crypto.getRandomValues(new Uint16Array(1))[0] % 351));
+                    // Jitter: 250-600 ms casuali, come relayEnteRequest
+                    await sleep(250 + (crypto.getRandomValues(new Uint16Array(1))[0] % 351));
 
-            const res = cfg.handshake
-                ? await sendSecure(item.id, plain)
-                : await sendPlain(item.id, meta, plain.subarray(4 + len));
-            status = res.status;
-            // Si cancella solo con conferma vera: un redirect (es. pagina di login) non vale
-            if (res.ok && !res.redirected) {
-                await settle(item, (s) => s.delete(item.id));
-                return true;
+                    let res;
+                    if (cfg.handshake) {
+                        res = await sendSecure(item.id, plain, item.parts > 1 ? { rev: item.rev, i, parts: item.parts } : null);
+                    } else {
+                        const len = new DataView(plain.buffer).getUint32(0, false);
+                        const meta = JSON.parse(dec.decode(plain.subarray(4, 4 + len))).dati;
+                        res = await sendPlain(item.id, meta, plain.subarray(4 + len));
+                    }
+                    status = res.status;
+                    // Si avanza solo con conferma vera: un redirect (es. pagina di login) non vale
+                    if (!res.ok || res.redirected) break;
+                } finally {
+                    wipe(plain);
+                }
+                next = i + 1;
+                if (next === item.parts) {
+                    if (await settle(item, (s) => s.delete(item.id))) await dropParts(item.rev, item.parts);
+                    return true;
+                }
+                if (!(await settle(item, (s) => s.put({ ...item, next, attempts: 0, lastStatus: status })))) return false;
+                await broadcast({ type: 'UPLOAD_PROGRESS', id: item.id, chunk: next, chunks: item.parts });
             }
         } catch (_) {
             // rete, timeout o decifratura: il record resta in coda
-        } finally {
-            wipe(plain);
         }
-        await settle(item, (s) => s.put({ ...item, attempts: item.attempts + 1, lastStatus: status }));
+        // 409 = il gateway non ha più i blocchi precedenti: si riparte da zero
+        await settle(item, (s) => s.put({ ...item, next: status === 409 ? 0 : next, attempts: item.attempts + 1, lastStatus: status }));
         return false;
+    };
+
+    // ⏱️ Finché resta qualcosa: timer (vale solo a worker vivo) + Periodic Sync dove disponibile
+    let retryTimer = null;
+    const scheduleRetry = async () => {
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(() => flush().catch(() => {}), cfg.retryMs);
+        try { await self.registration.sync?.register(cfg.syncTag); } catch (_) {}
+        try { await self.registration.periodicSync?.register(cfg.syncTag, { minInterval: cfg.retryMs }); } catch (_) {}
     };
 
     let running = null;
     const flush = () => {
         if (running) return running;
         running = (async () => {
-            // Prima i record con meno tentativi: uno sempre rifiutato non blocca gli altri
             await arm();
-            const open = await ensureUnlockedOrRestoreSession();
+            // Prima i record con meno tentativi: uno sempre rifiutato non blocca gli altri
             const all = await store('readonly', (s) => s.getAll());
-            // A caveau chiuso si parte solo con un lasciapassare valido
-            const queue = (open || leased() ? [...all] : [])
-                .sort((a, b) => a.attempts - b.attempts || a.ts - b.ts);
+            const queue = [...all].sort((a, b) => a.attempts - b.attempts || a.ts - b.ts);
             let sent = 0;
             if (queue.length && (await checkRealOnline('fetch'))) {
                 for (let i = 0; i < queue.length;) {
-                    const chunk = queue.slice(i, i + getNetworkProfile(self.navigator).limit);
+                    const big = queue[i].parts > 1; // i file grandi vanno uno alla volta
+                    const chunk = big ? [queue[i]]
+                        : queue.slice(i, i + getNetworkProfile(self.navigator).limit).filter((x) => !(x.parts > 1));
                     i += chunk.length;
                     const results = await Promise.all(chunk.map(sendOne));
                     sent += results.filter(Boolean).length;
@@ -4610,8 +4689,20 @@ const smartUpload = (() => {
                     await waitTillIdle(50);
                 }
             }
-            if (!(await store('readonly', (s) => s.getAll())).length) forget(); // coda vuota: chiave rilasciata
-            return { sent, pending: all.length - sent };
+            const left = await store('readonly', (s) => s.getAll());
+            // Blocchi orfani (worker chiuso a metà di un accodamento)
+            const live = new Set([...left.map((x) => x.rev), ...writing]);
+            const keys = await store('readonly', (s) => s.getAllKeys(), 'c');
+            for (const k of keys) {
+                const rev = k.split(':')[0];
+                if (!live.has(rev) && !writing.has(rev)) {
+                    const fresh = await store('readonly', (s) => s.getAll());
+                    if (!fresh.some((x) => x.rev === rev)) await store('readwrite', (s) => s.delete(k), 'c');
+                }
+            }
+            if (left.length) await scheduleRetry();
+            else clearTimeout(retryTimer);
+            return { sent, pending: left.length };
         })().finally(() => { running = null; });
         return running;
     };
@@ -4643,6 +4734,10 @@ const smartUpload = (() => {
 
     return Object.freeze({ handle, flush, flushFresh, arm, forget });
 })();
+
+self.addEventListener('periodicsync', (event) => {
+    if (event.tag === CONFIG.outbox.syncTag) event.waitUntil(smartUpload.flushFresh());
+});
 
 // 🔁 Background Sync (dove il browser lo supporta): se restano record, il browser riprova
 self.addEventListener('sync', (event) => {
