@@ -6,6 +6,44 @@
 <br>
 
 <details>
+<summary><strong>🪖 NOVITÀ v8.0.3+ / Smart Upload 1 GB (<code>🧩 Blocchi da 8 MB</code>, Ripresa, Chiave di Coda & Gateway a Blocchi)</strong></summary>
+
+- 🧩📤 **Invio a blocchi fino a 1 GB (`outbox.maxBytes`, `singleBytes`, `chunkBytes`):** <br> Il tetto per file passa da 50 MB a 1 GB. Fino a 50 MB l’invio resta in un blocco unico; oltre, il file viene cifrato e spedito a blocchi da 8 MB con `X-PWA-Rev`, `X-PWA-Chunk-Index` e `X-PWA-Chunk-Total`. Ogni blocco è autenticato (AAD `uploadId|rev|indice|totale`) e confermato con `X-PWA-Ack: uploadId:indice`. Per i file grandi la pagina deve passare `blob` in `OUTBOX_ENQUEUE`, non un `ArrayBuffer`.
+
+   - ℹ️ **Perché è stato fatto:** un file da 1 GB non può essere caricato intero in RAM né spedito in un’unica richiesta.
+
+<br>
+
+- ⏯️ **Ripresa dal blocco interrotto:** <br> Il SW salva l’indice del prossimo blocco. Dopo un errore di rete o un riavvio del worker riparte da lì; con risposta `409` (il gateway non ha i blocchi precedenti) riparte da zero.
+
+   - ℹ️ **Perché è stato fatto:** evita di rispedire centinaia di MB per un’interruzione a metà.
+
+<br>
+
+- 🔑🗄️ **Chiave dedicata alla coda e invio a caveau chiuso:** <br> La coda è cifrata con una `CryptoKey` AES-GCM non esportabile, distinta dalla Master Key e salvata in `PANZER_Outbox`. Sostituisce il lasciapassare in RAM: non c’è più la scadenza di un’ora e l’invio riprende anche dopo il riavvio del worker. I record della versione precedente vengono convertiti al primo sblocco. `Destroy_ALL_Caches` ora cancella chiave e coda.
+
+   - ℹ️ **Perché è stato fatto:** con il lasciapassare in RAM la coda si fermava dopo un’ora o al riavvio del worker, mentre il requisito è svuotarla anche a caveau chiuso.
+   - ⚠️ **Compromesso:** finché ci sono invii in attesa, codice malevolo sullo stesso sito potrebbe usare la chiave salvata per leggerli. La Master Key non viene salvata.
+
+<br>
+
+- 📡🔁 **Ritento (`retryMs`, `periodicsync`):** <br> Finché la coda non è vuota il SW ritenta ogni 10 minuti mentre è attivo e registra Background e Periodic Sync dove disponibili. La pagina deve inviare `OUTBOX_FLUSH` ogni 10 minuti (`outbox-retry.js`). Ad app chiusa la frequenza dipende dal browser.
+
+   - ℹ️ **Perché è stato fatto:** il browser può spegnere il Service Worker, quindi il solo timer interno non basta.
+
+<br>
+
+- 🏛️📥 **Gateway a blocchi (`secure_receiver.php`):** <br> Ricompone i blocchi, verifica l’AAD, restituisce `X-PWA-Ack`, risponde `409` se mancano blocchi e non inserisce doppioni se una conferma va persa. Gli allegati vanno su disco fuori dalla webroot; nel database restano percorso, dimensione e SHA-256 (`schema-upgrade.sql`). Richiede PHP 8.1. L’autenticazione dell’Ente va ancora inserita.
+
+   - ℹ️ **Perché è stato fatto:** l’esempio PHP del Cap. 7 non usa l’AAD né manda la ricevuta, e tiene l’intero allegato in RAM e nel database.
+
+<br>
+
+- ♻️ **Rispetto alla voce v8.0.3+ precedente:** <br> Lasciapassare in RAM (`grant`) rimosso. `secure_receiver.php` scrive direttamente su database e disco e **non** consegna ad `api/index.php` come `api/gateway.php`: prima del deploy va scelto quale dei due usare, perché `api/gateway.php` non è stato adattato ai blocchi.
+
+- 🧪 **Stato dei test:** <br> Service Worker provato in Node con dati casuali fino a 1 GB, gateway simulato e stato del caveau pilotato dal test. **Gateway PHP mai eseguito; prova su browser reale e sblocco PIN/passkey ancora da fare.**
+
+<br>
 <summary><strong>🪖 NOVITÀ v8.0.3+ (<code>🤝🔐 Handshake Smart Upload attivo</code>, Gateway PHP, Lasciapassare RAM & Coda a Caveau Chiuso)</strong></summary>
 
 - 🤝🔐 **Handshake e trans-cifratura attivati (`CONFIG.outbox.handshake: true`, `sendSecure`):** <br> Ogni record della coda viene spedito con chiave di sessione effimera: `POST api/crypto-handshake` → ricifratura AES-GCM → `POST api/secure-upload` con `X-PWA-Transfer-Token`. L’ID dell’invio è autenticato nel tag GCM (AAD), token e chiave ricevuti vengono validati nel formato e i redirect sono rifiutati.
