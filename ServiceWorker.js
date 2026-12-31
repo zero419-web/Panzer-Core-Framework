@@ -1,8 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v8.0.3 ( v2.x SDK ⛓️ )
- * Fix: 666
+ * ⚙️ CORE: 🪖 PANZER v8.1 ( v2.x SDK ⛓️ )
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -87,9 +86,12 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v8.0.2_SOP3',
+    cacheName:      'PA_PANZER_ENGINE_v8.1',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v8.0.2_SOP3',
+    userCacheName: 'user_PA_PANZER_ENGINE_v8.1',
+    // ♻️ Nomi precedenti: i file vengono spostati nelle cache nuove, poi le vecchie si eliminano
+    legacyCacheName: 'PA_PANZER_ENGINE_v8.0.2_SOP3',
+    legacyUserCacheName: 'user_PA_PANZER_ENGINE_v8.0.2_SOP3',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -2288,7 +2290,7 @@ const smartDownload = async (url, cache, isCore = false, version = '', probeSize
             throw new Error("VAULT_LOCKED_NO_KEY");
         }
     }
-    const existing = await cache.match(cleanKey);
+    const existing = await matchSealed(cache, cleanKey);
     if (existing) {
         const cachedVersion = existing.headers.get('X-PWA-Version');
         isEncrypted = existing.headers.get('X-PWA-Encrypted') === 'true';
@@ -2438,8 +2440,11 @@ const smartDownload = async (url, cache, isCore = false, version = '', probeSize
 							: encryptionKey;
 
 						if (keyToUse) {
-							finalBlob = await encryptBlob(finalBlob, keyToUse);
+							finalBlob = await encryptBlob(finalBlob, keyToUse, bunkerAad(cleanKey, newHeaders.get('Content-Type')));
 							newHeaders.set('X-PWA-Encrypted', 'true');
+							newHeaders.set('X-PWA-AAD', '1');
+						} else {
+							throw new Error('VAULT_LOCKED_NO_KEY'); // nel Bunker mai file in chiaro
 						}
 
 						try {
@@ -4748,6 +4753,66 @@ self.addEventListener('sync', (event) => {
 });
 
 /**
+ * 🧾 Schema dei messaggi IPC: controlla i campi letti dagli handler (i campi extra sono ignorati).
+ */
+const validateIpcSchema = (d) => {
+    const none = (v) => v === undefined || v === null;
+    const opt = (v, test) => none(v) || test(v);
+    const str = (v) => typeof v === 'string';
+    const obj = (v) => typeof v === 'object' && v !== null;
+    const bin = (v, max) => (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) && v.byteLength <= max;
+    const pin = (v) => bin(v, 1024);
+    const reqId = opt(d.requestId, (v) => (str(v) && v.length <= 128) || Number.isFinite(v));
+    if (!reqId) return false;
+    switch (d.type) {
+        case 'SUBMIT_PIN': return pin(d.pinBuffer) && opt(d.mode, (v) => ['', 'unlock', 'setup'].includes(v));
+        case 'CHANGE_PIN': return pin(d.oldPinBuffer) && pin(d.newPinBuffer);
+        case 'UNLOCK_PRF': return bin(d.prfBuffer, 1024);
+        case 'REGISTER_PRF': return bin(d.credentialIdBuffer, 4096) && bin(d.prfSaltBuffer, 1024) &&
+            bin(d.prfBuffer, 1024) && pin(d.pinBuffer);
+        case 'INIT_DB': return opt(d.overrideCoreAssets, (v) => Array.isArray(v) && v.every(str)) &&
+            opt(d.version, (v) => str(v) || Number.isFinite(v)) && opt(d.data, obj) &&
+            opt(d.uiTheme, obj) && opt(d.defPlaceHolderLogo, str);
+        case 'SET_UI_THEME': return opt(d.uiTheme, obj) && opt(d.theme, obj);
+        case 'SEAL_RECORD':
+        case 'OPEN_RECORD': return str(d.requestId) && str(d.recordKey) && d.recordKey.length <= 120 &&
+            d.buffer instanceof ArrayBuffer && d.buffer.byteLength <= 80 * 1024 * 1024 &&
+            (d.type === 'SEAL_RECORD' || (bin(d.iv, 12) && d.iv.byteLength === 12));
+        case 'OUTBOX_ENQUEUE': return str(d.id) && d.id.length > 0 && d.id.length <= 120 &&
+            (d.blob instanceof Blob || d.buffer instanceof ArrayBuffer) &&
+            opt(d.contentType, str) && opt(d.headers, obj);
+        default: return true; // comandi senza campi (LOCK_VAULT non va mai rifiutato)
+    }
+};
+Object.freeze(validateIpcSchema);
+
+// Comandi che richiedono il caveau sbloccato
+const IPC_REQUIRES_UNLOCK = Object.freeze(['INIT_DB', 'SET_UI_THEME', 'OUTBOX_ENQUEUE', 'OUTBOX_FLUSH', 'OUTBOX_LIST']);
+
+// Risposta di rifiuto nel formato che il frontend già conosce; bonifica i segreti ricevuti
+const rejectIpc = (d, source, error) => {
+    for (const k of ['pinBuffer', 'oldPinBuffer', 'newPinBuffer', 'prfBuffer', 'buffer']) {
+        try {
+            if (d[k] instanceof ArrayBuffer) new Uint8Array(d[k]).fill(0);
+            else if (ArrayBuffer.isView(d[k])) new Uint8Array(d[k].buffer, d[k].byteOffset, d[k].byteLength).fill(0);
+        } catch (_) {}
+    }
+    const type = d.type.startsWith('OUTBOX_') ? 'OUTBOX_RESULT' : ({
+        SUBMIT_PIN: 'PIN_RESULT', CHANGE_PIN: 'CHANGE_PIN_RESULT', UNLOCK_PRF: 'PRF_UNLOCK_RESULT',
+        REGISTER_PRF: 'PRF_REGISTER_RESULT', SEAL_RECORD: 'RECORD_RESULT', OPEN_RECORD: 'RECORD_RESULT',
+        INIT_DB: 'SYNC_RETRY'
+    })[d.type];
+    if (!type) return;
+    try {
+        source?.postMessage({
+            type, requestId: d.requestId, success: false, error,
+            ...(type === 'PRF_UNLOCK_RESULT' && { fallbackToPin: true })
+        });
+    } catch (_) {}
+};
+Object.freeze(rejectIpc);
+
+/**
  * 📡 REGISTRO DI CANALE: Canale di Comunicazione Inter-Processo (IPC / PostMessage).
  * Intercetta i comandi operativi e i payload relazionali trasmessi dal frontend,
  * validando origine e whitelist prima di delegare l'esecuzione a `dispatchIpcCommand`.
@@ -4759,21 +4824,39 @@ self.addEventListener('message', (event) => {
 
     const eventDataSnapshot = event.data;
     const messageSource = event.source;
+    const { type } = eventDataSnapshot;
 
-    // 📤 Comandi della coda di invio
-    if (eventDataSnapshot.type.startsWith('OUTBOX_')) {
-        event.waitUntil(smartUpload.handle(eventDataSnapshot, messageSource));
+    if (!validateIpcSchema(eventDataSnapshot)) {
+        console.warn("⚠️ SW: Messaggio IPC fuori schema: " + type);
+        rejectIpc(eventDataSnapshot, messageSource, 'BAD_REQUEST');
         return;
     }
 
+    const run = async () => {
+        if (IPC_REQUIRES_UNLOCK.includes(type)) {
+            let unlocked = false;
+            try { unlocked = await ensureUnlockedOrRestoreSession(); } catch (_) {}
+            if (!unlocked) {
+                rejectIpc(eventDataSnapshot, messageSource, 'VAULT_LOCKED');
+                return;
+            }
+        }
+        // 📤 Comandi della coda di invio
+        if (type.startsWith('OUTBOX_')) {
+            await smartUpload.handle(eventDataSnapshot, messageSource);
+            return;
+        }
+        await dispatchIpcCommand(eventDataSnapshot, messageSource);
+        // 🔓 Dopo uno sblocco riuscito: conversione cache e coda rimasta in attesa
+        if (['SUBMIT_PIN', 'UNLOCK_PRF', 'CHECK_VAULT_STATUS'].includes(type) && encryptionKey) {
+            await migrateBunker();
+            if (type !== 'CHECK_VAULT_STATUS') await smartUpload.flush();
+        }
+    };
+
     // ✅ Aggancia il lavoro asincrono a waitUntil per evitare la terminazione prematura del worker
     event.waitUntil(
-        dispatchIpcCommand(eventDataSnapshot, messageSource).then(() => {
-            // 🔓 Dopo uno sblocco riuscito riparte la coda rimasta in attesa
-            if (['SUBMIT_PIN', 'UNLOCK_PRF'].includes(eventDataSnapshot.type) && encryptionKey) {
-                return smartUpload.flush();
-            }
-        }).catch((err) => {
+        run().catch((err) => {
             if (!syncAbortController || syncAbortController.signal?.aborted) {
                 isSyncing = false;
             }
@@ -5031,8 +5114,9 @@ const processAndStoreFetchedResponse = async (ctx, responseToProcess, controller
         console.info(`👮‍♂⚡️ SW: SALVA RISORSA da WEB In Background :\n🔄💾 [ ${ctx.targetCache} ]\n♻️ File: ${ctx.finalPath}`);
 
         if (ctx.shouldBeEncrypted) {
-            finalBlob = await encryptBlob(finalBlob);
+            finalBlob = await encryptBlob(finalBlob, null, bunkerAad(ctx.finalPath, updatedHeaders.get('Content-Type')));
             updatedHeaders.set('X-PWA-Encrypted', 'true');
+            updatedHeaders.set('X-PWA-AAD', '1');
         } else {
             const integrityTag = await getHash(finalBlob, 'SHA-256', {
                 mode: 'sign',
@@ -5191,7 +5275,7 @@ const serveEncryptedFromBunker = async (event, ctx) => {
 
 
         buffer = await ctx.cached.clone().arrayBuffer();
-        decrypted = await decryptBuffer(buffer);
+        decrypted = await decryptCached(buffer, ctx.cached, ctx.finalPath);
         buffer = null;
 
         if (decrypted && decrypted.byteLength > 0) {
@@ -5261,7 +5345,7 @@ const serveEncryptedFromBunker = async (event, ctx) => {
             if (await ensureUnlockedOrRestoreSession()) {
                 try {
                     buffer = await ctx.cached.clone().arrayBuffer();
-                    decrypted = await decryptBuffer(buffer);
+                    decrypted = await decryptCached(buffer, ctx.cached, ctx.finalPath);
                     buffer = null;
                     if (decrypted && decrypted.byteLength > 0) {
                         const detectedContentType = ctx.cached.headers.get('Content-Type') || '';
@@ -5409,7 +5493,7 @@ const resolveImageVariantFallback = async (ctx) => {
         let plainImgView = null;
 
         try {
-            const fromMain = await ctx.mainCache.match(altPath, { ignoreSearch: true });
+            const fromMain = await matchSealed(ctx.mainCache, altPath);
             const fromUser = (fromMain || CONFIG.userCacheEnabled === false)
                 ? null
                 : await ctx.userCache.match(altPath, { ignoreSearch: true });
@@ -5429,7 +5513,7 @@ const resolveImageVariantFallback = async (ctx) => {
                         }
 
                         buffer = await altCached.clone().arrayBuffer();
-                        decrypted = await decryptBuffer(buffer);
+                        decrypted = await decryptCached(buffer, altCached, altPath);
                         buffer = null;
 
                         if (decrypted && decrypted.byteLength > 0) {
@@ -5551,7 +5635,8 @@ const servePlaceholderFallback = async (ctx, altCachedFind) => {
             || CONFIG.defPlaceHolderLogo
             || ''
     );
-    const placeholder = await caches.match(placeholderPath);
+    const placeholder = await matchSealed(await caches.open(CONFIG.cacheName), placeholderPath)
+        || await (await caches.open(CONFIG.userCacheName)).match(placeholderPath);
     if (placeholder) {
         try {
             if (globalPlaceholderBlob === null) {
@@ -5566,7 +5651,7 @@ const servePlaceholderFallback = async (ctx, altCachedFind) => {
                                 const isPhOk = await verifyVaultIntegrity();
                                 if (isPhOk && encryptionKey) {
                                     localBufferP = await placeholder.clone().arrayBuffer();
-                                    decryptedP = await decryptBuffer(localBufferP);
+                                    decryptedP = await decryptCached(localBufferP, placeholder, placeholderPath);
                                     localBufferP = null;
 
                                     if (decryptedP && decryptedP.byteLength > 0) {
@@ -5722,14 +5807,17 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     const userCacheEnabled = CONFIG.userCacheEnabled !== false;
     // 📦 Apre comunque l'handle (put/delete sicuri); match solo se Magazzino abilitato
     const userCache = await caches.open(CONFIG.userCacheName);
-    const existsInMain = await mainCache.match(finalPath, { ignoreSearch: true });
-    const existsInUser = (!existsInMain && userCacheEnabled)
+    if (currentMethod === 'GET' && encryptionKey) await migrateBunker();
+    const foundInMain = Boolean(await mainCache.match(finalPath, { ignoreSearch: true }));
+    const existsInMain = await matchSealed(mainCache, finalPath);
+    // I file core non stanno mai nel Magazzino in chiaro
+    const existsInUser = (!existsInMain && userCacheEnabled && !CORE_ASSETS_SET.has(finalPath))
         ? await userCache.match(finalPath, { ignoreSearch: true })
         : null;
     const cached = existsInMain || existsInUser;
 
     const isCoreAsset = CORE_ASSETS_SET.has(finalPath);
-    const shouldBeEncrypted = Boolean(isCoreAsset || existsInMain);
+    const shouldBeEncrypted = Boolean(isCoreAsset || foundInMain);
     const targetCache = shouldBeEncrypted ? "📦🛡️ (Bunker)" : "📦🔓 (Magazzino)";
 
     const acceptHeader = event.request.headers.get('Accept') || "";
@@ -5917,7 +6005,7 @@ self.addEventListener('activate', (event) => {
             caches.keys().then(keys => {
                 return Promise.all(
                     keys.map(k => {
-                        if (k !== CONFIG.cacheName && k !== CONFIG.userCacheName) {
+                        if (![CONFIG.cacheName, CONFIG.userCacheName, CONFIG.legacyCacheName, CONFIG.legacyUserCacheName].includes(k)) {
 							console.info(`🧹📦 SW: Remove Old cache version: ${k}`);
 							return caches.delete(k);
                         }
@@ -5926,6 +6014,7 @@ self.addEventListener('activate', (event) => {
             }),
 
             (async () => {
+				try { await moveUserCache(); } catch (_) {}
 				try {
 					// 🔑 Avvia subito il single-flight restore (condiviso con eventuali fetch in parallelo)
 					const restored = (typeof ensureSessionRestored === 'function')
@@ -5936,6 +6025,7 @@ self.addEventListener('activate', (event) => {
 						console.info("🛡️🔍 SW: Check di Sicurezza...");
 						await deepVaultValidation();
 						console.info("🛡️✅ SW: Integrità Bunker confermata.");
+						await migrateBunker();
 					} else {
 						console.info("🗄️🔒 SW: Attivazione completata. Caveau presente ma in attesa di sblocco PIN via IPC ( o prima installazione... ).");
 					}
@@ -7189,7 +7279,7 @@ try {
  * @param {CryptoKey|null} [overrideKey=null] - Chiave AES-GCM opzionale dedicata al flusso corrente (es. sync attivo); se assente usa `encryptionKey`.
  * @returns {Promise<Blob>} Il pacchetto protetto unificato contenente [12B IV + Ciphertext].
  */
-const encryptBlob = async (blob, overrideKey = null) => {
+const encryptBlob = async (blob, overrideKey = null, additionalData = null) => {
     // 🔑 Utilizza la chiave dedicata se fornita, altrimenti ripiega sulla chiave di sessione in RAM
     const activeKey = overrideKey || encryptionKey;
     if (!activeKey) {
@@ -7201,7 +7291,7 @@ const encryptBlob = async (blob, overrideKey = null) => {
     let combined = null;
     try {
         ciphertext = await crypto.subtle.encrypt(
-            { name: "AES-GCM", iv: iv },
+            { name: "AES-GCM", iv: iv, ...(additionalData && { additionalData }) },
             activeKey,
             buffer
         );
@@ -7241,7 +7331,7 @@ Object.freeze(encryptBlob);
  * @param {ArrayBuffer} buffer - Il blocco binario grezzo estratto dalla stiva cache.
  * @returns {Promise<ArrayBuffer>} Il buffer plaintext decifrato pronto per l'erogazione sterile al frontend.
  */
-const decryptBuffer = async (buffer) => {
+const decryptBuffer = async (buffer, additionalData = null) => {
     if (!encryptionKey) {
         throw new Error("CRYPTO_KEY_UNAVAILABLE_IN_RAM");
     }
@@ -7251,7 +7341,7 @@ const decryptBuffer = async (buffer) => {
         const ciphertext = data.subarray(12);
 
         return await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: iv },
+            { name: "AES-GCM", iv: iv, ...(additionalData && { additionalData }) },
             encryptionKey,
             ciphertext
         );
@@ -7267,6 +7357,121 @@ const decryptBuffer = async (buffer) => {
     }
 };
 Object.freeze(decryptBuffer);
+
+/**
+ * 🔗🔐 AAD del Bunker: lega il testo cifrato al percorso e al Content-Type della voce.
+ * Le voci nuove portano 'X-PWA-AAD: 1'. Togliere l'header non le degrada: GCM fallisce.
+ */
+const bunkerAad = (path, contentType) => new TextEncoder().encode(JSON.stringify([
+    'bunker:v1',
+    new URL(path, self.location.origin).pathname.replace(/\/+/g, '/'),
+    contentType || ''
+]));
+Object.freeze(bunkerAad);
+
+// Ogni lettura dal Bunker verifica percorso e Content-Type: nessun formato senza AAD
+const decryptCached = (buffer, response, path) => decryptBuffer(buffer, bunkerAad(path, response.headers.get('Content-Type')));
+Object.freeze(decryptCached);
+
+// 🛡️ Nel Bunker vale solo una voce cifrata E legata al proprio percorso
+const isSealed = (r) => Boolean(r) && r.headers.get('X-PWA-Encrypted') === 'true' && r.headers.get('X-PWA-AAD') === '1';
+Object.freeze(isSealed);
+
+const matchSealed = async (cache, path) => {
+    const found = await cache.match(path, { ignoreSearch: true });
+    if (!found || isSealed(found)) return found;
+    await cache.delete(path, { ignoreSearch: true });
+    console.warn('⚠️ SW: Voce non conforme rimossa dal Bunker: ' + path);
+    return undefined;
+};
+Object.freeze(matchSealed);
+
+// 📦 Magazzino (in chiaro): si sposta anche a caveau chiuso
+const moveUserCache = async () => {
+    if (!(await caches.has(CONFIG.legacyUserCacheName))) return;
+    const from = await caches.open(CONFIG.legacyUserCacheName);
+    const to = await caches.open(CONFIG.userCacheName);
+    for (const request of await from.keys()) {
+        if (!(await to.match(request))) await to.put(request, await from.match(request));
+        await from.delete(request);
+    }
+    await caches.delete(CONFIG.legacyUserCacheName);
+};
+Object.freeze(moveUserCache);
+
+// ♻️ Sposta il Bunker nella cache 8.1 una sola volta, a caveau aperto
+const MIGRATION_FLAG = 'bunker_v81_migrated';
+let bunkerMigration = null;
+let bunkerMigrated = false;
+const migrateBunker = () => {
+    if (bunkerMigrated) return Promise.resolve();
+    if (bunkerMigration) return bunkerMigration;
+    bunkerMigration = (async () => {
+        const db = await openVaultDB();
+        const flag = (mode, op) => new Promise((res, rej) => {
+            const tx = db.transaction('keys', mode);
+            const req = op(tx.objectStore('keys'));
+            tx.oncomplete = () => res(req.result);
+            tx.onerror = tx.onabort = () => rej(tx.error);
+        });
+        try {
+            // Già fatta: una vecchia cache ricomparsa dopo non viene più importata
+            if (await flag('readonly', (st) => st.get(MIGRATION_FLAG))) {
+                await caches.delete(CONFIG.legacyCacheName);
+                bunkerMigrated = true;
+                return;
+            }
+            if (!encryptionKey) return;
+            let complete = true;
+            if (await caches.has(CONFIG.legacyCacheName)) {
+                const from = await caches.open(CONFIG.legacyCacheName);
+                const to = await caches.open(CONFIG.cacheName);
+                // La vecchia cache non resta mai vuota: il watchdog dell'SDK la scambierebbe per un wipe
+                const drop = async (r) => { if ((await from.keys()).length > 1) await from.delete(r); };
+                for (const request of await from.keys()) {
+                    if (!encryptionKey) return;
+                    if (isSealed(await to.match(request))) { await drop(request); continue; }
+                    const old = await from.match(request);
+                    // Le voci in chiaro non si importano
+                    if (old?.headers.get('X-PWA-Encrypted') !== 'true') { await drop(request); continue; }
+                    let response = old.clone();
+                    if (!isSealed(old)) {
+                        const type = old.headers.get('Content-Type') || '';
+                        let plain;
+                        try {
+                            plain = await decryptBuffer(await old.arrayBuffer());
+                        } catch (_) {
+                            if (!encryptionKey) return;
+                            await drop(request); // illeggibile con questa chiave
+                            continue;
+                        }
+                        try {
+                            const plainBlob = new Blob([plain], { type });
+                            new Uint8Array(plain).fill(0);
+                            const headers = new Headers(old.headers);
+                            headers.set('X-PWA-AAD', '1');
+                            response = new Response(await encryptBlob(plainBlob, null, bunkerAad(request.url, type)), { status: 200, headers });
+                        } catch (_) { complete = false; continue; }
+                    }
+                    try {
+                        await to.put(request, response);
+                        await drop(request);
+                    } catch (_) { complete = false; } // spazio esaurito: si riprova
+                }
+                if (complete) await caches.delete(CONFIG.legacyCacheName);
+            }
+            if (complete) {
+                await flag('readwrite', (st) => st.put(true, MIGRATION_FLAG));
+                bunkerMigrated = true;
+            }
+        } finally {
+            db.close();
+        }
+    })().catch(() => {}).finally(() => { bunkerMigration = null; });
+    return bunkerMigration;
+};
+Object.freeze(migrateBunker);
+
 
 /** v2.1
  * 🧬 INTEGRITÀ FORENSE & IMPRONTA USER-CACHE: Calcolo e Verifica Checksum.
