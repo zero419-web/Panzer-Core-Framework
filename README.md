@@ -14,7 +14,7 @@
 
 ***
 
-![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v8.1.0+-1f4e79)
+![LOGO](https://img.shields.io/badge/Logo-⚙️🪖_CORE_PANZER_v8.x+-1f4e79)
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/sw_logo.svg" width="180" alt="Core Logo - Panzer v8.1.0+">
