@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v8.1 ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v8.1.0+ ( v2.x SDK ⛓️ )
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -86,12 +86,12 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v8.1',
+    cacheName:      'PA_PANZER_ENGINE_v8.1.0',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v8.1',
+    userCacheName: 'user_PA_PANZER_ENGINE_v8.1.0',
     // ♻️ Nomi precedenti: i file vengono spostati nelle cache nuove, poi le vecchie si eliminano
-    legacyCacheName: 'PA_PANZER_ENGINE_v8.0.2_SOP3',
-    legacyUserCacheName: 'user_PA_PANZER_ENGINE_v8.0.2_SOP3',
+    legacyCacheName: 'PA_PANZER_ENGINE_v8.0.3',
+    legacyUserCacheName: 'user_PA_PANZER_ENGINE_v8.0.3',
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
