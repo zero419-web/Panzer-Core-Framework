@@ -1,0 +1,287 @@
+================================================================================
+GUIDA OPERATIVA COMPLETA
+Gateway Smart Upload – Capitolo 7
+Sistema di ricezione sicura per Ente Pubblico / Comune
+================================================================================
+
+Destinatario: responsabile ICT / RTD / amministratore di sistema dell’Ente.
+Scopo: spiegare in modo chiaro come funzionano i componenti, le due modalità
+disponibili e come configurare correttamente il server.
+
+--------------------------------------------------------------------------------
+1. PANORAMICA DEL SISTEMA
+--------------------------------------------------------------------------------
+
+Il sistema permette a un’applicazione web (PWA) di inviare documenti e moduli
+in modo cifrato. La cifratura avviene sul dispositivo del cittadino/operatore
+prima della trasmissione.
+
+Esistono due modalità principali di ricezione sul server:
+
+  A) GATEWAY DI PROSSIMITÀ (gateway.php)
+     - Decifra il pacchetto
+     - Inoltra i dati in chiaro all’API interna dell’Ente (api/index.php)
+     - Utile quando si vuole mantenere invariata l’API esistente
+
+  B) RICEZIONE DIRETTA A BLOCCHI (secure_receiver.php)
+     - Decifra i blocchi
+     - Salva il file su disco (fuori webroot)
+     - Registra i metadati nel database
+     - Adatta a file grandi (fino a ~1 GB) spezzati in più parti
+
+I due approcci possono coesistere, ma di solito se ne sceglie uno in base
+alle esigenze (file piccoli vs file grandi, integrazione con API esistente
+vs archivio dedicato).
+
+Componenti forniti in questo pacchetto:
+
+  1. gateway.php              → proxy di decifratura + inoltro all’API
+  2. secure_receiver.php      → ricezione a blocchi + salvataggio su disco/DB
+  3. schema-upgrade.sql       → aggiornamento tabella database
+  4. htaccess-da-unire.txt    → regole Apache per gli endpoint
+  5. outbox-retry.js          → script lato client per ritentare gli invii
+
+--------------------------------------------------------------------------------
+2. COME FUNZIONA IL FLUSSO COMUNE (HANDSHAKE + CIFRATURA)
+--------------------------------------------------------------------------------
+
+1. Il client chiama l’endpoint di handshake
+   → il server genera una chiave di sessione temporanea (32 byte)
+   → la restituisce insieme a un token monouso (X-Session-Token)
+
+2. Il client cifra i dati con AES-256-GCM usando quella chiave
+   e li invia all’endpoint di upload insieme al token.
+
+3. Il server:
+   - consuma il token (diventa inutilizzabile)
+   - decifra il pacchetto
+   - verifica l’autenticità (tag GCM)
+   - procede secondo la modalità scelta (inoltro o salvataggio)
+
+La chiave di sessione ha una durata limitata (circa 5-7 minuti) e viene
+eliminata dopo l’uso. I cookie di sessione sono impostati con flag
+Secure + HttpOnly + SameSite=Strict.
+
+--------------------------------------------------------------------------------
+3. MODALITÀ A – GATEWAY.PHP (proxy di decifratura)
+--------------------------------------------------------------------------------
+
+File: gateway.php
+
+Cosa fa:
+  - Gestisce /crypto-handshake e /secure-upload
+  - Decifra il payload ricevuto
+  - Ricostruisce i metadati e il corpo
+  - Inoltra la richiesta in chiaro a UPSTREAM_URL (di solito api/index.php)
+  - Restituisce al client la risposta dell’API interna
+
+Quando usarlo:
+  - Si vuole mantenere l’API esistente (index.php) senza modifiche
+  - I file non sono enormi (limite attuale circa 52 MB)
+  - Si preferisce che l’elaborazione avvenga subito nell’applicazione
+    gestionale già in uso
+
+Configurazione obbligatoria:
+  All’inizio del file c’è questa riga da personalizzare:
+
+    const UPSTREAM_URL = 'https://localhost/api/index.php'; // <-- DA ADATTARE
+
+  Deve puntare all’indirizzo interno di index.php visto dal server stesso
+  (preferibilmente https://localhost/... o un hostname interno).
+  Non deve mai derivare da parametri della richiesta del client.
+
+Sicurezza aggiuntiva presente nel codice:
+  - Controllo Sec-Fetch-Site (solo same-origin)
+  - Token monouso consumato prima della decifratura
+  - Filtraggio degli header pericolosi prima dell’inoltro
+  - Piccoli ritardi casuali (mitigazione timing)
+
+Nota: in questa modalità i dati arrivano in chiaro a index.php.
+Proteggere adeguatamente la rete interna e l’accesso a index.php.
+
+--------------------------------------------------------------------------------
+4. MODALITÀ B – SECURE_RECEIVER.PHP (salvataggio a blocchi)
+--------------------------------------------------------------------------------
+
+File: secure_receiver.php
+
+Cosa fa:
+  - Gestisce /api/crypto-handshake e /api/secure-upload
+  - Supporta invio a blocchi (chunk) fino a circa 1 GB
+  - Decifra ogni blocco con la chiave di sessione
+  - Ricompone il file su disco in una cartella fuori dalla webroot
+  - Estrae i metadati JSON e li salva nel database
+  - Calcola l’hash SHA-256 del file salvato
+  - Gestisce ricevute anti-duplicato e pulizia degli upload interrotti
+
+Quando usarlo:
+  - File potenzialmente grandi (documenti multipli, allegati pesanti)
+  - Si vuole un archivio dedicato separato dall’API applicativa
+  - Si preferisce non far passare il file binario attraverso index.php
+
+Struttura delle cartelle (create automaticamente):
+
+  PANZER_STORAGE/
+    ├── files/     → file definitivi (.bin)
+    ├── partial/   → upload in corso + file di stato e lock
+    └── done/      → ricevute per evitare doppioni
+
+Limiti principali:
+  - Dimensione massima complessiva: ~1 GB + 1 MB di metadati
+  - Dimensione di un singolo blocco: 8 MB
+  - Blocco unico (non spezzato): max ~50 MB + metadati
+  - Upload parziali abbandonati: eliminati dopo 7 giorni
+
+Variabili d’ambiente necessarie:
+
+  PANZER_STORAGE=/percorso/assoluto/fuori/webroot/panzer_storage
+  PANZER_DB_DSN=mysql:host=localhost;dbname=pa_bunker_db;charset=utf8mb4
+  PANZER_DB_USER=rtd_secure_user
+  PANZER_DB_PASS=...          (password forte)
+
+Esempio di percorso storage consigliato:
+  /var/lib/panzer_storage
+  oppure
+  /data/panzer_storage
+
+Permessi consigliati: proprietario = utente del web server, modalità 0700.
+
+--------------------------------------------------------------------------------
+5. DATABASE – SCHEMA-UPGRADE.SQL
+--------------------------------------------------------------------------------
+
+File: schema-upgrade.sql
+
+Contiene le istruzioni per adattare una tabella esistente
+(moduli_amministrativi) al nuovo modello in cui il file sta su disco
+e nel database resta solo il riferimento:
+
+  ALTER TABLE moduli_amministrativi
+    MODIFY allegato_binario LONGBLOB NULL,   -- non più obbligatorio
+    ADD percorso_allegato VARCHAR(255) NULL,
+    ADD dimensione BIGINT UNSIGNED NULL,
+    ADD sha256 CHAR(64) NULL;
+
+Cosa significano i nuovi campi:
+  - percorso_allegato → nome del file .bin nella cartella files/
+  - dimensione        → dimensione del contenuto (in byte)
+  - sha256            → impronta del file salvato su disco
+
+Eseguire lo script una sola volta sul database di produzione
+(dopo aver fatto un backup).
+
+Se si parte da zero, si può creare direttamente la tabella completa
+con tutti i campi necessari (json_strutturato, percorso_allegato,
+dimensione, sha256, data_ricezione, tracking_token, ecc.).
+
+--------------------------------------------------------------------------------
+6. CONFIGURAZIONE APACHE – HTACCESS
+--------------------------------------------------------------------------------
+
+File: htaccess-da-unire.txt
+
+Contiene le regole da unire al file .htaccess presente nella cartella
+che contiene secure_receiver.php (o gateway.php):
+
+  RewriteEngine On
+  RewriteRule ^api/(crypto-handshake|secure-upload)$ secure_receiver.php [L]
+
+In questo modo gli URL puliti:
+
+  /api/crypto-handshake
+  /api/secure-upload
+
+vengono indirizzati al file PHP corretto senza esporre il nome dello script.
+
+Se si usa gateway.php invece di secure_receiver.php, adattare di conseguenza
+il nome del file di destinazione nella regola RewriteRule.
+
+Per Nginx la configurazione equivalente va scritta nel blocco server
+con direttive location / rewrite.
+
+--------------------------------------------------------------------------------
+7. LATO CLIENT – OUTBOX-RETRY.JS
+--------------------------------------------------------------------------------
+
+File: outbox-retry.js
+
+Piccolo script da includere nell’applicazione web:
+
+  setInterval(() => {
+      navigator.serviceWorker?.controller?.postMessage({ type: 'OUTBOX_FLUSH' });
+  }, 10 * 60 * 1000);
+
+Funzione:
+  Ogni 10 minuti, finché l’applicazione è aperta, chiede al Service Worker
+  di ritentare l’invio di eventuali richieste ancora in coda (outbox).
+
+Utile in caso di problemi di rete temporanei: l’utente non deve ricordarsi
+di riprovare manualmente.
+
+--------------------------------------------------------------------------------
+8. CHECKLIST DI CONFIGURAZIONE (RIEPILOGO)
+--------------------------------------------------------------------------------
+
+Preparazione comune
+  [ ] PHP 8.1+ con estensioni sodium (se usata), openssl, pdo_mysql
+  [ ] HTTPS obbligatorio su tutto il sito
+  [ ] Cookie di sessione con Secure + HttpOnly + SameSite=Strict
+
+Se si sceglie gateway.php
+  [ ] Impostare correttamente UPSTREAM_URL
+  [ ] Verificare che index.php sia raggiungibile solo dalla rete interna
+  [ ] Testare handshake + upload di un file piccolo
+  [ ] Controllare che la risposta di index.php torni correttamente al client
+
+Se si sceglie secure_receiver.php
+  [ ] Creare la cartella PANZER_STORAGE fuori dalla webroot (permessi 0700)
+  [ ] Impostare le variabili d’ambiente (STORAGE, DB_DSN, DB_USER, DB_PASS)
+  [ ] Eseguire schema-upgrade.sql (dopo backup del database)
+  [ ] Unire le regole di htaccess-da-unire.txt
+  [ ] Testare handshake + upload a blocco singolo
+  [ ] Testare upload a più blocchi (file > 8 MB)
+  [ ] Verificare che i file appaiano in PANZER_STORAGE/files/
+  [ ] Verificare la riga corrispondente nella tabella moduli_amministrativi
+
+Sicurezza e manutenzione
+  [ ] Aggiungere il controllo di autenticazione dove indicato dal commento
+      nel codice (openSession)
+  [ ] Limitare i privilegi dell’utente di database (solo INSERT / SELECT necessari)
+  [ ] Configurare backup periodici di PANZER_STORAGE e del database
+  [ ] Monitorare i log di errore PHP (messaggi “PANZER gateway: …”)
+  [ ] Includere outbox-retry.js nell’applicazione client
+
+--------------------------------------------------------------------------------
+9. DIFFERENZE PRINCIPALI TRA LE DUE MODALITÀ
+--------------------------------------------------------------------------------
+
+Aspetto                    | gateway.php                  | secure_receiver.php
+---------------------------|------------------------------|-----------------------------
+Dimensione massima         | ~52 MB                       | ~1 GB (a blocchi)
+Dove finiscono i dati      | API interna (index.php)      | Disco + database
+File grandi spezzati       | No                           | Sì
+Modifica API esistente     | Non necessaria               | Non coinvolge l’API
+Complessità                | Più bassa                    | Media
+Ideale per                 | Moduli e allegati medi       | Allegati pesanti / archivio
+
+--------------------------------------------------------------------------------
+10. NOTE FINALI PER L’ENTE
+--------------------------------------------------------------------------------
+
+- Il server, in entrambe le modalità, riceve i dati già cifrati dal client.
+- La chiave di sessione è temporanea e monouso.
+- È fondamentale esporre gli endpoint solo in HTTPS.
+- La cartella di storage (se usata) non deve mai essere raggiungibile
+  tramite URL pubblico.
+- Il commento presente nel codice:
+    // >>> Inserire qui il controllo di autenticazione dell'Ente <<<
+  indica il punto in cui aggiungere eventuali verifiche di identità
+  dell’operatore o del sistema chiamante, secondo le policy interne.
+
+Questa guida descrive lo stato attuale dei file forniti.
+Per modifiche successive (nuovi campi, integrazione con protocollo
+informatico, conservazione a norma, ecc.) è consigliabile una revisione
+congiunta tra l’amministratore di sistema e lo sviluppatore applicativo.
+
+Fine della guida.
+================================================================================
