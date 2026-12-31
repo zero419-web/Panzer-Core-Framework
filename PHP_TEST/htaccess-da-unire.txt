@@ -1,3 +1,3 @@
-# Apache: instrada i due endpoint del Capitolo 7 sul gateway
+# Da UNIRE al .htaccess nella cartella che contiene secure_receiver.php (Apache)
 RewriteEngine On
-RewriteRule ^(crypto-handshake|secure-upload)$ gateway.php [L]
+RewriteRule ^api/(crypto-handshake|secure-upload)$ secure_receiver.php [L]
