@@ -1,1 +1,8 @@
+🧪⚠️ CARTELLA DEMO, SOLO PER PROVE SU XAMPP ⚠️🧪
+Riceve i file inviati dall'app e crea da sola dati_cifrati/ e dati_in_chiaro/.
+Per vederli: http://localhost/TUA-CARTELLA/api/
+IN PRODUZIONE NON VA MESSA: cancellare tutta la cartella api/ (al suo posto va il gateway vero).
 
+PER CHI FA L'AUDIT: avviare il pacchetto con XAMPP (o altro server con PHP 8.1+), inviare un file dall'app
+e confrontare dati_cifrati/ (come è arrivato) con dati_in_chiaro/. PHP è solo un esempio: si può riscrivere in Node o altro.
+Su hosting solo statico (GitHub Pages) l'app avvisa che l'invio non è possibile.
