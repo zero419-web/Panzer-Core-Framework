@@ -132,7 +132,15 @@ Limiti principali:
   - Blocco unico (non spezzato): max ~50 MB + metadati
   - Upload parziali abbandonati: eliminati dopo 7 giorni
 
-Variabili d’ambiente necessarie:
+La cartella dati viene scelta da panzer_percorso.php (da copiare, con
+panzer.config.php, nella cartella principale del progetto):
+  - automatica: accanto a htdocs, in panzer_data/NOME-PROGETTO
+    (XAMPP: C:\xampp\panzer_data\NOME-PROGETTO)
+  - se finisse dentro la parte pubblica, il server rifiuta di salvare
+  - nome e percorso si possono cambiare in panzer.config.php
+  - su Linux l'utente del web server deve poter scrivere in quella posizione
+
+Variabili d’ambiente (PANZER_STORAGE è facoltativa e prevale sul resto):
 
   PANZER_STORAGE=/percorso/assoluto/fuori/webroot/panzer_storage
   PANZER_DB_DSN=mysql:host=localhost;dbname=pa_bunker_db;charset=utf8mb4
@@ -234,7 +242,7 @@ Se si sceglie gateway.php
   [ ] Controllare che la risposta di index.php torni correttamente al client
 
 Se si sceglie secure_receiver.php
-  [ ] Creare la cartella PANZER_STORAGE fuori dalla webroot (permessi 0700)
+  [ ] Verificare che la cartella dati sia fuori dalla webroot e scrivibile
   [ ] Impostare le variabili d’ambiente (STORAGE, DB_DSN, DB_USER, DB_PASS)
   [ ] Eseguire schema-upgrade.sql (dopo backup del database)
   [ ] Unire le regole di htaccess-da-unire.txt

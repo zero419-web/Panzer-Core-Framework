@@ -24,15 +24,18 @@ function reply(int $status, array $body = [], ?string $ack = null): never
     exit;
 }
 
-/** Cartella FUORI dalla webroot (variabile PANZER_STORAGE). */
+// panzer_percorso.php sta nella cartella principale del progetto
+foreach ([__DIR__, dirname(__DIR__), dirname(__DIR__, 2)] as $cartella) {
+    if (is_file("$cartella/panzer_percorso.php")) {
+        require_once "$cartella/panzer_percorso.php";
+        break;
+    }
+}
+
+/** Cartella FUORI dalla webroot (vedi panzer_percorso.php). */
 function storage(string $sub): string
 {
-    $root = getenv('PANZER_STORAGE') ?: dirname(__DIR__) . '/panzer_storage';
-    $dir = $root . '/' . $sub;
-    if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
-        throw new RuntimeException('STORAGE');
-    }
-    return $dir;
+    return panzerCartella($sub);
 }
 
 function openSession(): void
