@@ -48,6 +48,13 @@
 
 - 🧪 **Stato dei test:** <br> Percorsi presenti nel Core (`ServiceWorker.js`); migrazione e decifratura AAD vanno verificati su browser reale con Bunker già popolato in v8.0.3.
 
+- 🔐🔑 **Sessione non esportabile in `sessionKeyStore` (`CryptoKey` diretta in `session_wrapped_key`):** <br> `sessionKeyStore` salva ora direttamente la `CryptoKey` **non esportabile** (`extractable: false`) in `{ key, createdAt, expiresAt }` sotto il nome `session_wrapped_key`, al posto della coppia precedente.
+  - `set`: salva `{ key, createdAt, expiresAt }` in `session_wrapped_key` ed elimina il vecchio record `session_wrap_key`.
+  - `get`: restituisce `rec.key`; se trova un record legacy senza `key`, lo cancella e restituisce `null`.
+  - `clear`, il calcolo del tempo residuo e le chiamate esterne a `set` restano invariati (così come PIN, passkey WebAuthn/PRF e scadenza).
+
+   - ℹ️ **Perché è stato fatto:** impedisce a un eventuale XSS di copiare o estrarre la Master Key da `sessionKeyStore`, riducendo la superficie d’esposizione senza alterare i flussi di sblocco e scadenza.
+
 </details>
 <br>
 
