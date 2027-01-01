@@ -410,6 +410,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         './index.html',
         './Panzer-Core-Framework_Logo_PA.svg',
         './js/app.js',
+        './js/invio.js',
         './js/SDK.js',
         './js/sandbox_viewer.js',
         './ServiceWorker.js',
