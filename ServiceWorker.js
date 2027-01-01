@@ -6677,54 +6677,23 @@ Object.freeze(ensureUnlockedOrRestoreSession);
 
 const sessionKeyStore = {
     /**
-     * 💾🔑⏳ Salva in IndexedDB la chiave di sessione avvolta con AES-GCM, ancorando
+     * 💾🔑⏳ Salva in IndexedDB la CryptoKey di sessione non esportabile, ancorando
      * l'istante di creazione (`createdAt`) e la scadenza temporale (`expiresAt`).
      * @param {CryptoKey|null} key - Chiave simmetrica non esportabile attiva in sessione.
      * @param {number} [ttlMs=SESSION_TTL_MS] - Durata della validità in millisecondi (default 10 minuti).
-     * @param {ArrayBuffer|ArrayBufferView|null} [rawBytes=null] - Byte grezzi della chiave da avvolgere.
+     * @param {ArrayBuffer|ArrayBufferView|null} [rawBytes=null] - Non più usato (mantenuto per compatibilità).
      * @returns {Promise<void>}
      */
     async set(key, ttlMs = SESSION_TTL_MS, rawBytes = null) {
-        if (!key && !rawBytes) return;
-        if (!rawBytes) return;
+        // Si salva la CryptoKey non esportabile: rawBytes resta in firma per i chiamanti, ma non viene scritto
+        if (!key || key.extractable) return;
 
         let db = null;
-        let plainCopy = null;
-        let packed = null;
 
         try {
-            const sourceBytes = rawBytes instanceof ArrayBuffer
-                ? new Uint8Array(rawBytes)
-                : ArrayBuffer.isView(rawBytes)
-                    ? new Uint8Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength)
-                    : null;
-
-            if (!sourceBytes || sourceBytes.byteLength === 0) return;
-
-            plainCopy = new Uint8Array(sourceBytes.byteLength);
-            plainCopy.set(sourceBytes);
-
             const safeTtl = (typeof ttlMs === "number" && Number.isFinite(ttlMs) && ttlMs > 0)
                 ? ttlMs
                 : SESSION_TTL_MS;
-
-            const encKey = await crypto.subtle.generateKey(
-                { name: "AES-GCM", length: 256 },
-                false,
-                ["encrypt", "decrypt"]
-            );
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const cipher = await crypto.subtle.encrypt(
-                { name: "AES-GCM", iv },
-                encKey,
-                plainCopy
-            );
-
-            const cipherBytes = new Uint8Array(cipher);
-            packed = new Uint8Array(iv.length + cipherBytes.byteLength);
-            packed.set(iv, 0);
-            packed.set(cipherBytes, iv.length);
-            cipherBytes.fill(0);
 
             const now = Date.now();
             db = await openVaultDB();
@@ -6732,11 +6701,11 @@ const sessionKeyStore = {
                 try {
                     const tx = db.transaction("keys", "readwrite");
                     const store = tx.objectStore("keys");
-                    store.put(encKey, "session_wrap_key");
                     store.put(
-                        { wrapped: packed, createdAt: now, expiresAt: now + safeTtl },
+                        { key, createdAt: now, expiresAt: now + safeTtl },
                         "session_wrapped_key"
                     );
+                    store.delete("session_wrap_key"); // residuo del vecchio formato
                     tx.oncomplete = () => res();
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
@@ -6755,12 +6724,6 @@ const sessionKeyStore = {
             } catch (_) {}
         } catch (_) {
         } finally {
-            if (packed) {
-                try { packed.fill(0); } catch (_) {}
-            }
-            if (plainCopy) {
-                try { plainCopy.fill(0); } catch (_) {}
-            }
             if (db) {
                 try { db.close(); } catch (_) {}
             }
@@ -6768,7 +6731,7 @@ const sessionKeyStore = {
     },
 
     /**
-     * 🔑⚙️ Recupera e scompatta la chiave di sessione da IndexedDB se valida.
+     * 🔑⚙️ Recupera la chiave di sessione da IndexedDB se valida.
      * Se il TTL è superato o viene rilevato un rollback dell'orologio di sistema
      * (`Date.now() < createdAt - CLOCK_ROLLBACK_TOLERANCE_MS`), elimina il record e restituisce null.
      * @returns {Promise<CryptoKey|null|false>}
@@ -6778,19 +6741,16 @@ const sessionKeyStore = {
      */
     async get() {
         let db = null;
-        let decryptedView = null;
 
         try {
             while (vaultLockInFlight) await vaultLockInFlight;
             const epochAtStart = vaultLockEpoch;
             db = await openVaultDB();
-            const { wrapKey, rec } = await new Promise((res, rej) => {
+            const rec = await new Promise((res, rej) => {
                 try {
                     const tx = db.transaction("keys", "readonly");
-                    const store = tx.objectStore("keys");
-                    const r1 = store.get("session_wrap_key");
-                    const r2 = store.get("session_wrapped_key");
-                    tx.oncomplete = () => res({ wrapKey: r1.result, rec: r2.result });
+                    const r = tx.objectStore("keys").get("session_wrapped_key");
+                    tx.oncomplete = () => res(r.result);
                     tx.onerror = () => rej(tx.error);
                     tx.onabort = () => rej(tx.error);
                 } catch (err) {
@@ -6798,7 +6758,13 @@ const sessionKeyStore = {
                 }
             });
 
-            if (!wrapKey || !rec || !rec.wrapped) return null;
+            if (!rec) return null;
+
+            // Record del vecchio formato (chiave grezza avvolta): si elimina, al prossimo sblocco si riscrive
+            if (!rec.key) {
+                await sessionKeyStore.clear();
+                return null;
+            }
 
             const now = Date.now();
             const isExpired = typeof rec.expiresAt === "number" && now > rec.expiresAt;
@@ -6809,39 +6775,11 @@ const sessionKeyStore = {
                 return null;
             }
 
-            const rawArr = rec.wrapped instanceof ArrayBuffer
-                ? new Uint8Array(rec.wrapped)
-                : ArrayBuffer.isView(rec.wrapped)
-                    ? new Uint8Array(rec.wrapped.buffer, rec.wrapped.byteOffset, rec.wrapped.byteLength)
-                    : new Uint8Array(rec.wrapped);
-
-            if (rawArr.byteLength <= 12) return null;
-
-            const iv = rawArr.subarray(0, 12);
-            const ct = rawArr.subarray(12);
-            const decryptedRaw = await crypto.subtle.decrypt(
-                { name: "AES-GCM", iv },
-                wrapKey,
-                ct
-            );
-
-            decryptedView = new Uint8Array(decryptedRaw);
-            const imported = await crypto.subtle.importKey(
-                "raw",
-                decryptedRaw,
-                { name: "AES-GCM", length: 256 },
-                false,
-                ["encrypt", "decrypt"]
-            );
-
-            return epochAtStart === vaultLockEpoch ? imported : null;
+            return epochAtStart === vaultLockEpoch ? rec.key : null;
         } catch (_) {
             // ⚠️ Errore I/O / IDB busy: NON equivale a sessione scaduta
             return false;
         } finally {
-            if (decryptedView) {
-                try { decryptedView.fill(0); } catch (_) {}
-            }
             if (db) {
                 try { db.close(); } catch (_) {}
             }
@@ -6849,7 +6787,7 @@ const sessionKeyStore = {
     },
 
     /**
-     * 🧹🔑 Cancella in modo esplicito chiave di wrapping e record di sessione da IndexedDB.
+     * 🧹🔑 Cancella in modo esplicito record di sessione (e l'eventuale residuo del vecchio formato) da IndexedDB.
      * @returns {Promise<void>}
      */
     async clear() {
