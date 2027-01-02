@@ -48,6 +48,17 @@
 
 - 🧪 **Stato dei test:** <br> Percorsi presenti nel Core (`ServiceWorker.js`); migrazione e decifratura AAD vanno verificati su browser reale con Bunker già popolato in v8.0.3.
 
+- 🛟 **v8.1.1: affidabilità (da verificare su browser reale; nomi cache `v8.1.1`):**
+  - HTML/JS del Magazzino richiesti prima al server; la cache se la rete non risponde.
+  - `smartDownload`: un file del core non viene più cancellato prima del download della nuova versione.
+  - Aggiunto `Content-Security-Policy-Report-Only`: segnala, non blocca.
+
+- 🔗 **`app.js` / `SDK.js` allineati:** messaggi di wipe a 6 tentativi; con più cache presenti viene letta per prima la versione più recente.
+
+- ⏳🔢 **PIN: 6 errori con attese crescenti:** 1, 5, 15, 30 e 60 minuti; al 6° wipe completo, Magazzino compreso. Vale per sblocco, cambio PIN e registrazione passkey.
+
+- 🗄️♻️ **Cache `v8.1.1`:** `legacyCacheNames` / `legacyUserCacheNames` migrano da `v8.1.0` e `v8.0.3`; nuovo contrassegno `bunker_v811_migrated`.
+
 - 🔐🔑 **Sessione non esportabile in `sessionKeyStore` (`CryptoKey` diretta in `session_wrapped_key`):** <br> `sessionKeyStore` salva ora direttamente la `CryptoKey` **non esportabile** (`extractable: false`) in `{ key, createdAt, expiresAt }` sotto il nome `session_wrapped_key`, al posto della coppia precedente.
   - `set`: salva `{ key, createdAt, expiresAt }` in `session_wrapped_key` ed elimina il vecchio record `session_wrap_key`.
   - `get`: restituisce `rec.key`; se trova un record legacy senza `key`, lo cancella e restituisce `null`.

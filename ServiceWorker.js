@@ -1,7 +1,7 @@
 /*
  * 📄 [ DISCIPLINARE TECNICO DI CONFORMITÀ ]
  *
- * ⚙️ CORE: 🪖 PANZER v8.1.0+ ( v2.x SDK ⛓️ )
+ * ⚙️ CORE: 🪖 PANZER v8.1.1 ( v2.x SDK ⛓️ )
  * 
  * 🛡️ REQUISITI OPERATIVI DI SISTEMA :
  *
@@ -48,7 +48,7 @@
  *
  *   [ 🗄️ PWA_Vault ]:
  *     Archiviazione su IndexedDB con key wrapping (PBKDF2 da PIN o HKDF da WebAuthn PRF),
- *     gestione sessione a tempo ('sessionKeyStore') e blocco/azzeramento su 3 tentativi errati.
+ *     gestione sessione a tempo ('sessionKeyStore') e attese crescenti e azzeramento al 6° tentativo errato.
  *
  *   [ 🐺 WATCHDOG LOOPBACK ]:
  *     Verifica periodica ('verifyVaultIntegrity' / 'deepVaultValidation') con test canarino
@@ -86,12 +86,12 @@ const CONFIG = {
     // 🏠 Percorso radice (scope base) della PWA calcolato dinamicamente dalla posizione del Service Worker
     ROOT: BASE_PATH,
     // 🛡️ Nome della cache principale cifrata (Bunker) per asset core e documenti protetti
-    cacheName:      'PA_PANZER_ENGINE_v8.1.0',
+    cacheName:      'PA_PANZER_ENGINE_v8.1.1',
     // 📦 Nome della cache secondaria in chiaro (Magazzino) per asset statici pubblici ammessi
-    userCacheName: 'user_PA_PANZER_ENGINE_v8.1.0',
+    userCacheName: 'user_PA_PANZER_ENGINE_v8.1.1',
     // ♻️ Nomi precedenti: i file vengono spostati nelle cache nuove, poi le vecchie si eliminano
-    legacyCacheName: 'PA_PANZER_ENGINE_v8.0.3',
-    legacyUserCacheName: 'user_PA_PANZER_ENGINE_v8.0.3',
+    legacyCacheNames: ['PA_PANZER_ENGINE_v8.1.0', 'PA_PANZER_ENGINE_v8.0.3'],
+    legacyUserCacheNames: ['user_PA_PANZER_ENGINE_v8.1.0', 'user_PA_PANZER_ENGINE_v8.0.3'],
     // 🐺 Stringa canarino interna usata per verificare che la Master Key in RAM decifri correttamente
 	vaultCanaryText: 'KANARY_OK_PANZER_KEY',
 	// 🐞🔇 INTERRUTTORE LOG: true = log attivi (default) | false = console azzerata, sovrascritta e CONGELATA (vedi blocco sotto deepFreeze)
@@ -432,7 +432,7 @@ let UI_THEME = Object.freeze({
         pinPlaceholder: 'Inserisci PIN (16-32 caratteri)', clearTitle: 'Svuota campo', clearLabel: '❌',
         prfButton: '🔐🧬 Entra con Passkey / Biometria', unlockButton: 'Sblocca Caveau',
         checkingSession: '⏳🔐 Verifica sessione in corso...', sessionRestored: '✅ Sessione già attiva. Ricarico...',
-        wipedError: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        wipedError: '🚨💣 6 tentativi falliti! La stiva è stata distrutta per sicurezza.',
         wrongPinError: '❌🔒 PIN errato. Riprova.',
         prfFallbackError: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
         pinLengthWarning: '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
@@ -2344,7 +2344,7 @@ const smartDownload = async (url, cache, isCore = false, version = '', probeSize
             }
         }
 
-        await cache.delete(cleanKey);
+        if (!isCore) await cache.delete(cleanKey); // core: la copia resta finché cache.put non la sovrascrive
     }
 
     // Se l'URL termina con '/' o non ha punti (es. la root '/demo/'), è l'index HTML principale
@@ -3039,6 +3039,12 @@ const handleIpcSubmitPin = async (payload, source) => {
                 }
             } else {
                 // 🔓 UNLOCK: sblocco standard tramite decrittazione chiave avvolta
+                const lockMs = await getPinLockMs();
+                if (lockMs > 0) {
+                    source?.postMessage({ type: 'PIN_RESULT', success: false, locked: true, retryAfterMs: lockMs, error: `Troppi errori. ${pinWaitText(lockMs)}` });
+                    return;
+                }
+
                 key = await getStoredKey(pinBytes);
             }
 
@@ -3055,12 +3061,12 @@ const handleIpcSubmitPin = async (payload, source) => {
                 try { maybeCleanUserCache(true); } catch (_) {}
             } else {
                 const persistedAttempts = failedPinAttempts;
-                const remaining = Math.max(0, 3 - persistedAttempts);
+                const remaining = Math.max(0, PIN_MAX_ATTEMPTS - persistedAttempts);
 
-                if (persistedAttempts >= 3) {
+                if (persistedAttempts >= PIN_MAX_ATTEMPTS) {
                     source?.postMessage({ type: 'PIN_RESULT', success: false, wiped: true, error: "Tentativi esauriti. Stiva distrutta." });
                 } else {
-                    source?.postMessage({ type: 'PIN_RESULT', success: false, attemptsLeft: remaining, error: `PIN errato. Rimasti ${remaining} tentativi.` });
+                    source?.postMessage({ type: 'PIN_RESULT', success: false, attemptsLeft: remaining, error: `PIN errato. Rimasti ${remaining} tentativi. ${pinWaitText(pinLockDelayMs(persistedAttempts))}` });
                 }
             }
         } catch (err) {
@@ -3126,6 +3132,12 @@ const handleIpcChangePin = async (payload, source) => {
 
     await enqueuePinOperation(async () => {
         try {
+            const lockMs = await getPinLockMs();
+            if (lockMs > 0) {
+                source?.postMessage({ type: 'CHANGE_PIN_RESULT', success: false, errorCategory: 'PIN', locked: true, retryAfterMs: lockMs, error: `Troppi errori. ${pinWaitText(lockMs)}` });
+                return;
+            }
+
             db = await openVaultDB();
 
             let wrappedKey, salt;
@@ -3170,11 +3182,11 @@ const handleIpcChangePin = async (payload, source) => {
                 rawKeyBytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, oldKek, ciphertext);
             } catch (_) {
                 const attempts = await registerPinFailure(db);
-                if (attempts >= 3) {
+                if (attempts >= PIN_MAX_ATTEMPTS) {
                     throw new Error("PIN_LOCKOUT_WIPED");
                 }
                 const invalidOldErr = new Error("INVALID_OLD_PIN");
-                invalidOldErr.attemptsLeft = Math.max(0, 3 - attempts);
+                invalidOldErr.attemptsLeft = Math.max(0, PIN_MAX_ATTEMPTS - attempts);
                 throw invalidOldErr;
             }
 
@@ -3602,6 +3614,12 @@ const handleIpcRegisterPrf = async (payload, source) => {
                 return;
             }
 
+            const lockMs = await getPinLockMs();
+            if (lockMs > 0) {
+                source?.postMessage({ type: 'PRF_REGISTER_RESULT', success: false, errorCategory: 'PIN', locked: true, retryAfterMs: lockMs, error: `Troppi errori. ${pinWaitText(lockMs)}` });
+                return;
+            }
+
             db = await openVaultDB();
             const { wrappedKey, vaultSalt } = await new Promise((res, rej) => {
                 try {
@@ -3654,8 +3672,8 @@ const handleIpcRegisterPrf = async (payload, source) => {
                 );
             } catch (_) {
                 const pinAttempts = await registerPinFailure(db);
-                const pinErr = new Error(pinAttempts >= 3 ? "PIN_LOCKOUT_WIPED" : "INVALID_PIN_FOR_PRF");
-                pinErr.attemptsLeft = Math.max(0, 3 - pinAttempts);
+                const pinErr = new Error(pinAttempts >= PIN_MAX_ATTEMPTS ? "PIN_LOCKOUT_WIPED" : "INVALID_PIN_FOR_PRF");
+                pinErr.attemptsLeft = Math.max(0, PIN_MAX_ATTEMPTS - pinAttempts);
                 throw pinErr;
             }
 
@@ -4951,6 +4969,11 @@ const injectSecurityHeaders = (response) => {
 
     // 🛡️ CSP "non invasiva": blocca solo clickjacking, <base> injection e plugin (object/embed).
     // Non tocca script-src/style-src per non rompere la tua app: per una CSP completa va definita nell'HTML/server.
+    // Sola osservazione: segnala in console, non blocca nulla
+    newHeaders.set('Content-Security-Policy-Report-Only',
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'");
+
     if (!newHeaders.has('Content-Security-Policy')) {
         newHeaders.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
     }
@@ -5862,7 +5885,10 @@ const routeFetchRequest = async (event, url, cleanPath) => {
     const isVaultClosedPublicBrand = !encryptionKey &&
         ['icon.png', 'css/sopralluoghi.css'].some(name => cleanReqPath === normalize(name).toLowerCase());
 
-    if (finalStrategy === 'NetworkFirst' || !cached || isNewInstallation || isVaultClosedCodeOnlineOnly || isVaultClosedPublicBrand) {
+    // HTML/JS del Magazzino: prima il server, cache solo se la rete non risponde
+    const isPublicCode = !shouldBeEncrypted && CONFIG.VAULT_CLOSED_CODE_EXTENSIONS_ONLINE_ONLY.includes(reqExt);
+
+    if (finalStrategy === 'NetworkFirst' || !cached || isPublicCode || isNewInstallation || isVaultClosedCodeOnlineOnly || isVaultClosedPublicBrand) {
         const netRes = await fetchAndRevalidateFromNetwork(event, ctx, true);
         if (netRes !== null) {
             return netRes;
@@ -6005,7 +6031,7 @@ self.addEventListener('activate', (event) => {
             caches.keys().then(keys => {
                 return Promise.all(
                     keys.map(k => {
-                        if (![CONFIG.cacheName, CONFIG.userCacheName, CONFIG.legacyCacheName, CONFIG.legacyUserCacheName].includes(k)) {
+                        if (![CONFIG.cacheName, CONFIG.userCacheName, ...CONFIG.legacyCacheNames, ...CONFIG.legacyUserCacheNames].includes(k)) {
 							console.info(`🧹📦 SW: Remove Old cache version: ${k}`);
 							return caches.delete(k);
                         }
@@ -6931,6 +6957,33 @@ const resetPrfFailures = async (db) => {
     }
 };
 
+// ⏳ Errori PIN: 6 in tutto, con attesa crescente dopo i primi 5
+const PIN_MAX_ATTEMPTS = 6;
+const PIN_LOCK_MINUTES = Object.freeze([1, 5, 15, 30, 60]);
+const pinLockDelayMs = (attempts) => attempts > 0
+    ? PIN_LOCK_MINUTES[Math.min(attempts, PIN_LOCK_MINUTES.length) - 1] * 60 * 1000
+    : 0;
+// Millisecondi di attesa residui; mai oltre la durata prevista (orologio spostato indietro)
+const getPinLockMs = async () => {
+    let db = null;
+    try {
+        db = await openVaultDB();
+        return await new Promise((resolve, reject) => {
+            const tx = db.transaction("keys", "readonly");
+            const store = tx.objectStore("keys");
+            const a = store.get("failed_pin_attempts");
+            const u = store.get("pin_lock_until");
+            tx.oncomplete = () => resolve(Math.max(0, Math.min((u.result || 0) - Date.now(), pinLockDelayMs(a.result || 0))));
+            tx.onerror = tx.onabort = () => reject(tx.error);
+        });
+    } catch (_) {
+        return 0;
+    } finally {
+        if (db) { try { db.close(); } catch (_) {} }
+    }
+};
+const pinWaitText = (ms) => `Riprova tra ${Math.ceil(ms / 60000)} min.`;
+
 /**
  * 🚨🔢 UNICO PUNTO DI CONTEGGIO DEI PIN ERRATI (lockout condiviso)
  * Incrementa in modo persistente 'failed_pin_attempts'; al 3° errore avvia la Tabula Rasa.
@@ -6950,6 +7003,7 @@ const registerPinFailure = async (db) => {
                     getReq.onsuccess = () => {
                         const next = (getReq.result || 0) + 1;
                         store.put(next, "failed_pin_attempts");
+                            store.put(Date.now() + pinLockDelayMs(next), "pin_lock_until");
                         tx.oncomplete = () => resolve(next);
                         tx.onerror = () => reject(tx.error);
                         tx.onabort = () => reject(tx.error);
@@ -6967,8 +7021,8 @@ const registerPinFailure = async (db) => {
     }
     failedPinAttempts = currentAttempts;
 
-    if (currentAttempts >= 3) {
-        console.error("🚨 SW: 3 tentativi PIN falliti! Tabula Rasa totale di sicurezza.");
+    if (currentAttempts >= PIN_MAX_ATTEMPTS) {
+        console.error("🚨 SW: 6 tentativi PIN falliti! Tabula Rasa totale di sicurezza.");
         encryptionKey = null;
         (async () => {
             try {
@@ -7187,7 +7241,7 @@ const getStoredKey = async (pinBytes = null) => {
 
         // 🚨 Unico percorso lockout PIN (allineato a CHANGE_PIN / REGISTER_PRF)
         const currentAttempts = await registerPinFailure(db);
-        if (currentAttempts >= 3) {
+        if (currentAttempts >= PIN_MAX_ATTEMPTS) {
             return "WIPED";
         }
         return false;
@@ -7326,19 +7380,22 @@ Object.freeze(matchSealed);
 
 // 📦 Magazzino (in chiaro): si sposta anche a caveau chiuso
 const moveUserCache = async () => {
-    if (!(await caches.has(CONFIG.legacyUserCacheName))) return;
-    const from = await caches.open(CONFIG.legacyUserCacheName);
-    const to = await caches.open(CONFIG.userCacheName);
-    for (const request of await from.keys()) {
-        if (!(await to.match(request))) await to.put(request, await from.match(request));
-        await from.delete(request);
+    // Dalla versione più recente: se una voce esiste già, la copia più vecchia non la sovrascrive
+    for (const name of CONFIG.legacyUserCacheNames) {
+        if (!(await caches.has(name))) continue;
+        const from = await caches.open(name);
+        const to = await caches.open(CONFIG.userCacheName);
+        for (const request of await from.keys()) {
+            if (!(await to.match(request))) await to.put(request, await from.match(request));
+            await from.delete(request);
+        }
+        await caches.delete(name);
     }
-    await caches.delete(CONFIG.legacyUserCacheName);
 };
 Object.freeze(moveUserCache);
 
 // ♻️ Sposta il Bunker nella cache 8.1 una sola volta, a caveau aperto
-const MIGRATION_FLAG = 'bunker_v81_migrated';
+const MIGRATION_FLAG = 'bunker_v811_migrated';
 let bunkerMigration = null;
 let bunkerMigrated = false;
 const migrateBunker = () => {
@@ -7355,14 +7412,15 @@ const migrateBunker = () => {
         try {
             // Già fatta: una vecchia cache ricomparsa dopo non viene più importata
             if (await flag('readonly', (st) => st.get(MIGRATION_FLAG))) {
-                await caches.delete(CONFIG.legacyCacheName);
+                for (const name of CONFIG.legacyCacheNames) await caches.delete(name);
                 bunkerMigrated = true;
                 return;
             }
             if (!encryptionKey) return;
             let complete = true;
-            if (await caches.has(CONFIG.legacyCacheName)) {
-                const from = await caches.open(CONFIG.legacyCacheName);
+            for (const name of CONFIG.legacyCacheNames) {
+                if (!(await caches.has(name))) continue;
+                const from = await caches.open(name);
                 const to = await caches.open(CONFIG.cacheName);
                 // La vecchia cache non resta mai vuota: il watchdog dell'SDK la scambierebbe per un wipe
                 const drop = async (r) => { if ((await from.keys()).length > 1) await from.delete(r); };
@@ -7396,7 +7454,7 @@ const migrateBunker = () => {
                         await drop(request);
                     } catch (_) { complete = false; } // spazio esaurito: si riprova
                 }
-                if (complete) await caches.delete(CONFIG.legacyCacheName);
+                if (complete) await caches.delete(name);
             }
             if (complete) {
                 await flag('readwrite', (st) => st.put(true, MIGRATION_FLAG));
@@ -7830,7 +7888,7 @@ const generateUnlockPage = () => {
         unlockButton: th.unlockButton || 'Sblocca Caveau',
         checkingSession: th.checkingSession || '⏳🔐 Verifica sessione in corso...',
         sessionRestored: th.sessionRestored || '✅ Sessione già attiva. Ricarico...',
-        wipedError: th.wipedError || '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        wipedError: th.wipedError || '🚨💣 6 tentativi falliti! La stiva è stata distrutta per sicurezza.',
         wrongPinError: th.wrongPinError || '❌🔒 PIN errato. Riprova.',
         prfFallbackError: th.prfFallbackError || '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
         pinLengthWarning: th.pinLengthWarning || '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
