@@ -157,8 +157,9 @@ const PIN_MODAL_THEME = deepFreeze({
  */
 const UNLOCK_PAGE_THEME = deepFreeze({
     pageTitle: 'Sblocco Caveau', heroEmoji: '🔐🪖', heading: 'SICUREZZA BUNKER PA',
+    entityName: PIN_MODAL_THEME.entityName,
     promptUnlock: '🔒🔑 Inserisci il PIN per sbloccare il caveau:',
-    pinPlaceholder: 'Inserisci PIN (16-32 caratteri)', clearTitle: 'Svuota campo', clearLabel: '❌',
+    pinPlaceholder: 'Inserisci PIN (16-32 caratteri)', clearTitle: 'Svuota campo', clearLabel: '✕',
     prfButton: '🔐🧬 Entra con Passkey / Biometria', unlockButton: 'Sblocca Caveau',
     checkingSession: '⏳🔐 Verifica sessione in corso...', sessionRestored: '✅ Sessione già attiva. Ricarico...',
     wipedError: '🚨💣 6 tentativi falliti! La stiva è stata distrutta per sicurezza.',
