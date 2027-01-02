@@ -7819,9 +7819,32 @@ const generateErrorPage = async (logoBlob, failedPath) => {
     const emailSubject = theme.emailSubject || 'Segnalazione risorsa non disponibile - PWA PA';
     const emailTo = (typeof theme.emailTo === 'string' ? theme.emailTo : '').replace(/[^\w@.\-+]/g, '');
 
+    // 🔐 CSP nonce (style+script) + nonce monouso per la segnalazione email
+    const cspNonceBytes = crypto.getRandomValues(new Uint8Array(16));
+    const cspNonce = btoa(String.fromCharCode(...cspNonceBytes));
+    cspNonceBytes.fill(0);
     const nonceBytes = crypto.getRandomValues(new Uint8Array(12));
     const reportNonce = Array.from(nonceBytes).map(b => b.toString(16).padStart(2, '0')).join('');
     nonceBytes.fill(0);
+
+    // 🎨 Solo colori CSS sicuri in interpolazione (difesa in profondità, tema già validato a monte)
+    const safeCssColor = (v, fallback) => {
+        const s = (typeof v === 'string' ? v : '').trim();
+        if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) return s;
+        if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(?:,\s*(0|0?\.\d+|1(\.0)?)\s*)?\)$/.test(s)) return s;
+        return fallback;
+    };
+    const cssBodyBg = safeCssColor(bodyBg, '#000000');
+    const cssBorderCol = safeCssColor(borderCol, '#ff4444');
+    const cssHeadingCol = safeCssColor(headingCol, cssBorderCol);
+    const cssMutedCol = safeCssColor(mutedCol, '#aaaaaa');
+    const cssInputBg = safeCssColor(inputBg, '#111111');
+    const cssInputBorder = safeCssColor(inputBorder, '#333333');
+    const cssInputText = safeCssColor(inputText, '#ffffff');
+    const cssBtnBg = safeCssColor(btnBg, '#2563eb');
+    const cssBtnText = safeCssColor(btnText, '#ffffff');
+    // src attributo: evita rottura di virgolette su data-URL anomali
+    const safeImgSrc = String(imgContent || '').replace(/"/g, '');
 
     const scriptBody = (
         '(function(){' +
@@ -7843,39 +7866,42 @@ const generateErrorPage = async (logoBlob, failedPath) => {
 
     const html = '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">' +
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
-        '<title>' + pageTitle + '</title><style>' +
+        '<title>' + pageTitle + '</title><style nonce="' + cspNonce + '">' +
         '*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;width:100%;min-height:100vh;min-height:100dvh;' +
-        'background:' + bodyBg + ';color:#fff;font-family:system-ui,-apple-system,sans-serif}' +
+        'background:' + cssBodyBg + ';color:#fff;font-family:system-ui,-apple-system,sans-serif}' +
         'body{display:flex;justify-content:center;align-items:center;padding:12px;overflow-x:hidden;overflow-y:auto}' +
         '.box{width:100%;max-width:960px;min-height:calc(100vh - 24px);min-height:calc(100dvh - 24px);' +
-        'border:2px solid ' + borderCol + ';border-radius:10px;display:flex;flex-direction:column;justify-content:center;' +
+        'border:2px solid ' + cssBorderCol + ';border-radius:10px;display:flex;flex-direction:column;justify-content:center;' +
         'align-items:center;text-align:center;padding:24px 16px;gap:8px}' +
-        'h2{color:' + headingCol + ';margin:4px 0;font-size:clamp(1.05rem,2.5vw,1.45rem);line-height:1.3}' +
-        'small{color:' + mutedCol + ';margin-top:12px;font-size:clamp(0.65rem,1.8vw,0.8rem);line-height:1.4;' +
+        'h2{color:' + cssHeadingCol + ';margin:4px 0;font-size:clamp(1.05rem,2.5vw,1.45rem);line-height:1.3}' +
+        'small{color:' + cssMutedCol + ';margin-top:12px;font-size:clamp(0.65rem,1.8vw,0.8rem);line-height:1.4;' +
         'word-break:break-word;overflow-wrap:anywhere;max-width:100%;border-top:1px solid #222;padding-top:12px}' +
         'img{max-width:140px;width:auto;height:auto;max-height:26dvh;margin-bottom:14px;object-fit:contain}' +
         '.report{width:100%;max-width:520px;margin-top:16px;text-align:left}' +
-        'label{display:block;color:' + mutedCol + ';font-size:0.85rem;margin-bottom:6px}' +
-        'textarea{width:100%;min-height:88px;resize:vertical;background:' + inputBg + ';border:1px solid ' + inputBorder +
-        ';color:' + inputText + ';border-radius:8px;padding:10px;font-family:inherit;font-size:0.9rem}' +
-        'button{margin-top:10px;width:100%;padding:12px;border:none;border-radius:8px;background:' + btnBg +
-        ';color:' + btnText + ';font-weight:700;font-size:0.95rem;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}' +
-        '</style></head><body><div class="box"><img id="err-logo" src="' + imgContent + '" alt="Icona avviso">' +
+        'label{display:block;color:' + cssMutedCol + ';font-size:0.85rem;margin-bottom:6px}' +
+        'textarea{width:100%;min-height:88px;resize:vertical;background:' + cssInputBg + ';border:1px solid ' + cssInputBorder +
+        ';color:' + cssInputText + ';border-radius:8px;padding:10px;font-family:inherit;font-size:0.9rem}' +
+        'button{margin-top:10px;width:100%;padding:12px;border:none;border-radius:8px;background:' + cssBtnBg +
+        ';color:' + cssBtnText + ';font-weight:700;font-size:0.95rem;cursor:pointer}button:disabled{opacity:.6;cursor:not-allowed}' +
+        '</style></head><body><div class="box"><img id="err-logo" src="' + safeImgSrc + '" alt="Icona avviso">' +
         '<h2>' + headingIt + '</h2><h2>' + headingEn + '</h2><small>📄❌ ' + safePath + '</small>' +
         '<div class="report"><label for="rta">' + reportLabel + '</label>' +
         '<textarea id="rta" maxlength="2000" placeholder="' + reportPlaceholder + '"></textarea>' +
         '<button id="rbtn" type="button">' + sendEmailBtn + '</button></div></div>' +
-        '<script>' + scriptBody + '</script></body></html>';
+        '<script nonce="' + cspNonce + '">' + scriptBody + '</script></body></html>';
 
     return new Response(html, {
         status: 503,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + cspNonce + "'; style-src 'nonce-" + cspNonce + "'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
             'X-Content-Type-Options': 'nosniff',
             'X-Frame-Options': 'DENY',
             'Referrer-Policy': 'no-referrer',
-            'Cache-Control': 'no-store, private'
+            'Cache-Control': 'no-store, private',
+            'Cross-Origin-Opener-Policy': 'same-origin',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+            'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
         }
     });
 };
@@ -8102,17 +8128,20 @@ const generateUnlockPage = () => {
   });
 })();`;
 
-    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(UI_STRINGS.pageTitle)}</title><style>*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;min-height:100vh;min-height:100dvh;display:flex;background:radial-gradient(900px 500px at 50% -10%,rgba(56,189,248,.16),transparent 65%),#020617;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#f8fafc;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.c{position:relative;margin:auto;width:100%;max-width:400px;padding:28px 22px 22px;text-align:center;background:linear-gradient(180deg,#1e293b,#0f172a 55%);border:1px solid #475569;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55);animation:pop .26s cubic-bezier(.2,.9,.3,1.15) both}.c:before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,#38bdf8,transparent)}.i{display:flex;align-items:center;justify-content:center;width:max-content;min-width:64px;height:64px;padding:0 20px;margin:0 auto 12px;font-size:26px;white-space:nowrap;border-radius:32px;background:radial-gradient(circle at 30% 25%,rgba(56,189,248,.28),rgba(15,23,42,.92));border:1px solid rgba(56,189,248,.35);box-shadow:0 0 28px rgba(56,189,248,.18)}h3{margin:0 0 8px;color:#38bdf8;font-size:1.18rem;font-weight:700}p{margin:0 0 18px;min-height:2.7em;display:flex;align-items:center;justify-content:center;font-size:.9rem;line-height:1.4;color:#cbd5e1;overflow-wrap:anywhere}#boot{display:flex;justify-content:center;padding:6px 0 10px}.sp{width:26px;height:26px;border:3px solid #334155;border-top-color:#38bdf8;border-radius:50%;animation:spin .8s linear infinite}.en{font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:#94a3b8;margin-bottom:4px}.mt{display:flex;justify-content:space-between;gap:8px;min-height:1.15rem;margin:5px 0 12px;font-size:.74rem;color:#94a3b8;text-align:left;font-variant-numeric:tabular-nums}#h{color:#fbbf24}#n.ok{color:#4ade80}.c.sh{animation:shake .38s cubic-bezier(.36,.07,.19,.97) both}@keyframes shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(3px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}.rw{display:flex;gap:6px;align-items:stretch}.rw input{flex:1;min-width:0;margin-bottom:0}input{width:100%;padding:13px 12px;background:#090d16;border:1px solid #64748b;color:#f8fafc;font-size:1.05rem;border-radius:10px;text-align:center;letter-spacing:3px;margin-bottom:12px;transition:border-color .15s,box-shadow .15s}input::placeholder{letter-spacing:0;font-size:.88rem;color:#94a3b8}input:focus{outline:none;border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.22)}button{width:100%;padding:13px 14px;border-radius:10px;font-size:1rem;cursor:pointer;transition:filter .15s,background .15s}button:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}#clr,#eye{width:auto;min-width:44px;padding:0 10px;background:#1e293b;color:#f8fafc;border:1px solid #64748b;font-weight:600}#clr:hover,#eye:hover{background:#334155}#b{background:linear-gradient(180deg,#2563eb,#1d4ed8);color:#fff;border:none;font-weight:700;box-shadow:0 6px 18px rgba(29,78,216,.35)}#b:hover:not(:disabled){filter:brightness(1.1)}#k{display:none;margin-bottom:12px;padding:12px;background:transparent;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}#k:hover:not(:disabled){background:rgba(56,189,248,.1)}button:disabled{opacity:.65;cursor:progress}@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}@keyframes spin{to{transform:rotate(360deg)}}@media(max-width:420px){.c{padding:24px 16px 18px;border-radius:16px}}@media(max-height:560px){.i{display:none}}@media(prefers-reduced-motion:reduce){.c,.c.sh{animation:none}.sp{animation-duration:1.8s}}</style></head><body><div class="c"><div class="i">${escapeHtml(UI_STRINGS.heroEmoji)}</div><div class="en">${escapeHtml(UI_STRINGS.entityName)}</div><h3>${escapeHtml(UI_STRINGS.heading)}</h3><p id="m" role="status" aria-live="polite">${escapeHtml(UI_STRINGS.checkingSession || '⏳🔐 Verifica sessione in corso...')}</p><div id="boot" aria-hidden="true"><span class="sp"></span></div><div id="form" style="display:none"><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="${escapeHtml(UI_STRINGS.pinPlaceholder)}" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="go"><button id="eye" type="button" title="Mostra o nascondi PIN" aria-label="Mostra o nascondi PIN" aria-pressed="false">👁️</button><button id="clr" type="button" title="${escapeHtml(UI_STRINGS.clearTitle)}">${escapeHtml(UI_STRINGS.clearLabel)}</button></div><div class="mt"><span id="h" aria-live="polite"></span><span id="n">0/32</span></div><button id="k" type="button">${escapeHtml(UI_STRINGS.prfButton)}</button><button id="b" type="button">${escapeHtml(UI_STRINGS.unlockButton)}</button></div></div><script nonce="${nonce}">${script}</script><script nonce="${nonce}">(function(){var p=document.getElementById('p'),e=document.getElementById('eye'),t=null;if(!p||!e)return;var set=function(v){p.type=v?'text':'password';e.textContent=v?'🙈':'👁️';e.setAttribute('aria-pressed',String(v));clearTimeout(t);if(v)t=setTimeout(function(){set(false);},15000);};e.addEventListener('click',function(){set(p.type==='password');p.focus();});document.addEventListener('visibilitychange',function(){if(document.hidden)set(false);});})();</script></body></html>`;
+    const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(UI_STRINGS.pageTitle)}</title><style nonce="${nonce}">*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;min-height:100vh;min-height:100dvh;display:flex;background:radial-gradient(900px 500px at 50% -10%,rgba(56,189,248,.16),transparent 65%),#020617;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#f8fafc;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}.c{position:relative;margin:auto;width:100%;max-width:400px;padding:28px 22px 22px;text-align:center;background:linear-gradient(180deg,#1e293b,#0f172a 55%);border:1px solid #475569;border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.55);animation:pop .26s cubic-bezier(.2,.9,.3,1.15) both}.c:before{content:'';position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,#38bdf8,transparent)}.i{display:flex;align-items:center;justify-content:center;width:max-content;min-width:64px;height:64px;padding:0 20px;margin:0 auto 12px;font-size:26px;white-space:nowrap;border-radius:32px;background:radial-gradient(circle at 30% 25%,rgba(56,189,248,.28),rgba(15,23,42,.92));border:1px solid rgba(56,189,248,.35);box-shadow:0 0 28px rgba(56,189,248,.18)}h3{margin:0 0 8px;color:#38bdf8;font-size:1.18rem;font-weight:700}p{margin:0 0 18px;min-height:2.7em;display:flex;align-items:center;justify-content:center;font-size:.9rem;line-height:1.4;color:#cbd5e1;overflow-wrap:anywhere}#boot{display:flex;justify-content:center;padding:6px 0 10px}.sp{width:26px;height:26px;border:3px solid #334155;border-top-color:#38bdf8;border-radius:50%;animation:spin .8s linear infinite}.en{font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:#94a3b8;margin-bottom:4px}.mt{display:flex;justify-content:space-between;gap:8px;min-height:1.15rem;margin:5px 0 12px;font-size:.74rem;color:#94a3b8;text-align:left;font-variant-numeric:tabular-nums}#h{color:#fbbf24}#n.ok{color:#4ade80}.c.sh{animation:shake .38s cubic-bezier(.36,.07,.19,.97) both}@keyframes shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(3px)}30%,50%,70%{transform:translateX(-6px)}40%,60%{transform:translateX(6px)}}.rw{display:flex;gap:6px;align-items:stretch}.rw input{flex:1;min-width:0;margin-bottom:0}input{width:100%;padding:13px 12px;background:#090d16;border:1px solid #64748b;color:#f8fafc;font-size:1.05rem;border-radius:10px;text-align:center;letter-spacing:3px;margin-bottom:12px;transition:border-color .15s,box-shadow .15s}input::placeholder{letter-spacing:0;font-size:.88rem;color:#94a3b8}input:focus{outline:none;border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.22)}button{width:100%;padding:13px 14px;border-radius:10px;font-size:1rem;cursor:pointer;transition:filter .15s,background .15s}button:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}#clr,#eye{width:auto;min-width:44px;padding:0 10px;background:#1e293b;color:#f8fafc;border:1px solid #64748b;font-weight:600}#clr:hover,#eye:hover{background:#334155}#b{background:linear-gradient(180deg,#2563eb,#1d4ed8);color:#fff;border:none;font-weight:700;box-shadow:0 6px 18px rgba(29,78,216,.35)}#b:hover:not(:disabled){filter:brightness(1.1)}#k{display:none;margin-bottom:12px;padding:12px;background:transparent;color:#38bdf8;border:1px solid #38bdf8;font-weight:600;font-size:.95rem}#k:hover:not(:disabled){background:rgba(56,189,248,.1)}button:disabled{opacity:.65;cursor:progress}@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}@keyframes spin{to{transform:rotate(360deg)}}@media(max-width:420px){.c{padding:24px 16px 18px;border-radius:16px}}@media(max-height:560px){.i{display:none}}@media(prefers-reduced-motion:reduce){.c,.c.sh{animation:none}.sp{animation-duration:1.8s}}#form{display:none}</style></head><body><div class="c"><div class="i">${escapeHtml(UI_STRINGS.heroEmoji)}</div><div class="en">${escapeHtml(UI_STRINGS.entityName)}</div><h3>${escapeHtml(UI_STRINGS.heading)}</h3><p id="m" role="status" aria-live="polite">${escapeHtml(UI_STRINGS.checkingSession || '⏳🔐 Verifica sessione in corso...')}</p><div id="boot" aria-hidden="true"><span class="sp"></span></div><div id="form"><div class="rw"><input id="p" name="panzer-vault-unlock-pin" type="password" minlength="16" maxlength="32" placeholder="${escapeHtml(UI_STRINGS.pinPlaceholder)}" autocomplete="current-password" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="go"><button id="eye" type="button" title="Mostra o nascondi PIN" aria-label="Mostra o nascondi PIN" aria-pressed="false">👁️</button><button id="clr" type="button" title="${escapeHtml(UI_STRINGS.clearTitle)}">${escapeHtml(UI_STRINGS.clearLabel)}</button></div><div class="mt"><span id="h" aria-live="polite"></span><span id="n">0/32</span></div><button id="k" type="button">${escapeHtml(UI_STRINGS.prfButton)}</button><button id="b" type="button">${escapeHtml(UI_STRINGS.unlockButton)}</button></div></div><script nonce="${nonce}">${script}</script><script nonce="${nonce}">(function(){var p=document.getElementById('p'),e=document.getElementById('eye'),t=null;if(!p||!e)return;var set=function(v){p.type=v?'text':'password';e.textContent=v?'🙈':'👁️';e.setAttribute('aria-pressed',String(v));clearTimeout(t);if(v)t=setTimeout(function(){set(false);},15000);};e.addEventListener('click',function(){set(p.type==='password');p.focus();});document.addEventListener('visibilitychange',function(){if(document.hidden)set(false);});})();</script></body></html>`;
 
     return new Response(html, {
         status: 200,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'`,
+            'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`,
             'X-Content-Type-Options': 'nosniff',
             'X-Frame-Options': 'DENY',
             'Referrer-Policy': 'no-referrer',
-            'Cache-Control': 'no-store, private'
+            'Cache-Control': 'no-store, private',
+            'Cross-Origin-Opener-Policy': 'same-origin',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+            'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
         }
     });
 };

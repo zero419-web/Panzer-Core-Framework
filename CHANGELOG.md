@@ -26,6 +26,15 @@
 
    - ℹ️ **Perché è stato fatto:** impedisce a un eventuale XSS di copiare o estrarre la Master Key da `sessionKeyStore`, riducendo la superficie d’esposizione senza alterare i flussi di sblocco e scadenza.
 
+- 🛡️🧩 **CSP stretta anti-XSS sulle pagine generate dal SW (`generateUnlockPage`, `generateErrorPage`):** <br> Rimosso `style-src 'unsafe-inline'` / `script-src 'unsafe-inline'`. Entrambe le pagine usano un **nonce crittografico monouso** su `<style>` e `<script>` (`script-src 'nonce-…'` + `style-src 'nonce-…'`), con `default-src 'none'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-ancestors 'none'`.
+  - Pagina 503: colori CSS ri-validati in interpolazione (`safeCssColor`); `src` logo sanitizzato; script e stili solo con nonce.
+  - Pagina sblocco caveau: `#form{display:none}` nel CSS nonced al posto di `style="display:none"` (bloccato dalla CSP); lo script esistente continua a rivelare il form con `form.style.display = 'block'` (consentito a runtime).
+  - Header aggiuntivi sulle Response generate: `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` restrittiva (geolocation/microphone/camera/payment/usb disabilitati).
+
+   - ℹ️ **Perché è stato fatto:** riduce la superficie XSS sulle uniche HTML prodotte dal Service Worker senza cambiare flussi IPC, vault, temi UI né contratto con SDK/`app.js`.
+
+   - ♻️ **Retrocompatibilità:** namespace cache, migrazione bunker, PIN/PRF e IPC invariati (resta `v8.1.1` / `bunker_v811_migrated`).
+
 </details>
 <br>
 
