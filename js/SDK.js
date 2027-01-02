@@ -1665,6 +1665,7 @@ const effectiveTimeout = (typeof timeoutMs === 'number' && Number.isFinite(timeo
     }
 }
 Object.freeze(PanzerVaultManager);
+Object.freeze(PanzerVaultManager.prototype);
 
 export class PanzerSDK {
     /**
@@ -2457,6 +2458,7 @@ export class PanzerSDK {
 
                 // 🔍 Controllo integrità stiva Cache
                 const keys = await caches.keys();
+                keys.sort((a, b) => b.localeCompare(a, undefined, { numeric: true })); // prima la versione più recente
                 let targetCacheName = keys.find(k => k.startsWith(this.cacheNamePrefix));
                 if (!targetCacheName) {
                     targetCacheName = keys.find(k => k.startsWith('PA_PANZER_ENGINE_v'));
@@ -2601,7 +2603,7 @@ export class PanzerSDK {
         if (!('caches' in window)) return (namecache + fallbackVersion);
         try {
             const keys = await caches.keys();
-            const targetKey = keys.find(k => k.startsWith(namecache));
+            const targetKey = keys.sort((a, b) => b.localeCompare(a, undefined, { numeric: true })).find(k => k.startsWith(namecache));
             if (targetKey) {
                 const match = targetKey.match(/v(.+)$/);
                 if (match && match[1]) {

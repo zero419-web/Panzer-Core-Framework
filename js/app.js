@@ -137,7 +137,7 @@ const PIN_MODAL_THEME = deepFreeze({
         prfLocked: `🔒🧬 Troppi tentativi con Passkey / Biometria: inserisci il PIN.`,
         // ⏱️🧬 Allineato a CONFIG.PRF_MIN_INTERVAL_MS (anti-hammering SW)
         prfRateLimited: '⏱️🧬 Tentativi Passkey troppo ravvicinati: attendi un momento oppure usa il PIN.',
-        vaultWiped: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+        vaultWiped: '🚨💣 6 tentativi falliti! La stiva è stata distrutta per sicurezza.',
         wrongPinFallback: 'PIN errato. Riprova.',
         changePinErrorFallback: 'Vecchio PIN errato o errore interno.',
         registerPrfErrorFallback: 'Associazione annullata o non riuscita.'
@@ -161,7 +161,7 @@ const UNLOCK_PAGE_THEME = deepFreeze({
     pinPlaceholder: 'Inserisci PIN (16-32 caratteri)', clearTitle: 'Svuota campo', clearLabel: '❌',
     prfButton: '🔐🧬 Entra con Passkey / Biometria', unlockButton: 'Sblocca Caveau',
     checkingSession: '⏳🔐 Verifica sessione in corso...', sessionRestored: '✅ Sessione già attiva. Ricarico...',
-    wipedError: '🚨💣 3 tentativi falliti! La stiva è stata distrutta per sicurezza.',
+    wipedError: '🚨💣 6 tentativi falliti! La stiva è stata distrutta per sicurezza.',
     wrongPinError: '❌🔒 PIN errato. Riprova.',
     prfFallbackError: '🔐 Passkey non disponibile o annullata: inserisci il PIN.',
     pinLengthWarning: '⚠️🔢 Inserisci un PIN valido (da 16 a 32 caratteri).',
@@ -410,7 +410,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         './index.html',
         './Panzer-Core-Framework_Logo_PA.svg',
         './js/app.js',
-        './js/invio.js',
         './js/SDK.js',
         './js/sandbox_viewer.js',
         './ServiceWorker.js',
@@ -4626,7 +4625,8 @@ p { font-size: 14px; letter-spacing: 0.5px; font-weight: 500; }
         }
 
         const prefix = getDefined_CacheNamePrefix; // es. PA_PANZER_ENGINE_v
-        const bunkerNames = cacheNames.filter((n) => n.startsWith(prefix) && !n.startsWith('user_'));
+        const bunkerNames = cacheNames.filter((n) => n.startsWith(prefix) && !n.startsWith('user_'))
+            .sort((a, b) => b.localeCompare(a, undefined, { numeric: true })); // prima la versione più recente
         const userNames = cacheNames.filter(
             (n) => n.startsWith('user_') && n.includes('PA_PANZER')
         );
