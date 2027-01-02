@@ -3013,10 +3013,7 @@ cursor:pointer;border:1px solid transparent;transition:filter .15s,background .1
                                         regBtn.textContent = themeBusy.registeringPasskey;
 
                                         const regRes = await sdk.vaultManager.registerPrfCredential(setupPinTemp);
-                                        if (setupPinTemp) {
-                                            setupPinTemp = '0'.repeat(setupPinTemp.length);
-                                            setupPinTemp = '';
-                                        }
+                                        // Il PIN temporaneo resta per poter riprovare: lo azzera closeModalCleanly() (esito positivo o "Salta").
                                         if (regRes && regRes.success) {
                                             logToTerminal('success', `🔐🧬 [ PASSKEY ] Credenziale PRF associata al caveau\n` +
             `   └─ Accesso rapido abilitato sul dispositivo`)
