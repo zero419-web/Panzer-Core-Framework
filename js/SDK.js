@@ -1700,6 +1700,7 @@ export class PanzerSDK {
             './',
             './index.html',
             './Panzer-Core-Framework_Logo_PA.svg',
+            './js/invio.js',
             './js/app.js',
             './js/SDK.js',
             './js/sandbox_viewer.js',
