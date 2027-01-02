@@ -233,5 +233,8 @@
     document.querySelector('.grid-layout > main')?.prepend(card);
     disegna();
     controlla();
-    window.addEventListener('online', controlla);
+    window.addEventListener('online', () => {
+    controlla();
+    chiedi({ type: 'OUTBOX_FLUSH' }, 60000);
+});
 })();
