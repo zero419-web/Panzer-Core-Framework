@@ -2,8 +2,8 @@ publiccodeYmlVersion: 0.7.0
 name: Panzer-Core-Framework
 url: https://github.com/zero419-web/Panzer-Core-Framework
 landingURL: https://zero419-web.github.io/Panzer-Core-Framework/
-softwareVersion: 8.1.0
-releaseDate: 2027-01-01
+softwareVersion: 8.1.1
+releaseDate: 2027-01-02
 logo: https://raw.githubusercontent.com/zero419-web/Panzer-Core-Framework/main/Panzer-Core-Framework_Logo_PA.svg
 platforms:
   - web
@@ -55,8 +55,8 @@ description:
       Lo Smart Upload conserva i verbali in uscita in una coda cifrata
       (IndexedDB) e li rimuove solo dopo la ricevuta del gateway. L'invio usa
       un handshake con chiave di sessione effimera e può proseguire a caveau
-      chiuso tramite un accesso temporaneo alla chiave tenuto in RAM, finché il
-      browser mantiene attivo il Service Worker.
+      chiuso grazie a una chiave dedicata alla coda, non esportabile e distinta
+      dalla chiave del caveau.
     features:
       - Blueprint Zero-Trust per operatori PA sul campo (Polizia Locale,
         Protezione Civile, Sanità, Controlli).
@@ -113,8 +113,8 @@ description:
       Smart Upload keeps outgoing reports in an encrypted queue (IndexedDB) and
       removes them only after a gateway receipt. Delivery uses a handshake with
       an ephemeral session key and can continue while the vault is locked,
-      through temporary in-RAM access to the key, for as long as the browser
-      keeps the Service Worker alive.
+      using a dedicated non-extractable queue key, separate from the vault
+      key.
     features:
       - Zero-Trust security blueprint for PA field operators (Police, Civil
         Protection, Healthcare, Inspections).
