@@ -6978,7 +6978,21 @@ const getPinLockMs = async () => {
             const store = tx.objectStore("keys");
             const a = store.get("failed_pin_attempts");
             const u = store.get("pin_lock_until");
-            tx.oncomplete = () => resolve(Math.max(0, Math.min((u.result || 0) - Date.now(), pinLockDelayMs(a.result || 0))));
+            tx.oncomplete = async () => {
+                // 🚨 6 errori già registrati ma caveau ancora presente: completa la cancellazione
+                if ((a.result || 0) >= PIN_MAX_ATTEMPTS) {
+                    encryptionKey = null;
+                    db.close();
+                    try { await Destroy_ALL_Caches("PIN_BRUTE_FORCE_DETECTED"); } catch (_) {}
+                    await new Promise((res) => {
+                        const req = indexedDB.deleteDatabase("PWA_Vault");
+                        req.onsuccess = req.onerror = req.onblocked = () => res();
+                    });
+                    resolve(60 * 60 * 1000);
+                    return;
+                }
+                resolve(Math.max(0, Math.min((u.result || 0) - Date.now(), pinLockDelayMs(a.result || 0))));
+            };
             tx.onerror = tx.onabort = () => reject(tx.error);
         });
     } catch (_) {
