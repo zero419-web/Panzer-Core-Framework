@@ -1,8 +1,32 @@
 ## 📜 Changelog & Storico Versioni
 
 <details>
-<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.1.0+</code> )</strong></summary>
+<summary><strong>⚙️🪖 Espandi Changelog <br> CORE PANZER ( <code>v7.6+ → v8.1.1+</code> )</strong></summary>
 
+<br>
+
+<details>
+<summary><strong>🪖 NOVITÀ v8.1.1+ (<code>⏳ Blocchi PIN</code>, <code>🔐 Sessione non esportabile</code>, <code>🗄️ Cache v8.1.1</code>)</strong></summary>
+
+- 🛟 **Affidabilità (da verificare su browser reale):**
+  - HTML/JS del Magazzino richiesti prima al server; la cache se la rete non risponde.
+  - `smartDownload`: un file del core non viene più cancellato prima del download della nuova versione.
+  - Aggiunto `Content-Security-Policy-Report-Only`: segnala, non blocca.
+
+- 🔗 **`app.js` / `SDK.js` allineati:** messaggi di wipe a 6 tentativi; con più cache presenti viene letta per prima la versione più recente.
+
+- ⏳🔢 **PIN: 6 errori con attese crescenti:** 1, 5, 15, 30 e 60 minuti; al 6° wipe completo, Magazzino compreso. Vale per sblocco, cambio PIN e registrazione passkey.
+
+- 🗄️♻️ **Cache `v8.1.1`:** `legacyCacheNames` / `legacyUserCacheNames` migrano da `v8.1.0` e `v8.0.3`; nuovo contrassegno `bunker_v811_migrated`.
+
+- 🔐🔑 **Sessione non esportabile in `sessionKeyStore` (`CryptoKey` diretta in `session_wrapped_key`):** <br> `sessionKeyStore` salva ora direttamente la `CryptoKey` **non esportabile** (`extractable: false`) in `{ key, createdAt, expiresAt }` sotto il nome `session_wrapped_key`, al posto della coppia precedente.
+  - `set`: salva `{ key, createdAt, expiresAt }` in `session_wrapped_key` ed elimina il vecchio record `session_wrap_key`.
+  - `get`: restituisce `rec.key`; se trova un record legacy senza `key`, lo cancella e restituisce `null`.
+  - `clear`, il calcolo del tempo residuo e le chiamate esterne a `set` restano invariati (così come PIN, passkey WebAuthn/PRF e scadenza).
+
+   - ℹ️ **Perché è stato fatto:** impedisce a un eventuale XSS di copiare o estrarre la Master Key da `sessionKeyStore`, riducendo la superficie d’esposizione senza alterare i flussi di sblocco e scadenza.
+
+</details>
 <br>
 
 <details>
@@ -47,24 +71,6 @@
 - ♻️ **Rispetto a v8.0.3+:** <br> Smart Upload / outbox, forensics DNA e vault PIN/PRF restano sul contratto precedente. Cambiano namespace cache, migrazione automatica, **hardening IPC (schema + unlock gate)** e **binding crittografico path/MIME del Bunker**.
 
 - 🧪 **Stato dei test:** <br> Percorsi presenti nel Core (`ServiceWorker.js`); migrazione e decifratura AAD vanno verificati su browser reale con Bunker già popolato in v8.0.3.
-
-- 🛟 **v8.1.1: affidabilità (da verificare su browser reale; nomi cache `v8.1.1`):**
-  - HTML/JS del Magazzino richiesti prima al server; la cache se la rete non risponde.
-  - `smartDownload`: un file del core non viene più cancellato prima del download della nuova versione.
-  - Aggiunto `Content-Security-Policy-Report-Only`: segnala, non blocca.
-
-- 🔗 **`app.js` / `SDK.js` allineati:** messaggi di wipe a 6 tentativi; con più cache presenti viene letta per prima la versione più recente.
-
-- ⏳🔢 **PIN: 6 errori con attese crescenti:** 1, 5, 15, 30 e 60 minuti; al 6° wipe completo, Magazzino compreso. Vale per sblocco, cambio PIN e registrazione passkey.
-
-- 🗄️♻️ **Cache `v8.1.1`:** `legacyCacheNames` / `legacyUserCacheNames` migrano da `v8.1.0` e `v8.0.3`; nuovo contrassegno `bunker_v811_migrated`.
-
-- 🔐🔑 **Sessione non esportabile in `sessionKeyStore` (`CryptoKey` diretta in `session_wrapped_key`):** <br> `sessionKeyStore` salva ora direttamente la `CryptoKey` **non esportabile** (`extractable: false`) in `{ key, createdAt, expiresAt }` sotto il nome `session_wrapped_key`, al posto della coppia precedente.
-  - `set`: salva `{ key, createdAt, expiresAt }` in `session_wrapped_key` ed elimina il vecchio record `session_wrap_key`.
-  - `get`: restituisce `rec.key`; se trova un record legacy senza `key`, lo cancella e restituisce `null`.
-  - `clear`, il calcolo del tempo residuo e le chiamate esterne a `set` restano invariati (così come PIN, passkey WebAuthn/PRF e scadenza).
-
-   - ℹ️ **Perché è stato fatto:** impedisce a un eventuale XSS di copiare o estrarre la Master Key da `sessionKeyStore`, riducendo la superficie d’esposizione senza alterare i flussi di sblocco e scadenza.
 
 </details>
 <br>
